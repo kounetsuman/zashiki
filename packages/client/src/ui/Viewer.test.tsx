@@ -252,6 +252,26 @@ describe("Viewer", () => {
     ).toBeTruthy();
   });
 
+  it("renders a jsonl as a table whose columns are the objects' keys", () => {
+    render(
+      <Viewer
+        buffer={{
+          ...base,
+          relPath: "logs/run.jsonl",
+          content: '{"type":"user","n":2}\n{"type":"assistant","n":10}\n',
+          preview: true,
+        }}
+        onTogglePreview={noop}
+        onCopyPath={noop}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "テキスト" })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "type で並べ替え" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("cell", { name: "assistant" })).toBeTruthy();
+  });
+
   it("shows a csv as raw text once the table is toggled off", () => {
     render(
       <Viewer

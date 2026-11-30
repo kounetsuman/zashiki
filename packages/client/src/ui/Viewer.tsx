@@ -18,10 +18,10 @@ import {
   loadViewerLineWrap,
   saveViewerLineWrap,
 } from "../lib/viewer-line-wrap.js";
-import { isDelimitedText } from "../viewer/delimited.js";
 import { formatFileSize, type TooLargeFile } from "../viewer/large-file.js";
 import { renderMarkdown } from "../viewer/markdown.js";
 import { renderMermaidBlocks } from "../viewer/mermaid.js";
+import { isTableFile } from "../viewer/table-file.js";
 import {
   encodingOf,
   isHtml,
@@ -104,7 +104,7 @@ function alternateView(
   if (media !== undefined) return "mediaText";
   if (isMarkdown(relPath)) return "markdownPreview";
   if (isHtml(relPath)) return "htmlPreview";
-  if (isDelimitedText(relPath)) return "table";
+  if (isTableFile(relPath)) return "table";
   if (isBinary(content)) return "binaryText";
   return null;
 }

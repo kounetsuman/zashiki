@@ -16,14 +16,18 @@ export interface DelimitedRow {
   readonly cells: readonly string[];
 }
 
-export interface DelimitedTable {
-  readonly delimiter: string;
+/** Text read as a header row over data rows, whichever format it was written in. */
+export interface TableData {
   readonly header: readonly string[];
   /** Columns the widest record holds, above `header.length` when the read cut it to the cap. */
   readonly totalColumns: number;
   readonly rows: readonly DelimitedRow[];
   /** Per column: every filled cell parses as a number, so it compares numerically and aligns right. */
   readonly numericColumns: readonly boolean[];
+}
+
+export interface DelimitedTable extends TableData {
+  readonly delimiter: string;
 }
 
 const TAB_SEPARATED = /\.(tsv|tab)$/i;
@@ -61,7 +65,7 @@ export function numericValue(cell: string): number | null {
   return Number.isInteger(value) && !Number.isSafeInteger(value) ? null : value;
 }
 
-function stripByteOrderMark(text: string): string {
+export function stripByteOrderMark(text: string): string {
   return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
 }
 
@@ -248,7 +252,7 @@ function isNumericCell(cell: string, grouped: boolean): boolean {
  * Per column, whether every filled cell is a number. Walked over the cells the rows hold rather
  * than column by column, so a file with one wide record costs its content, not width times length.
  */
-function numericColumns(
+export function numericColumns(
   rows: readonly DelimitedRow[],
   width: number,
   grouped: boolean,
