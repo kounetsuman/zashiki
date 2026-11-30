@@ -5,10 +5,10 @@ import {
   type DelimitedRow,
   MAX_TABLE_COLUMNS,
   nextSort,
-  readDelimited,
   type SortState,
   sortRows,
 } from "../viewer/delimited.js";
+import { readTable } from "../viewer/table-file.js";
 
 /** Rows past this one are left out: a whole large file in the DOM stalls the cockpit. */
 export const MAX_RENDERED_ROWS = 2000;
@@ -38,15 +38,12 @@ export interface DelimitedTableProps {
 }
 
 /**
- * CSV / TSV content as a table: one colour per column, numbers aligned right, and a
+ * CSV / TSV / JSON Lines content as a table: one colour per column, numbers aligned right, and a
  * header click sorting the rows. Read-only, like the rest of the Viewer.
  */
 export function DelimitedTable({ relPath, content }: DelimitedTableProps) {
   const { t } = useTranslation();
-  const table = useMemo(
-    () => readDelimited(relPath, content),
-    [relPath, content],
-  );
+  const table = useMemo(() => readTable(relPath, content), [relPath, content]);
   const [sort, setSort] = useState<SortState | null>(null);
   const columns = table.header.length;
   // A file rewritten under the viewer can lose the sorted column.

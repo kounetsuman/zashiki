@@ -8,9 +8,9 @@
 
 import type { TextEncoding } from "@zashiki/shared";
 
-import { isDelimitedText } from "./delimited.js";
 import type { TooLargeFile } from "./large-file.js";
 import type { MediaKind } from "./media.js";
+import { isTableFile } from "./table-file.js";
 
 export type BufferStatus = "loading" | "ready" | "error" | "tooLarge";
 
@@ -26,7 +26,7 @@ export interface ViewerBuffer {
   /** The content last read. null if not yet loaded; a media buffer reads it only once switched to its text. */
   readonly content: string | null;
   readonly error?: string;
-  /** Whether the file's alternate rendering is showing (Markdown/HTML preview, the CSV/TSV table, or a media file's text). */
+  /** Whether the file's alternate rendering is showing (Markdown/HTML preview, the CSV/TSV/JSON Lines table, or a media file's text). */
   readonly preview: boolean;
   /** Content was supplied directly (e.g. a file dropped from Finder), not read from a repo. */
   readonly external?: boolean;
@@ -72,11 +72,11 @@ export function isHtml(relPath: string): boolean {
 }
 
 /**
- * Delimited text and HTML open in their alternate rendering, since their raw form is the harder
+ * Tables (CSV / TSV / JSON Lines) and HTML open in their alternate rendering, since their raw form is the harder
  * one to read; Markdown opens as code.
  */
 function opensInAlternateView(relPath: string): boolean {
-  return isDelimitedText(relPath) || isHtml(relPath);
+  return isTableFile(relPath) || isHtml(relPath);
 }
 
 /** Sentinel repoPath for a buffer that belongs to no repo (dropped file). */
