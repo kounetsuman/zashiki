@@ -7,6 +7,7 @@ import {
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { AppControl, AppSession } from "../App.js";
+import type { ClipboardApi } from "../api/clipboard.js";
 import {
   effectiveCustomTitle,
   loadConversationTitles,
@@ -41,12 +42,14 @@ export function PopOutApp({
   session,
   cockpitTerminalId,
   onReturn,
+  clipboardApi,
 }: {
   control: Pick<AppControl, "onMessage">;
   session: AppSession;
   cockpitTerminalId: string;
   /** Closes this window, which puts the terminal back in the main window. */
   onReturn(): void;
+  clipboardApi?: ClipboardApi;
 }) {
   const { t } = useTranslation();
   const terminalFont = useTerminalFontSize();
@@ -135,6 +138,7 @@ export function PopOutApp({
           clipboardEditEnabled={clipboardEdit.enabled}
           onSetClipboardEditEnabled={clipboardEdit.setEnabled}
           cockpitTerminalId={cockpitTerminalId}
+          clipboardApi={clipboardApi}
           claudeTerminalId={
             terminal !== undefined && isClaudeRunning(terminal.state)
               ? cockpitTerminalId

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   handleTerminalKey,
+  isImagePasteKey,
   type TerminalKeyDeps,
 } from "./terminal-key-handler.js";
 
@@ -29,6 +30,44 @@ function key(init: Partial<KeyboardEvent>): KeyboardEvent {
     ...init,
   } as KeyboardEvent;
 }
+
+describe("isImagePasteKey", () => {
+  const key = (
+    init: Partial<
+      Pick<
+        KeyboardEvent,
+        "key" | "repeat" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey"
+      >
+    >,
+    type = "keydown",
+  ) => ({
+    type,
+    key: "",
+    repeat: false,
+    metaKey: false,
+    ctrlKey: false,
+    altKey: false,
+    shiftKey: false,
+    ...init,
+  });
+
+  it("is Ctrl+V pressed once", () => {
+    expect(isImagePasteKey(key({ key: "v", ctrlKey: true }))).toBe(true);
+  });
+
+  it("is not Cmd+V, a held repeat, a release, or Ctrl+V with another modifier", () => {
+    expect(isImagePasteKey(key({ key: "v", metaKey: true }))).toBe(false);
+    expect(
+      isImagePasteKey(key({ key: "v", ctrlKey: true, repeat: true })),
+    ).toBe(false);
+    expect(isImagePasteKey(key({ key: "v", ctrlKey: true }, "keyup"))).toBe(
+      false,
+    );
+    expect(
+      isImagePasteKey(key({ key: "v", ctrlKey: true, shiftKey: true })),
+    ).toBe(false);
+  });
+});
 
 describe("handleTerminalKey", () => {
   it("passes through non-keydown events", () => {

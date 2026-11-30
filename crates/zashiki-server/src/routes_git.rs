@@ -1127,6 +1127,13 @@ mod git_file_rest_tests {
     }
 
     #[tokio::test]
+    async fn clipboard_image_requires_token() {
+        let fx = fixture();
+        let (s, _) = request(app(&fx), "/api/clipboard/image", Some(OK_HOST), &[]).await;
+        assert_eq!(s, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
     async fn file_write_happy_and_errors() {
         let fx = fixture();
         let (s, b) = post(

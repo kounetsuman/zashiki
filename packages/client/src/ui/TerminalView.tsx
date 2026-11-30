@@ -2,14 +2,17 @@ import type { SearchAddon } from "@xterm/addon-search";
 import type { Terminal } from "@xterm/xterm";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { ClipboardApi } from "../api/clipboard.js";
 import {
   CLAUDE_EXIT_REPLAY_GAP_MS,
   type ExitKey,
 } from "../lib/claude-exit-guard.js";
 import { ClipboardEditModal } from "./ClipboardEditModal.js";
 import { ConfirmDialog } from "./ConfirmDialog.js";
+import { PastePreviewPopover } from "./PastePreviewPopover.js";
 import { TerminalFindBar } from "./TerminalFindBar.js";
 import { DEFAULT_TERMINAL_FONT_SIZE } from "./terminal-font-size.js";
+import { usePastePreview } from "./usePastePreview.js";
 import { useTerminalFind } from "./useTerminalFind.js";
 import { useXtermTerminal } from "./useXtermTerminal.js";
 import {
@@ -49,6 +52,7 @@ export function TerminalView({
   onSetClipboardEditEnabled,
   claudeTerminalId = null,
   cockpitTerminalId = null,
+  clipboardApi,
 }: {
   session: TerminalViewSession;
   /**
@@ -85,6 +89,8 @@ export function TerminalView({
    * brought back there when switched back to.
    */
   cockpitTerminalId?: string | null;
+  /** Reads the image a Ctrl+V pastes, to preview it from its placeholder (omitted: images get none). */
+  clipboardApi?: ClipboardApi;
 }) {
   const { t } = useTranslation();
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -96,6 +102,11 @@ export function TerminalView({
   });
 
   const find = useTerminalFind(termRef, searchRef);
+  const pastePreview = usePastePreview({
+    cockpitTerminalId,
+    claudeTerminalId,
+    clipboardApi,
+  });
 
   const openClipboardEdit = useCallback((text: string): void => {
     setClipEdit({ open: true, text });
@@ -159,6 +170,7 @@ export function TerminalView({
     confirmClaudeExit: requestExitConfirm,
     resetFind: find.reset,
     setFindResults: find.setResults,
+    pastePreview: pastePreview.wiring,
   });
 
   return (
@@ -174,6 +186,14 @@ export function TerminalView({
         />
       )}
       <div ref={containerRef} className="terminal-view" />
+      {pastePreview.preview !== null && (
+        <PastePreviewPopover
+          key={pastePreview.preview.placeholder.text}
+          preview={pastePreview.preview}
+          onPointerEnter={pastePreview.keepOpen}
+          onPointerLeave={pastePreview.scheduleClose}
+        />
+      )}
       {clipEdit.open && (
         <ClipboardEditModal
           text={clipEdit.text}
