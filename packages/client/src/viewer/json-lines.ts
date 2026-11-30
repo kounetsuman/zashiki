@@ -63,10 +63,12 @@ function objectMembers(text: string): Map<string, string> {
 }
 
 function parseLine(source: string, line: number): ParsedLine {
+  // trim() also drops a byte order mark, which a file joined from several exports carries mid-file.
+  const json = source.trim();
   try {
-    const value: unknown = JSON.parse(source);
+    const value: unknown = JSON.parse(json);
     if (typeof value === "object" && value !== null && !Array.isArray(value))
-      return { line, source, members: objectMembers(source) };
+      return { line, source, members: objectMembers(json) };
   } catch {
     // A broken line keeps its raw text, so it still shows where it sits.
   }

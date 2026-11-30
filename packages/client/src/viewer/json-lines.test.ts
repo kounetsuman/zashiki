@@ -75,6 +75,12 @@ describe("readJsonLines", () => {
     expect(readJsonLines('﻿{"a":1}\n').header).toEqual(["a"]);
   });
 
+  it("reads a line opening with a byte order mark mid-file as an object", () => {
+    const table = readJsonLines('{"a":1}\n\uFEFF{"a":2}\n');
+    expect(table.header).toEqual(["a"]);
+    expect(cellsOf(table)).toEqual([["1"], ["2"]]);
+  });
+
   it("caps the columns, reporting how many the records hold", () => {
     const wide = Object.fromEntries(
       Array.from({ length: MAX_TABLE_COLUMNS + 5 }, (_, i) => [`k${i}`, i]),
