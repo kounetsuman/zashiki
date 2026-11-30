@@ -85,6 +85,56 @@ describe("readJsonLines", () => {
     expect(table.rows[0]?.cells).toHaveLength(MAX_TABLE_COLUMNS);
   });
 
+  it("keeps the written order of keys that look like numbers", () => {
+    const table = readJsonLines('{"name":"a","10":"x","2":"y"}\n');
+    expect(table.header).toEqual(["name", "10", "2"]);
+    expect(cellsOf(table)).toEqual([["a", "x", "y"]]);
+  });
+
+  it("shows numbers as the file writes them", () => {
+    const table = readJsonLines(
+      '{"v":1.50,"e":1e2,"id":12345678901234567890}\n',
+    );
+    expect(cellsOf(table)).toEqual([["1.50", "1e2", "12345678901234567890"]]);
+  });
+
+  it("reads a key written twice as its last value, at its first position", () => {
+    const table = readJsonLines('{"a":1,"b":2,"a":3}\n');
+    expect(table.header).toEqual(["a", "b"]);
+    expect(cellsOf(table)).toEqual([["3", "2"]]);
+  });
+
+  it("reads keys and values holding braces, quotes and escapes", () => {
+    const table = readJsonLines(
+      '{ "k\\"}" : "v,{]" , "n" : { "x" : [ 1 , "}" ] } }\n',
+    );
+    expect(table.header).toEqual(['k"}', "n"]);
+    expect(cellsOf(table)).toEqual([["v,{]", '{"x":[1,"}"]}']]);
+  });
+
+  it("shows keyless objects as their raw text rather than an empty table", () => {
+    const table = readJsonLines("{}\n{ }\n");
+    expect(table.header).toEqual([""]);
+    expect(cellsOf(table)).toEqual([["{}"], ["{ }"]]);
+  });
+
+  it("keeps a broken line's text whole, spaces included", () => {
+    const table = readJsonLines("  not json\t\n");
+    expect(cellsOf(table)).toEqual([["  not json\t"]]);
+  });
+
+  it("keeps the raw column within the column cap", () => {
+    const wide = Object.fromEntries(
+      Array.from({ length: MAX_TABLE_COLUMNS + 5 }, (_, i) => [`k${i}`, i]),
+    );
+    const table = readJsonLines(`${JSON.stringify(wide)}\nbroken\n`);
+    expect(table.header).toHaveLength(MAX_TABLE_COLUMNS);
+    expect(table.header.at(-1)).toBe("");
+    expect(table.totalColumns).toBe(MAX_TABLE_COLUMNS + 6);
+    expect(table.rows[1]?.cells.at(-1)).toBe("broken");
+    expect(table.rows[1]?.cells).toHaveLength(MAX_TABLE_COLUMNS);
+  });
+
   it("has no columns for an empty file", () => {
     expect(readJsonLines("").header).toEqual([]);
   });

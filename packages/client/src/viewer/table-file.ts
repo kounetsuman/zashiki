@@ -1,8 +1,7 @@
-/** Files the Viewer opens as a table, and the reader each one's format needs. */
-
 import { isDelimitedText, readDelimited, type TableData } from "./delimited.js";
 import { isJsonLines, readJsonLines } from "./json-lines.js";
 
+/** Files the Viewer opens as a table. */
 export function isTableFile(relPath: string): boolean {
   return isDelimitedText(relPath) || isJsonLines(relPath);
 }
