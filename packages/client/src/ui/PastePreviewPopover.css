@@ -1,0 +1,106 @@
+.paste-preview {
+  position: fixed;
+  z-index: 900;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: #1e1e1e;
+  border: 1px solid #333;
+  border-radius: 8px;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.5);
+  color: #ddd;
+  font-size: 11px;
+}
+
+.paste-preview-image {
+  display: block;
+  margin: 10px 10px 0;
+  max-width: calc(100% - 20px);
+  max-height: 200px;
+  object-fit: contain;
+  align-self: center;
+  border-radius: 4px;
+  background: #141414;
+}
+
+.paste-preview-caption {
+  padding: 8px 12px 10px;
+  color: #8a8a8a;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.paste-preview-header {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex: none;
+  padding: 8px 12px;
+  background: #232323;
+  border-bottom: 1px solid #333;
+}
+
+.paste-preview-title {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 700;
+  color: #ddd;
+}
+
+.paste-preview-meta,
+.paste-preview-hint {
+  color: #8a8a8a;
+}
+
+.paste-preview-hint {
+  margin-left: auto;
+}
+
+.paste-preview-text {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: 280px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 6px 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  line-height: 20px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.paste-preview-row {
+  display: flex;
+  padding-right: 12px;
+}
+
+.paste-preview-lineno {
+  flex: none;
+  width: 36px;
+  padding-right: 12px;
+  text-align: right;
+  color: #555;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.paste-preview-line {
+  white-space: pre;
+  color: #ccc;
+}
+
+.paste-preview-truncated {
+  padding-left: 48px;
+  color: #8a8a8a;
+}
+
+.paste-preview-more {
+  flex: none;
+  padding: 4px 12px 6px;
+  text-align: center;
+  color: #8a8a8a;
+  background: linear-gradient(to bottom, rgba(30, 30, 30, 0), #1e1e1e 40%);
+  margin-top: -24px;
+  padding-top: 18px;
+  pointer-events: none;
+}

@@ -6,6 +6,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { I18nextProvider, Trans } from "react-i18next";
 import { App } from "./App.js";
+import { createClipboardApi } from "./api/clipboard.js";
 import { createCockpitTerminalsApi } from "./api/cockpit-terminals.js";
 import { createCrashApi } from "./api/crash.js";
 import { createDashboardApi } from "./api/dashboard.js";
@@ -86,6 +87,7 @@ if (token === null) {
   const reposApi = createReposApi(base, token);
   const crashApi = createCrashApi(base, token);
   const dashboardApi = createDashboardApi(base, token);
+  const clipboardApi = createClipboardApi(base, token);
   const cockpitTerminalsApi = createCockpitTerminalsApi(base, token);
   if (popOutOf !== null) terminalSession.select(popOutOf);
   const returnToMain = (): void => {
@@ -118,6 +120,7 @@ if (token === null) {
               session={terminalSession}
               cockpitTerminalId={popOutOf}
               onReturn={returnToMain}
+              clipboardApi={clipboardApi}
             />
           ) : (
             <App
@@ -135,6 +138,7 @@ if (token === null) {
               reposApi={reposApi}
               crashApi={crashApi}
               dashboardApi={dashboardApi}
+              clipboardApi={clipboardApi}
               cockpitTerminalsApi={cockpitTerminalsApi}
               popOut={popOut}
             />

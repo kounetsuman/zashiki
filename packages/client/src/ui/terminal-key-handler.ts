@@ -24,6 +24,24 @@ export function isFindShortcut(
   );
 }
 
+/** Ctrl+V on its own: the key Claude Code pastes a clipboard image with (Cmd+V pastes text). */
+export function isImagePasteKey(
+  e: Pick<
+    KeyboardEvent,
+    "type" | "key" | "repeat" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey"
+  >,
+): boolean {
+  return (
+    e.type === "keydown" &&
+    !e.repeat &&
+    (e.key === "v" || e.key === "V") &&
+    e.ctrlKey &&
+    !e.metaKey &&
+    !e.altKey &&
+    !e.shiftKey
+  );
+}
+
 /** Custom xterm keydown policy: returns false to intercept (skip xterm's default), true to pass through. */
 export function handleTerminalKey(
   e: KeyboardEvent,

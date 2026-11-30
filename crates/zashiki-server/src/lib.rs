@@ -71,6 +71,7 @@ pub mod update_checker;
 pub mod user_activity;
 
 mod app_state;
+mod clipboard_image;
 mod poller_types;
 mod poller_eval_helpers;
 mod control_account;
@@ -95,6 +96,7 @@ pub(crate) use app_state::now_ms;
 pub use security::{is_allowed_host, is_allowed_origin, token_from_query, token_matches};
 
 use crate::app_state::AppState;
+use crate::clipboard_image::clipboard_image_read;
 use crate::middleware::{host_origin_guard, require_token};
 use crate::routes_fs::{
     dashboard_read, file_read, file_write, fs_delete, fs_list, fs_rename, fs_reveal, media_read,
@@ -207,6 +209,7 @@ pub fn build_router(config: ServerConfig) -> Router {
             )),
         )
         .route("/api/media", get(media_read))
+        .route("/api/clipboard/image", get(clipboard_image_read))
         .route("/api/dashboard", get(dashboard_read))
         .route("/api/search", post(search_route))
         .route("/api/files", get(files_route))

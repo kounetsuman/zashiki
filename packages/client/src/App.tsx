@@ -31,6 +31,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { useTranslation } from "react-i18next";
+import type { ClipboardApi } from "./api/clipboard.js";
 import type { CockpitTerminalsApi } from "./api/cockpit-terminals.js";
 import type { CrashApi } from "./api/crash.js";
 import type { DashboardApi } from "./api/dashboard.js";
@@ -228,6 +229,8 @@ export interface AppProps {
   crashApi?: CrashApi;
   /** Reads a local dashboard file for the launch/wake overlay (omitted in tests that don't exercise it). */
   dashboardApi?: DashboardApi;
+  /** Reads the clipboard image a Ctrl+V pastes, for its preview (omitted in tests that don't exercise it). */
+  clipboardApi?: ClipboardApi;
   /** Reads terminal activity and screens for the idle terminals (omitted in tests that don't exercise it). */
   cockpitTerminalsApi?: CockpitTerminalsApi;
   /** Notification service (defaults to the real Web Notification + synthesized sound). */
@@ -249,6 +252,7 @@ export function App({
   reposApi,
   crashApi,
   dashboardApi,
+  clipboardApi,
   cockpitTerminalsApi,
   notifier: notifierProp,
   viewStorage: viewStorageProp,
@@ -1473,6 +1477,7 @@ export function App({
                 clipboardEditEnabled={clipboardEdit.enabled}
                 onSetClipboardEditEnabled={clipboardEdit.setEnabled}
                 cockpitTerminalId={selectedCockpitTerminalId}
+                clipboardApi={clipboardApi}
                 claudeTerminalId={
                   activeSession !== undefined &&
                   isClaudeRunning(activeSession.state)

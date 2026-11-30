@@ -33,6 +33,7 @@ import { wheelDeltaToLines } from "../lib/terminal-wheel.js";
 import type { TerminalViewSession } from "./TerminalView.js";
 import { handleTerminalKey } from "./terminal-key-handler.js";
 import { buildTerminalOptions } from "./terminal-options.js";
+import type { PastePreviewWiring } from "./usePastePreview.js";
 import type { XtermRenderer } from "./xterm-renderer.js";
 
 const COPY_DEBOUNCE_MS = 200;
@@ -64,6 +65,7 @@ export interface XtermTerminalDeps {
   confirmClaudeExit(key: ExitKey, claudeTerminalId: string): void;
   resetFind(): void;
   setFindResults(results: SearchResults): void;
+  pastePreview: PastePreviewWiring;
 }
 
 /**
@@ -88,6 +90,7 @@ export function useXtermTerminal({
   confirmClaudeExit,
   resetFind,
   setFindResults,
+  pastePreview,
 }: XtermTerminalDeps): void {
   const reassertSizeRef = useRef<() => void>(() => undefined);
   const fontSizeRef = useRef(fontSize);
@@ -155,6 +158,7 @@ export function useXtermTerminal({
     term.open(el);
 
     if (rendererRef.current === "webgl") enableWebgl(term);
+    const detachPastePreview = pastePreview.attach(term);
 
     // The actual render size, obtainable only once cell dimensions are settled. Right after
     // term.open they are unsettled and proposeDimensions() returns undefined, so this returns null (= not started yet).
@@ -218,8 +222,9 @@ export function useXtermTerminal({
     term.focus();
 
     const exitGuard = createClaudeExitGuard(() => Date.now());
-    term.attachCustomKeyEventHandler((e) =>
-      handleTerminalKey(e, {
+    term.attachCustomKeyEventHandler((e) => {
+      pastePreview.keydown(e);
+      return handleTerminalKey(e, {
         getSelection: () => term.getSelection(),
         input: (data) => session.input(data),
         clipboardEditEnabled: clipboardEditEnabledRef.current,
@@ -231,8 +236,8 @@ export function useXtermTerminal({
           confirmClaudeExit(key, target);
           return true;
         },
-      }),
-    );
+      });
+    });
 
     // In the packaged Tauri app the webview is WKWebView, whose user agent has no "Safari" token, so
     // xterm's user-agent-based wheel path is skipped and the wheel does not scroll the scrollback
@@ -292,6 +297,7 @@ export function useXtermTerminal({
       const rebuilt = clearsScrollback(chunk);
       term.write(chunk, () => {
         session.notifyWritten(chunk.length);
+        pastePreview.written(rebuilt);
         if (rebuilt) {
           followLatest = true;
           replayedCockpitTerminalId.current = shownCockpitTerminalId.current;
@@ -354,6 +360,7 @@ export function useXtermTerminal({
       window.removeEventListener("resize", applySize);
       offData();
       offResults.dispose();
+      detachPastePreview();
       for (const d of disposables) d.dispose();
       term.dispose();
       webglAddonRef.current = null;
@@ -372,6 +379,7 @@ export function useXtermTerminal({
     confirmClaudeExit,
     resetFind,
     setFindResults,
+    pastePreview,
   ]);
 
   // Switch renderer without rebuilding the terminal so scrollback and decorations survive: disposing

@@ -62,6 +62,17 @@
   "terminal": {
     "renderError": "ターミナルの描画でエラーが発生しました",
     "connectionProblem": "接続に問題があります（{{detail}}）",
+    "pastePreview": {
+      "image": "Image #{{number}}",
+      "text": "Pasted text #{{number}}",
+      "lines_one": "{{count}} 行",
+      "lines_other": "{{count}} 行",
+      "scrollHint": "ホイールでスクロール",
+      "moreLines_one": "残り {{count}} 行",
+      "moreLines_other": "残り {{count}} 行",
+      "notShown_one": "ほか {{count}} 行は表示していません",
+      "notShown_other": "ほか {{count}} 行は表示していません"
+    },
     "exitClaudeConfirm": {
       "title": "Claude セッションを終了しますか？",
       "messageCtrlC": "Ctrl+C が続けて押されたため、Claude Code を終了する前に確認しています。",

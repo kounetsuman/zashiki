@@ -62,6 +62,17 @@
   "terminal": {
     "renderError": "An error occurred while rendering the terminal",
     "connectionProblem": "Connection problem ({{detail}})",
+    "pastePreview": {
+      "image": "Image #{{number}}",
+      "text": "Pasted text #{{number}}",
+      "lines_one": "{{count}} line",
+      "lines_other": "{{count}} lines",
+      "scrollHint": "Scroll for more",
+      "moreLines_one": "{{count}} more line",
+      "moreLines_other": "{{count}} more lines",
+      "notShown_one": "{{count}} more line not shown",
+      "notShown_other": "{{count}} more lines not shown"
+    },
     "exitClaudeConfirm": {
       "title": "Exit the Claude Session?",
       "messageCtrlC": "Ctrl+C was pressed twice in a row, which exits Claude Code.",

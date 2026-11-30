@@ -6,6 +6,7 @@ import {
   render,
   screen,
 } from "@testing-library/react";
+import type { ILink, ILinkProvider } from "@xterm/xterm";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -31,11 +32,28 @@ const { MockTerminal } = vi.hoisted(() => {
     renderDisposed = false;
     unicode = { activeVersion: "6" };
     options: { fontSize?: number; smoothScrollDuration?: number } = {};
+    element: HTMLElement | null = null;
+    /** The buffer's text, one string per line, read through buffer.active.getLine. */
+    lines: string[] = [];
+    linkProviders: ILinkProvider[] = [];
     buffer = {
       active: {
         baseY: 0,
         viewportY: 0,
         type: "normal" as "normal" | "alternate",
+        length: 0,
+        getLine: (y: number) => {
+          const text = this.lines[y];
+          if (text === undefined) return undefined;
+          return {
+            length: text.length,
+            translateToString: () => text,
+            getCell: (x: number) => ({
+              getChars: () => text[x] ?? "",
+              getWidth: () => 1,
+            }),
+          };
+        },
       },
     };
 
@@ -51,6 +69,34 @@ const { MockTerminal } = vi.hoisted(() => {
     }
     open(el: unknown): void {
       this.openedIn = el;
+      this.element = el as HTMLElement;
+      const screen = document.createElement("div");
+      screen.className = "xterm-screen";
+      this.element.appendChild(screen);
+    }
+    setLines(lines: string[]): void {
+      this.lines = lines;
+      this.buffer.active.length = lines.length;
+    }
+    registerLinkProvider(provider: ILinkProvider): { dispose(): void } {
+      this.linkProviders.push(provider);
+      return {
+        dispose: () => {
+          this.linkProviders = this.linkProviders.filter((p) => p !== provider);
+        },
+      };
+    }
+    linksAt(bufferLineNumber: number): ILink[] {
+      let found: ILink[] = [];
+      for (const provider of this.linkProviders) {
+        provider.provideLinks(bufferLineNumber, (links) => {
+          found = [...found, ...(links ?? [])];
+        });
+      }
+      return found;
+    }
+    onScroll(): { dispose(): void } {
+      return { dispose: () => undefined };
     }
     resizeCount = 0;
     resize(cols: number, rows: number): void {
@@ -1397,6 +1443,148 @@ describe("TerminalView", () => {
       expect(screen.queryByPlaceholderText(PLACEHOLDER)).toBeNull();
       expect(search.clearCount).toBeGreaterThan(0);
       expect(term.focusCount).toBeGreaterThan(focusBefore);
+    });
+  });
+
+  describe("previewing a paste from its placeholder", () => {
+    function renderWithClipboard(
+      image: Blob | null = null,
+      claudeTerminalId: string | null = "t1",
+    ) {
+      const f = fakeSession();
+      fitTarget = { cols: 80, rows: 24 };
+      const readImage = vi.fn(async () => image);
+      vi.stubGlobal("URL", {
+        ...URL,
+        createObjectURL: vi.fn(() => "blob:pasted"),
+        revokeObjectURL: vi.fn(),
+      });
+      render(
+        <TerminalView
+          session={f.session}
+          cockpitTerminalId="t1"
+          claudeTerminalId={claudeTerminalId}
+          clipboardApi={{ readImage }}
+        />,
+      );
+      const term = MockTerminal.instances[0];
+      if (!term) throw new Error("terminal not created");
+      term.setLines(["> "]);
+      return { f, term, readImage };
+    }
+
+    function hover(link: ILink | undefined): void {
+      if (!link) throw new Error("no link");
+      act(() => link.hover?.(new MouseEvent("mousemove"), link.text));
+    }
+
+    it("shows the image a Ctrl+V pasted when its [Image #N] is hovered", async () => {
+      const { f, term, readImage } = renderWithClipboard(
+        new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" }),
+      );
+      term.emitKey({ key: "v", ctrlKey: true });
+      await act(async () => undefined);
+      expect(readImage).toHaveBeenCalledTimes(1);
+      term.setLines(["> look [Image #4]"]);
+      f.emitData("redraw");
+
+      const links = term.linksAt(1);
+      expect(links.map((l) => l.range)).toEqual([
+        { start: { x: 8, y: 1 }, end: { x: 17, y: 1 } },
+      ]);
+      hover(links[0]);
+      const tip = screen.getByRole("tooltip");
+      expect(tip.querySelector("img")?.getAttribute("src")).toBe("blob:pasted");
+      expect(tip.textContent).toContain("Image #4");
+    });
+
+    it("shows the text a paste carried when its [Pasted text #N +M lines] is hovered", () => {
+      const { f, term } = renderWithClipboard();
+      const paste = new Event("paste", { bubbles: true });
+      Object.defineProperty(paste, "clipboardData", {
+        value: { getData: () => "first\nsecond\nthird" },
+      });
+      term.element?.dispatchEvent(paste);
+      term.setLines(["> spec [Pasted text #2 +2 lines]"]);
+      f.emitData("redraw");
+
+      hover(term.linksAt(1)[0]);
+      const tip = screen.getByRole("tooltip");
+      expect(tip.textContent).toContain("Pasted text #2");
+      expect(
+        [...tip.querySelectorAll(".paste-preview-line")].map(
+          (l) => l.textContent,
+        ),
+      ).toEqual(["first", "second", "third"]);
+    });
+
+    it("does not read the clipboard on Ctrl+V when Claude Code is not running", async () => {
+      const { term, readImage } = renderWithClipboard(
+        new Blob([new Uint8Array([1])], { type: "image/png" }),
+        null,
+      );
+      term.emitKey({ key: "v", ctrlKey: true });
+      await act(async () => undefined);
+      expect(readImage).not.toHaveBeenCalled();
+    });
+
+    it("offers no preview while the screen still belongs to the terminal switched away from", async () => {
+      const f = fakeSession();
+      fitTarget = { cols: 80, rows: 24 };
+      vi.stubGlobal("URL", {
+        ...URL,
+        createObjectURL: vi.fn(() => "blob:pasted"),
+        revokeObjectURL: vi.fn(),
+      });
+      const view = (id: string) => (
+        <TerminalView
+          session={f.session}
+          cockpitTerminalId={id}
+          claudeTerminalId={id}
+          clipboardApi={{
+            readImage: async () => new Blob([new Uint8Array([1])]),
+          }}
+        />
+      );
+      const { rerender } = render(view("t1"));
+      const term = MockTerminal.instances[0];
+      if (!term) throw new Error("terminal not created");
+      term.setLines(["> "]);
+      term.emitKey({ key: "v", ctrlKey: true });
+      await act(async () => undefined);
+      term.setLines(["> [Image #1]"]);
+      f.emitData("redraw");
+      expect(term.linksAt(1)).toHaveLength(1);
+
+      rerender(view("t2"));
+      rerender(view("t1"));
+      expect(term.linksAt(1)).toEqual([]);
+      f.emitData("\x1b[3Jreplay");
+      expect(term.linksAt(1)).toHaveLength(1);
+    });
+
+    it("offers no preview for a placeholder whose paste it did not see", () => {
+      const { f, term } = renderWithClipboard();
+      term.setLines(["> [Image #1] [Pasted text #2 +3 lines]"]);
+      f.emitData("redraw");
+      expect(term.linksAt(1)).toEqual([]);
+    });
+
+    it("closes once the pointer leaves the placeholder", async () => {
+      const { f, term } = renderWithClipboard(
+        new Blob([new Uint8Array([1])], { type: "image/png" }),
+      );
+      term.emitKey({ key: "v", ctrlKey: true });
+      await act(async () => undefined);
+      term.setLines(["> [Image #1]"]);
+      f.emitData("redraw");
+      vi.useFakeTimers();
+      const [link] = term.linksAt(1);
+      hover(link);
+      act(() => link?.leave?.(new MouseEvent("mouseleave"), link.text));
+      expect(screen.getByRole("tooltip")).toBeTruthy();
+      act(() => vi.advanceTimersByTime(200));
+      expect(screen.queryByRole("tooltip")).toBeNull();
     });
   });
 });
