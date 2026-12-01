@@ -1,6 +1,6 @@
 import { authHeaders } from "../lib/token.js";
 
-/** Reads the image on the server machine's clipboard, the one Claude Code pastes with Ctrl+V. */
+/** Reads the image on the server machine's clipboard, the one Claude Code pastes on Ctrl+V or Cmd+V. */
 export interface ClipboardApi {
   readImage(): Promise<Blob | null>;
 }

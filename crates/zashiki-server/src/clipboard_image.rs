@@ -1,4 +1,4 @@
-//! The image on the macOS clipboard, read the way Claude Code reads it when Ctrl+V pastes an image.
+//! The image on the macOS clipboard, read the way Claude Code reads it when Ctrl+V or Cmd+V pastes an image.
 
 use axum::{
     body::Body,

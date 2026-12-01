@@ -24,7 +24,7 @@ export function isFindShortcut(
   );
 }
 
-/** Ctrl+V on its own: the key Claude Code pastes a clipboard image with (Cmd+V pastes text). */
+/** Ctrl+V on its own: Claude Code pastes the clipboard image on it (Cmd+V sends an empty paste instead). */
 export function isImagePasteKey(
   e: Pick<
     KeyboardEvent,
