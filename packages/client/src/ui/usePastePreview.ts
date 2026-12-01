@@ -184,7 +184,8 @@ export function usePastePreview({
         const onPaste = (e: ClipboardEvent): void => {
           const id = cockpitTerminalIdRef.current;
           if (id === null || id !== claudeTerminalIdRef.current) return;
-          const text = e.clipboardData?.getData("text/plain");
+          if (e.clipboardData === null) return;
+          const text = e.clipboardData.getData("text/plain");
           if (text) {
             binder.expectText(id, text);
             return;
