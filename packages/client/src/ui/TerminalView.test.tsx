@@ -1498,6 +1498,26 @@ describe("TerminalView", () => {
       expect(tip.textContent).toContain("Image #4");
     });
 
+    it("shows the image a Cmd+V pasted (a paste with no text) when its [Image #N] is hovered", async () => {
+      const { f, term, readImage } = renderWithClipboard(
+        new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" }),
+      );
+      const paste = new Event("paste", { bubbles: true });
+      Object.defineProperty(paste, "clipboardData", {
+        value: { getData: () => "" },
+      });
+      term.element?.dispatchEvent(paste);
+      await act(async () => undefined);
+      expect(readImage).toHaveBeenCalledTimes(1);
+      term.setLines(["> look [Image #2]"]);
+      f.emitData("redraw");
+
+      hover(term.linksAt(1)[0]);
+      const tip = screen.getByRole("tooltip");
+      expect(tip.querySelector("img")?.getAttribute("src")).toBe("blob:pasted");
+      expect(tip.textContent).toContain("Image #2");
+    });
+
     it("shows the text a paste carried when its [Pasted text #N +M lines] is hovered", () => {
       const { f, term } = renderWithClipboard();
       const paste = new Event("paste", { bubbles: true });

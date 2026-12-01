@@ -90,7 +90,7 @@ export function usePastePreview({
   clipboardApi,
 }: {
   cockpitTerminalId: string | null;
-  /** The Cockpit Terminal running Claude Code, the only one whose Ctrl+V reads the clipboard. */
+  /** The Cockpit Terminal running Claude Code, the only one whose image pastes read the clipboard. */
   claudeTerminalId: string | null;
   clipboardApi?: ClipboardApi;
 }): {
@@ -183,10 +183,15 @@ export function usePastePreview({
         term = attached;
         const onPaste = (e: ClipboardEvent): void => {
           const id = cockpitTerminalIdRef.current;
+          if (id === null || id !== claudeTerminalIdRef.current) return;
           const text = e.clipboardData?.getData("text/plain");
-          if (id !== null && id === claudeTerminalIdRef.current && text) {
+          if (text) {
             binder.expectText(id, text);
+            return;
           }
+          // Cmd+V of a clipboard image reaches Claude Code as an empty paste; it then reads the image itself.
+          const api = clipboardApiRef.current;
+          if (api !== undefined) binder.expectImage(id, readPastedImage(api));
         };
         const element = attached.element;
         element?.addEventListener("paste", onPaste, true);

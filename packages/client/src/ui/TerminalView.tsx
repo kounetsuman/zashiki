@@ -89,7 +89,7 @@ export function TerminalView({
    * brought back there when switched back to.
    */
   cockpitTerminalId?: string | null;
-  /** Reads the image a Ctrl+V pastes, to preview it from its placeholder (omitted: images get none). */
+  /** Reads the image a Ctrl+V or Cmd+V pastes, to preview it from its placeholder (omitted: images get none). */
   clipboardApi?: ClipboardApi;
 }) {
   const { t } = useTranslation();
