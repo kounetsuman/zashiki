@@ -13,6 +13,9 @@ import {
 /** How long a paste waits for Claude Code to show its placeholder before it is given up. */
 export const PASTE_BIND_TIMEOUT_MS = 10_000;
 
+/** How soon Claude Code shows the placeholder of an image paste it accepted. */
+export const IMAGE_PASTE_SHOWN_WITHIN_MS = 3_000;
+
 export interface PasteBinderDeps {
   now(): number;
   /** The terminal lines where Claude Code draws its prompt (the bottom screen). */
@@ -25,6 +28,7 @@ interface Pending {
   cockpitTerminalId: string;
   kind: PastePlaceholder["kind"];
   before: PlaceholderCounts;
+  pastedAt: number;
   deadline: number;
   lineCounts: number[];
   placeholder: PastePlaceholder | null;
@@ -46,10 +50,25 @@ export class PasteBinder {
     return this.pendings.length > 0;
   }
 
+  /**
+   * An image paste still without a placeholder well after it was made was dropped by Claude Code
+   * (a dialog had the keys), so the next one gives it up rather than let it take its placeholder.
+   */
   expectImage(
     cockpitTerminalId: string,
     image: Promise<PastedImage | null>,
   ): void {
+    this.screenChanged();
+    const droppedBefore = this.deps.now() - IMAGE_PASTE_SHOWN_WITHIN_MS;
+    for (const dropped of this.pendings.filter(
+      (p) =>
+        p.kind === "image" &&
+        p.placeholder === null &&
+        p.pastedAt < droppedBefore,
+    )) {
+      this.release(dropped.content);
+      this.remove(dropped);
+    }
     const pending = this.open(cockpitTerminalId, "image", []);
     pending.content = undefined;
     void image.then(
@@ -107,11 +126,13 @@ export class PasteBinder {
     lineCounts: number[],
   ): Pending {
     this.expire();
+    const pastedAt = this.deps.now();
     const pending: Pending = {
       cockpitTerminalId,
       kind,
       before: countPlaceholders(this.deps.readScreen()),
-      deadline: this.deps.now() + PASTE_BIND_TIMEOUT_MS,
+      pastedAt,
+      deadline: pastedAt + PASTE_BIND_TIMEOUT_MS,
       lineCounts,
       placeholder: null,
       content: null,
