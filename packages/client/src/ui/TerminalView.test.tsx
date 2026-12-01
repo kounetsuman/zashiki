@@ -1519,7 +1519,7 @@ describe("TerminalView", () => {
     });
 
     it("shows the text a paste carried when its [Pasted text #N +M lines] is hovered", () => {
-      const { f, term } = renderWithClipboard();
+      const { f, term, readImage } = renderWithClipboard();
       const paste = new Event("paste", { bubbles: true });
       Object.defineProperty(paste, "clipboardData", {
         value: { getData: () => "first\nsecond\nthird" },
@@ -1536,6 +1536,21 @@ describe("TerminalView", () => {
           (l) => l.textContent,
         ),
       ).toEqual(["first", "second", "third"]);
+      expect(readImage).not.toHaveBeenCalled();
+    });
+
+    it("does not read the clipboard on a paste with no text when Claude Code is not running", async () => {
+      const { term, readImage } = renderWithClipboard(
+        new Blob([new Uint8Array([1])], { type: "image/png" }),
+        null,
+      );
+      const paste = new Event("paste", { bubbles: true });
+      Object.defineProperty(paste, "clipboardData", {
+        value: { getData: () => "" },
+      });
+      term.element?.dispatchEvent(paste);
+      await act(async () => undefined);
+      expect(readImage).not.toHaveBeenCalled();
     });
 
     it("does not read the clipboard on Ctrl+V when Claude Code is not running", async () => {
