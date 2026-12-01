@@ -229,7 +229,7 @@ export interface AppProps {
   crashApi?: CrashApi;
   /** Reads a local dashboard file for the launch/wake overlay (omitted in tests that don't exercise it). */
   dashboardApi?: DashboardApi;
-  /** Reads the clipboard image a Ctrl+V pastes, for its preview (omitted in tests that don't exercise it). */
+  /** Reads the clipboard image a Ctrl+V or Cmd+V pastes, for its preview (omitted in tests that don't exercise it). */
   clipboardApi?: ClipboardApi;
   /** Reads terminal activity and screens for the idle terminals (omitted in tests that don't exercise it). */
   cockpitTerminalsApi?: CockpitTerminalsApi;

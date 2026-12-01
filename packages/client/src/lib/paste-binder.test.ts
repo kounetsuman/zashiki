@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { PASTE_BIND_TIMEOUT_MS, PasteBinder } from "./paste-binder.js";
+import {
+  IMAGE_PASTE_SHOWN_WITHIN_MS,
+  PASTE_BIND_TIMEOUT_MS,
+  PasteBinder,
+} from "./paste-binder.js";
 import {
   findPastePlaceholders,
   type PastedImage,
@@ -80,6 +84,18 @@ describe("PasteBinder", () => {
     show(["> [Image #1] [Image #2]"]);
     expect(store.get("t1", at("[Image #1]"))).toEqual(image("blob:a"));
     expect(store.get("t1", at("[Image #2]"))).toEqual(image("blob:b"));
+  });
+
+  it("gives up an image paste Claude Code dropped once the next image is pasted", async () => {
+    const { binder, store, show, advance, revoke } = setup();
+    binder.expectImage("t1", Promise.resolve(image("blob:dropped")));
+    await Promise.resolve();
+    advance(IMAGE_PASTE_SHOWN_WITHIN_MS + 1);
+    binder.expectImage("t1", Promise.resolve(image("blob:b")));
+    await Promise.resolve();
+    expect(revoke).toHaveBeenCalledWith("blob:dropped");
+    show(["> [Image #1]"]);
+    expect(store.get("t1", at("[Image #1]"))).toEqual(image("blob:b"));
   });
 
   it("forgets an image paste when the clipboard held no image", async () => {
