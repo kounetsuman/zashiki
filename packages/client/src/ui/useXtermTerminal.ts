@@ -16,6 +16,7 @@ import {
   type ExitKey,
 } from "../lib/claude-exit-guard.js";
 import { stripFocusReports } from "../lib/focus-report.js";
+import { emptyTextareaAfterComposition } from "../lib/ime-leftover.js";
 import {
   isValidSize,
   shouldSendResize,
@@ -159,6 +160,9 @@ export function useXtermTerminal({
 
     if (rendererRef.current === "webgl") enableWebgl(term);
     const detachPastePreview = pastePreview.attach(term);
+    const detachImeLeftover = term.textarea
+      ? emptyTextareaAfterComposition(term.textarea)
+      : () => undefined;
 
     // The actual render size, obtainable only once cell dimensions are settled. Right after
     // term.open they are unsettled and proposeDimensions() returns undefined, so this returns null (= not started yet).
@@ -361,6 +365,7 @@ export function useXtermTerminal({
       offData();
       offResults.dispose();
       detachPastePreview();
+      detachImeLeftover();
       for (const d of disposables) d.dispose();
       term.dispose();
       webglAddonRef.current = null;
