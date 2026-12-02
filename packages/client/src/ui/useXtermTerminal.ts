@@ -17,6 +17,12 @@ import {
 } from "../lib/claude-exit-guard.js";
 import { stripFocusReports } from "../lib/focus-report.js";
 import {
+  attachImeInputLog,
+  ImeInputLog,
+  type ImeInputLogEntry,
+  isImeInputLogEnabled,
+} from "../lib/ime-input-log.js";
+import {
   isValidSize,
   shouldSendResize,
   type TerminalSize,
@@ -35,6 +41,23 @@ import { handleTerminalKey } from "./terminal-key-handler.js";
 import { buildTerminalOptions } from "./terminal-options.js";
 import type { PastePreviewWiring } from "./usePastePreview.js";
 import type { XtermRenderer } from "./xterm-renderer.js";
+
+declare global {
+  interface Window {
+    /** Read from DevTools when reporting an IME input bug (see the client README). */
+    zkImeInputLog?: () => ImeInputLogEntry[];
+  }
+}
+
+const imeInputLog = new ImeInputLog();
+
+function readLocalStorage(): Storage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
 
 const COPY_DEBOUNCE_MS = 200;
 
@@ -159,6 +182,17 @@ export function useXtermTerminal({
 
     if (rendererRef.current === "webgl") enableWebgl(term);
     const detachPastePreview = pastePreview.attach(term);
+    window.zkImeInputLog = () => imeInputLog.entries();
+    const imeInputRecorder =
+      term.element && term.textarea
+        ? attachImeInputLog(term.element, term.textarea, imeInputLog, () =>
+            isImeInputLogEnabled(readLocalStorage()),
+          )
+        : null;
+    const sendInput = (data: string): void => {
+      imeInputRecorder?.recordSent(data);
+      session.input(data);
+    };
 
     // The actual render size, obtainable only once cell dimensions are settled. Right after
     // term.open they are unsettled and proposeDimensions() returns undefined, so this returns null (= not started yet).
@@ -226,7 +260,7 @@ export function useXtermTerminal({
       pastePreview.keydown(e);
       return handleTerminalKey(e, {
         getSelection: () => term.getSelection(),
-        input: (data) => session.input(data),
+        input: sendInput,
         clipboardEditEnabled: clipboardEditEnabledRef.current,
         toggleFind,
         openClipboardEdit,
@@ -278,7 +312,7 @@ export function useXtermTerminal({
     const disposables = [
       term.onData((d) => {
         const input = stripTerminalReplies(stripFocusReports(d));
-        if (input) session.input(input);
+        if (input) sendInput(input);
       }),
       term.onSelectionChange(scheduleCopy),
     ];
@@ -361,6 +395,7 @@ export function useXtermTerminal({
       offData();
       offResults.dispose();
       detachPastePreview();
+      imeInputRecorder?.detach();
       for (const d of disposables) d.dispose();
       term.dispose();
       webglAddonRef.current = null;

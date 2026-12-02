@@ -73,6 +73,16 @@ a human verifies the following before release.
 - [ ] No characters are dropped when typing ASCII right after committing
 - [ ] Typing Japanese at the Claude Code prompt → sending → the display does not break
 
+#### Recording IME input for a bug report
+
+When typed text arrives wrong only sometimes (extra or missing characters), record the input and
+capture it right after it happens. In DevTools (Settings → Open DevTools), run
+`localStorage.setItem("zk.imeInputLog", "on")`. From then on the terminal keeps the latest 500
+events of its hidden input field (keys, IME conversions, the field's contents) and what it sent,
+in memory only — nothing leaves the app, and quitting it discards the record. Once the problem
+shows up, run `copy(JSON.stringify(zkImeInputLog()))` to put the record on the clipboard.
+`localStorage.removeItem("zk.imeInputLog")` stops recording. Neither switch needs a reload.
+
 ### Scrolling
 
 - [ ] The wheel scrolls back through xterm.js's own scrollback and reaches the first prompt
