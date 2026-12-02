@@ -183,11 +183,16 @@ export function useXtermTerminal({
     if (rendererRef.current === "webgl") enableWebgl(term);
     const detachPastePreview = pastePreview.attach(term);
     window.zkImeInputLog = () => imeInputLog.entries();
-    const imeInputRecorder = term.textarea
-      ? attachImeInputLog(term.textarea, imeInputLog, () =>
-          isImeInputLogEnabled(readLocalStorage()),
-        )
-      : null;
+    const imeInputRecorder =
+      term.element && term.textarea
+        ? attachImeInputLog(term.element, term.textarea, imeInputLog, () =>
+            isImeInputLogEnabled(readLocalStorage()),
+          )
+        : null;
+    const sendInput = (data: string): void => {
+      imeInputRecorder?.recordSent(data);
+      session.input(data);
+    };
 
     // The actual render size, obtainable only once cell dimensions are settled. Right after
     // term.open they are unsettled and proposeDimensions() returns undefined, so this returns null (= not started yet).
@@ -255,7 +260,7 @@ export function useXtermTerminal({
       pastePreview.keydown(e);
       return handleTerminalKey(e, {
         getSelection: () => term.getSelection(),
-        input: (data) => session.input(data),
+        input: sendInput,
         clipboardEditEnabled: clipboardEditEnabledRef.current,
         toggleFind,
         openClipboardEdit,
@@ -307,9 +312,7 @@ export function useXtermTerminal({
     const disposables = [
       term.onData((d) => {
         const input = stripTerminalReplies(stripFocusReports(d));
-        if (!input) return;
-        imeInputRecorder?.recordSent(input);
-        session.input(input);
+        if (input) sendInput(input);
       }),
       term.onSelectionChange(scheduleCopy),
     ];

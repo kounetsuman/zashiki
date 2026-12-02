@@ -67,18 +67,22 @@ describe("isImeInputLogEnabled", () => {
 });
 
 describe("attachImeInputLog", () => {
+  let root: HTMLDivElement;
   let textarea: HTMLTextAreaElement;
   let log: ImeInputLog;
   let enabled: boolean;
   const now = () => new Date("2026-12-02T05:42:52.000Z");
 
   beforeEach(() => {
+    root = document.createElement("div");
     textarea = document.createElement("textarea");
+    root.append(textarea);
     log = new ImeInputLog();
     enabled = true;
   });
 
-  const attach = () => attachImeInputLog(textarea, log, () => enabled, now);
+  const attach = () =>
+    attachImeInputLog(root, textarea, log, () => enabled, now);
 
   it("records a key with the textarea's contents at that moment", () => {
     attach();
@@ -127,7 +131,39 @@ describe("attachImeInputLog", () => {
     expect(log.entries()[0]).toMatchObject({
       event: "sent",
       data: "できたけどappr",
+      dataLength: 9,
     });
+  });
+
+  it("keeps only the tail of a long send, with its full length", () => {
+    const { recordSent } = attach();
+    recordSent(`${"x".repeat(IME_INPUT_LOG_VALUE_TAIL)}tail`);
+    const [recorded] = log.entries();
+    expect(recorded?.dataLength).toBe(IME_INPUT_LOG_VALUE_TAIL + 4);
+    expect(recorded?.data).toHaveLength(IME_INPUT_LOG_VALUE_TAIL);
+    expect(recorded?.data?.endsWith("tail")).toBe(true);
+  });
+
+  it("records a key before what an earlier listener on the textarea sends for it", () => {
+    let send = (_data: string): void => undefined;
+    textarea.addEventListener("keydown", () => send("\r"), true);
+    send = attach().recordSent;
+    textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    expect(log.entries().map((e) => e.event)).toEqual(["keydown", "sent"]);
+  });
+
+  it("records keypress, which carries ordinary printable keys", () => {
+    attach();
+    textarea.dispatchEvent(new KeyboardEvent("keypress", { key: "a" }));
+    expect(log.entries().map((e) => e.event)).toEqual(["keypress"]);
+  });
+
+  it("ignores events aimed at other elements under the same root", () => {
+    attach();
+    const other = document.createElement("input");
+    root.append(other);
+    other.dispatchEvent(new KeyboardEvent("keydown", { key: "a" }));
+    expect(log.entries()).toEqual([]);
   });
 
   it("keeps only the tail of a long textarea, with its full length", () => {

@@ -4,6 +4,7 @@ export const IME_INPUT_LOG_VALUE_TAIL = 200;
 
 const TEXTAREA_EVENTS = [
   "keydown",
+  "keypress",
   "keyup",
   "compositionstart",
   "compositionupdate",
@@ -20,6 +21,7 @@ export interface ImeInputLogEntry {
   isComposing?: boolean;
   inputType?: string;
   data?: string | null;
+  dataLength?: number;
   valueLength: number;
   valueTail: string;
   selectionStart: number | null;
@@ -71,9 +73,11 @@ function describeEvent(ev: Event): Partial<ImeInputLogEntry> {
  * Records, while `isEnabled()` holds, what xterm's hidden input textarea receives and what the
  * terminal sends on, so an intermittent IME input bug can be captured when it happens. Each entry
  * carries the textarea's contents at that moment (its tail), since xterm derives what it sends
- * from them.
+ * from them. Events are caught while capturing on `root`, an ancestor of the textarea, so each is
+ * recorded before xterm's own listeners on the textarea send anything in response.
  */
 export function attachImeInputLog(
+  root: HTMLElement,
   textarea: HTMLTextAreaElement,
   log: ImeInputLog,
   isEnabled: () => boolean,
@@ -91,15 +95,21 @@ export function attachImeInputLog(
       selectionEnd: textarea.selectionEnd,
     });
   };
-  const onEvent = (ev: Event): void => record(ev.type, describeEvent(ev));
+  const onEvent = (ev: Event): void => {
+    if (ev.target === textarea) record(ev.type, describeEvent(ev));
+  };
   for (const type of TEXTAREA_EVENTS) {
-    textarea.addEventListener(type, onEvent, true);
+    root.addEventListener(type, onEvent, true);
   }
   return {
-    recordSent: (data) => record("sent", { data }),
+    recordSent: (data) =>
+      record("sent", {
+        data: data.slice(-IME_INPUT_LOG_VALUE_TAIL),
+        dataLength: data.length,
+      }),
     detach: () => {
       for (const type of TEXTAREA_EVENTS) {
-        textarea.removeEventListener(type, onEvent, true);
+        root.removeEventListener(type, onEvent, true);
       }
     },
   };
