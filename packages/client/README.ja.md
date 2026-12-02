@@ -73,6 +73,15 @@ IME 合成・スクロール/コピーの体感は Playwright で再現できな
 - [ ] 確定後に続けて ASCII を打っても取りこぼしがない
 - [ ] Claude Code のプロンプトで日本語を入力 → 送信 → 表示が崩れない
 
+#### 不具合報告のために IME 入力を記録する
+
+打った文字が時々だけ正しく届かない（余計な文字が入る・欠ける）時は、入力を記録しておき、起きた直後に取り出す。
+DevTools（設定 →「DevTools を開く」）で `localStorage.setItem("zk.imeInputLog", "on")` を実行すると、
+ターミナルは見えない入力欄に届いた直近 500 件のイベント（キー・IME の変換・欄の中身）と、送った文字列を
+メモリだけに残す。アプリの外には出さず、アプリを終了すると消える。起きたら
+`copy(JSON.stringify(zkImeInputLog()))` でクリップボードに取り出す。
+`localStorage.removeItem("zk.imeInputLog")` で記録を止める。どちらも再読み込みは要らない。
+
 ### スクロール
 
 - [ ] ホイールで xterm.js 自身の scrollback を遡れ、最初のプロンプトまで戻れる
