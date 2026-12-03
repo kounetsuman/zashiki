@@ -206,6 +206,22 @@ describe("createReplaySizedWriter", () => {
     expect(written).not.toContain("");
   });
 
+  it("keeps writing when the view is resized while a chunk holding no output waits", async () => {
+    const term = new Terminal({ cols: 20, rows: 10 });
+    const { writer, written } = recordedWriter(term, () => null);
+    const done: number[] = [];
+    writer.write(`${RESTORE}a\x1b]7790;si`, () => done.push(1));
+    writer.write("ze;40;1", () => done.push(2));
+    writer.write("", () => done.push(3));
+    term.resize(30, 10);
+    writer.write("0\x07b", () => done.push(4));
+    await until(() => done.length >= 4);
+    expect(done).toEqual([1, 2, 3, 4]);
+    expect(lines(term)).toEqual(["ab"]);
+    expect([term.cols, term.rows]).toEqual([40, 10]);
+    expect(written).not.toContain("");
+  });
+
   it("runs each chunk's done once, even when a resize makes xterm call back written chunks again", async () => {
     const term = new Terminal({ cols: 20, rows: 10 });
     const writer = createReplaySizedWriter(term, () => null);
