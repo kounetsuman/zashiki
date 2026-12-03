@@ -101,6 +101,29 @@
     "tooLong": "It is too long ({{length}} characters; the limit is {{limit}}). Delete {{over}} characters and save again.",
     "connection": "Check the connection and try again."
   },
+  "failureNotice": {
+    "detail": "Details: {{detail}}",
+    "revealTitle": "Couldn't show \"{{name}}\" in Finder",
+    "revealAdvice": "It may have been moved or deleted. Reopen its folder in the Explorer and try again.",
+    "renameTitle": "Couldn't rename \"{{name}}\"",
+    "renameAdvice": "Another file may already have that name, or the file may have been moved. Try a different name or try again.",
+    "invalidNameAdvice": "\"{{newName}}\" can't be used as a name: it must not contain \"/\", \"\\\", or control characters such as tabs, and can't be \".\" or \"..\".",
+    "deleteTitle": "Couldn't move \"{{name}}\" to the Trash",
+    "deleteAdvice": "It may have been moved already, or you may not have permission. Reopen its folder in the Explorer and try again.",
+    "openInEditorTitle": "Couldn't open \"{{name}}\" in the editor",
+    "openInEditorAdvice": "The file may have been moved or deleted, or it may point outside the repository. Reopen the diff and try again.",
+    "fileTooLargeTitle": "Couldn't preview \"{{name}}\"",
+    "fileTooLargeAdvice": "It is over the {{max}} the Viewer opens at most. You can raise the maximum in Settings (up to {{ceiling}}), or open it in another app.",
+    "fileTooLargeAtCeilingAdvice": "It is over the {{max}} the Viewer opens at most. Open it in another app.",
+    "fileReadTitle": "Couldn't read \"{{name}}\"",
+    "fileReadAdvice": "Check that the file still exists and can be read, then open it again.",
+    "openFilesTitle": "Couldn't open the selected files",
+    "openFilesAdvice": "Try opening them again.",
+    "openedFilesListenTitle": "Couldn't receive files passed from Finder",
+    "openedFilesListenAdvice": "Files opened with Zashiki from Finder (Open With) won't appear. Restart Zashiki to fix this.",
+    "updateTitle": "Update failed",
+    "updateAdvice": "Try again later. If it keeps failing, download the latest version from the releases page."
+  },
   "toast": {
     "sessionIdCopied": "Copied the session ID",
     "pathCopied": "Copied the path",
@@ -188,8 +211,7 @@
     "truncated": "Showing partial results — narrow your search"
   },
   "openFile": {
-    "dialogTitle": "Select files to open in Zashiki",
-    "failed": "Could not open the selected files"
+    "dialogTitle": "Select files to open in Zashiki"
   },
   "git": {
     "stageAll": "Stage all (git add .)",
@@ -362,9 +384,7 @@
     "button": "Update",
     "updating": "Updating…",
     "tooltip": "Update to version {{version}}",
-    "opened": "Opened the releases page",
-    "failed": "Update failed",
-    "failedWithDetail": "Update failed: {{detail}}"
+    "opened": "Opened the releases page"
   },
   "nav": {
     "ariaLabel": "Navigation"

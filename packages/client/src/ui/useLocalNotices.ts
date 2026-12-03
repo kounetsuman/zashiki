@@ -4,11 +4,13 @@ import { useCallback, useRef, useState } from "react";
 import {
   type LocalNotice,
   replaceLocalNotice,
+  clearLocalNotice as withoutLocalNotice,
 } from "../state/local-notices.js";
 
 export interface LocalNotices {
   localNotices: readonly Notification[];
   showLocalNotice(key: string, notice: LocalNotice): void;
+  clearLocalNotice(key: string): void;
 }
 
 /** Toasts this window raises on its own, for the shared Toaster (see `replaceLocalNotice`). */
@@ -25,5 +27,8 @@ export function useLocalNotices(): LocalNotices {
     },
     [],
   );
-  return { localNotices, showLocalNotice };
+  const clearLocalNotice = useCallback((key: string): void => {
+    setLocalNotices((prev) => withoutLocalNotice(prev, key));
+  }, []);
+  return { localNotices, showLocalNotice, clearLocalNotice };
 }

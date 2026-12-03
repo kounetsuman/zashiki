@@ -16,6 +16,7 @@ import { useTranslation } from "react-i18next";
 import type { FsApi } from "../api/fs.js";
 import { ConfirmDialog } from "./ConfirmDialog.js";
 import { ExplorerContextMenu } from "./ExplorerContextMenu.js";
+import { type FsOperation, InvalidFileNameError } from "./failure-notices.js";
 import {
   type ExplorerMenuTarget,
   useExplorerContextMenu,
@@ -69,8 +70,8 @@ export interface ExplorerViewProps {
   onOpenFile?(repoPath: string, file: string): void;
   /** Copy text to the clipboard and flash a toast (path copies from the context menu). */
   onCopyText?(text: string): void;
-  /** Surface a filesystem-operation failure (reveal/rename/delete) to the user. */
-  onFsError?(message: string): void;
+  /** Surface a failed reveal/rename/delete of the entry `name` to the user. */
+  onFsError?(operation: FsOperation, name: string, error: unknown): void;
   /** An entry was renamed; lets the app retarget any open viewer tab/buffer. */
   onPathRenamed?(
     repoPath: string,
@@ -193,7 +194,7 @@ export function ExplorerView({
   const reveal = (target: ExplorerMenuTarget): void => {
     void api
       .reveal(target.repoPath, target.relPath)
-      .catch((err: unknown) => onFsError?.(String(err)));
+      .catch((err: unknown) => onFsError?.("reveal", target.name, err));
   };
 
   const copyPath = (target: ExplorerMenuTarget): void => {
@@ -217,7 +218,9 @@ export function ExplorerView({
     renameDoneRef.current = true;
     setRenaming(null);
     const next = renameDraft.trim();
-    if (next === "" || next === target.name || !isSinglePathSegment(next)) {
+    if (next === "" || next === target.name) return;
+    if (!isSinglePathSegment(next)) {
+      onFsError?.("rename", target.name, new InvalidFileNameError(next));
       return;
     }
     try {
@@ -230,7 +233,7 @@ export function ExplorerView({
       );
       onPathRenamed?.(target.repoPath, target.relPath, newRel, target.kind);
     } catch (err) {
-      onFsError?.(String(err));
+      onFsError?.("rename", target.name, err);
     }
   }, [renaming, renameDraft, api, loadDir, onPathRenamed, onFsError]);
 
@@ -243,7 +246,7 @@ export function ExplorerView({
       await loadDir(target.repoPath, parentRelDir(target.relPath));
       onPathDeleted?.(target.repoPath, target.relPath, target.kind);
     } catch (err) {
-      onFsError?.(String(err));
+      onFsError?.("delete", target.name, err);
     }
   }, [deleteTarget, api, loadDir, onPathDeleted, onFsError]);
 
