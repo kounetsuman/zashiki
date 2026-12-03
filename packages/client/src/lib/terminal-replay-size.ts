@@ -1,0 +1,164 @@
+import type { Terminal } from "@xterm/xterm";
+import { isUsableTerminalSize, type TerminalSize } from "@zashiki/shared";
+
+/** What the server opens every restore with (`RESTORE_CLEAR_PREFIX` in term_attach_pty.rs). */
+const RESTORE_START = "\x1b[?1049l\x1b[H\x1b[2J\x1b[3J";
+/** zashiki's own OSC, which the server writes into a terminal's replayed history. */
+const MARKER_START = "\x1b]7790;";
+const MARKER_END = "\x07";
+/** Longer than any marker; an OSC 7790 running past this is output, not a marker. */
+const MAX_MARKER_LENGTH = 64;
+const MAX_REPLAY_COLS = 2000;
+const MAX_REPLAY_ROWS = 1000;
+
+export type ReplayMarker =
+  | { kind: "size"; size: TerminalSize }
+  | { kind: "end" };
+
+export function parseReplayMarker(data: string): ReplayMarker | null {
+  if (data === "end") return { kind: "end" };
+  const match = /^size;(\d+);(\d+)$/.exec(data);
+  if (!match) return null;
+  const size = { cols: Number(match[1]), rows: Number(match[2]) };
+  const usable =
+    isUsableTerminalSize(size) &&
+    size.cols <= MAX_REPLAY_COLS &&
+    size.rows <= MAX_REPLAY_ROWS;
+  return usable ? { kind: "size", size } : null;
+}
+
+/** Where the start of a marker may be cut off at the end of `text` (-1 if nowhere). */
+function cutMarkerStart(text: string): number {
+  for (
+    let i = Math.max(0, text.length - MARKER_START.length + 1);
+    i < text.length;
+    i++
+  ) {
+    if (MARKER_START.startsWith(text.slice(i))) return i;
+  }
+  return -1;
+}
+
+/**
+ * Splits output into text and replay markers. Markers are read only within a restore — from the
+ * server's restore prefix to its end marker — so a program printing the same bytes changes nothing.
+ * A marker cut across two chunks is held back until the rest arrives.
+ */
+export function createReplayMarkerSplitter(): (
+  chunk: string,
+) => (string | ReplayMarker)[] {
+  let replaying = false;
+  let carry = "";
+  return (chunk) => {
+    const parts: (string | ReplayMarker)[] = [];
+    let rest = carry + chunk;
+    carry = "";
+    while (rest) {
+      if (!replaying) {
+        const start = rest.indexOf(RESTORE_START);
+        if (start === -1) {
+          parts.push(rest);
+          break;
+        }
+        const replayFrom = start + RESTORE_START.length;
+        parts.push(rest.slice(0, replayFrom));
+        rest = rest.slice(replayFrom);
+        replaying = true;
+        continue;
+      }
+      const open = rest.indexOf(MARKER_START);
+      if (open === -1) {
+        const cut = cutMarkerStart(rest);
+        const whole = cut === -1 ? rest : rest.slice(0, cut);
+        if (whole) parts.push(whole);
+        if (cut !== -1) carry = rest.slice(cut);
+        break;
+      }
+      const close = rest.indexOf(MARKER_END, open + MARKER_START.length);
+      const length = (close === -1 ? rest.length : close) - open;
+      if (length > MAX_MARKER_LENGTH) {
+        const past = open + MARKER_START.length;
+        parts.push(rest.slice(0, past));
+        rest = rest.slice(past);
+        continue;
+      }
+      if (close === -1) {
+        if (open > 0) parts.push(rest.slice(0, open));
+        carry = rest.slice(open);
+        break;
+      }
+      if (open > 0) parts.push(rest.slice(0, open));
+      const marker = parseReplayMarker(
+        rest.slice(open + MARKER_START.length, close),
+      );
+      if (marker) parts.push(marker);
+      if (marker?.kind === "end") replaying = false;
+      rest = rest.slice(close + MARKER_END.length);
+    }
+    return parts;
+  };
+}
+
+type Step = { text: string; done?: () => void } | { marker: ReplayMarker };
+
+/**
+ * Writes output to `term`, rebuilding a replayed history at the sizes its output was written at and
+ * returning to the view's own size (`ownSize`) when the replay ends. Claude Code redraws by moving the
+ * cursor up as many rows as its output wrapped to; replayed at another width, those moves land on the
+ * wrong rows and leave lines behind twice. Only `term` is resized: the PTY keeps the view's size.
+ *
+ * xterm re-parses the chunk it is in the middle of when resized, so a resize waits until everything
+ * before it has been written and the write has returned. `done` runs once the whole chunk is written.
+ * After `dispose`, nothing more reaches `term`.
+ */
+export function createReplaySizedWriter(
+  term: Pick<Terminal, "write" | "resize">,
+  ownSize: () => TerminalSize | null,
+): { write(chunk: string, done: () => void): void; dispose(): void } {
+  const split = createReplayMarkerSplitter();
+  const pending: Step[] = [];
+  let waitingToResize = false;
+  let disposed = false;
+
+  const resize = (marker: ReplayMarker): void => {
+    const size = marker.kind === "end" ? ownSize() : marker.size;
+    if (size) term.resize(size.cols, size.rows);
+  };
+
+  const run = (): void => {
+    while (!waitingToResize && pending.length > 0) {
+      const step = pending.shift() as Step;
+      if ("text" in step) {
+        term.write(step.text, step.done);
+        continue;
+      }
+      waitingToResize = true;
+      term.write("", () =>
+        queueMicrotask(() => {
+          if (disposed) return;
+          resize(step.marker);
+          waitingToResize = false;
+          run();
+        }),
+      );
+    }
+  };
+
+  return {
+    write(chunk, done) {
+      if (disposed) return;
+      const steps: Step[] = split(chunk).map((part) =>
+        typeof part === "string" ? { text: part } : { marker: part },
+      );
+      const last = steps.at(-1);
+      if (last && "text" in last) last.done = done;
+      else steps.push({ text: "", done });
+      pending.push(...steps);
+      run();
+    },
+    dispose() {
+      disposed = true;
+      pending.length = 0;
+    },
+  };
+}

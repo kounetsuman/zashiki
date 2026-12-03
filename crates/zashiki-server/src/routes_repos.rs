@@ -420,7 +420,7 @@ pub(crate) async fn memo_set(State(state): State<AppState>, body: axum::body::By
             "invalid_body",
         );
     };
-    // Counts by string length to match the client's `MEMO_MAX_CHARS` (keep the two values equal).
+    // Counts characters (code points), as the client's `memoLength` does; keep `MEMO_MAX_CHARS` equal on both sides.
     if req.text.chars().count() > crate::memo::MEMO_MAX_CHARS {
         return json_error_with_code(
             StatusCode::BAD_REQUEST,
