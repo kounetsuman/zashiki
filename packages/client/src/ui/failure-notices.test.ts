@@ -4,6 +4,7 @@ import {
   fsFailureNotice,
   InvalidFileNameError,
   openFilesFailureNotice,
+  openInEditorFailureNotice,
   unreadableFileNotice,
   updateFailureNotice,
 } from "./failure-notices.js";
@@ -66,6 +67,23 @@ describe("fsFailureNotice", () => {
         detail: "no finder",
       })}`,
     );
+  });
+});
+
+describe("openInEditorFailureNotice", () => {
+  it("names the file under its own key, with the error as detail", () => {
+    expect(
+      openInEditorFailureNotice("a.ts", new Error("no editor"), t),
+    ).toEqual({
+      key: "git-open",
+      notice: {
+        level: "error",
+        title: t("failureNotice.openInEditorTitle", { name: "a.ts" }),
+        body: `failureNotice.openInEditorAdvice ${t("failureNotice.detail", {
+          detail: "no editor",
+        })}`,
+      },
+    });
   });
 });
 

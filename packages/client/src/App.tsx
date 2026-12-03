@@ -116,6 +116,7 @@ import {
   fsFailureNotice,
   InvalidFileNameError,
   openFilesFailureNotice,
+  openInEditorFailureNotice,
   unreadableFileNotice,
   updateFailureNotice,
 } from "./ui/failure-notices.js";
@@ -1586,7 +1587,17 @@ export function App({
                 onOpenInEditor={() =>
                   void gitApi
                     .open(activeDiffBuffer.repoPath, activeDiffBuffer.relPath)
-                    .catch(() => undefined)
+                    .catch((err: unknown) =>
+                      showFailure(
+                        openInEditorFailureNotice(
+                          activeDiffBuffer.relPath.slice(
+                            activeDiffBuffer.relPath.lastIndexOf("/") + 1,
+                          ),
+                          err,
+                          t,
+                        ),
+                      ),
+                    )
                 }
                 focusNonce={diffFocusNonce}
               />

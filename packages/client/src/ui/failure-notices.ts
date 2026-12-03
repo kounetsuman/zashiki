@@ -73,6 +73,26 @@ export function fsFailureNotice(
   };
 }
 
+/** The diff's "Open in editor" could not hand `name` to the editor. */
+export function openInEditorFailureNotice(
+  name: string,
+  error: unknown,
+  t: Translate,
+): FailureNotice {
+  return {
+    key: "git-open",
+    notice: {
+      level: "error",
+      title: t("failureNotice.openInEditorTitle", { name }),
+      body: adviceWithDetail(
+        t("failureNotice.openInEditorAdvice"),
+        errorDetail(error),
+        t,
+      ),
+    },
+  };
+}
+
 /** A dropped or picked file could not be shown in the viewer. */
 export function unreadableFileNotice(
   name: string,
