@@ -27,6 +27,7 @@ import {
   shouldSendResize,
   type TerminalSize,
 } from "../lib/terminal-fit.js";
+import { createReplaySizedWriter } from "../lib/terminal-replay-size.js";
 import { stripTerminalReplies } from "../lib/terminal-reply.js";
 import {
   restoreStep,
@@ -327,9 +328,12 @@ export function useXtermTerminal({
     // A terminal switched back to while scrolled back into its history returns to that line instead,
     // once its replay reaches past it.
     let followLatest = false;
+    const writeOutput = createReplaySizedWriter(term, () =>
+      started ? { cols: lastCols, rows: lastRows } : null,
+    );
     const offData = session.onData((chunk) => {
       const rebuilt = clearsScrollback(chunk);
-      term.write(chunk, () => {
+      writeOutput.write(chunk, () => {
         session.notifyWritten(chunk.length);
         pastePreview.written(rebuilt);
         if (rebuilt) {
@@ -397,6 +401,7 @@ export function useXtermTerminal({
       detachPastePreview();
       imeInputRecorder?.detach();
       for (const d of disposables) d.dispose();
+      writeOutput.dispose();
       term.dispose();
       webglAddonRef.current = null;
       termRef.current = null;

@@ -1,0 +1,197 @@
+import { Terminal } from "@xterm/xterm";
+import { describe, expect, it } from "vitest";
+import {
+  createReplayMarkerSplitter,
+  createReplaySizedWriter,
+  parseReplayMarker,
+} from "./terminal-replay-size.js";
+
+const SIZE_40x10 = "\x1b]7790;size;40;10\x07";
+const END = "\x1b]7790;end\x07";
+const RESTORE = "\x1b[?1049l\x1b[H\x1b[2J\x1b[3J";
+// A one-row status line redrawn the way Claude Code does it: erase the rows it took, then rewrite.
+const REDRAWN_STATUS = `keep\r\n${"A".repeat(30)}\x1b[2K\x1b[Gdone\r\n`;
+
+function lines(term: Terminal): string[] {
+  const out: string[] = [];
+  for (let y = 0; y < term.buffer.active.length; y++) {
+    out.push(term.buffer.active.getLine(y)?.translateToString(true) ?? "");
+  }
+  return out.filter((l) => l !== "");
+}
+
+function replay(
+  term: Terminal,
+  chunks: string[],
+  ownSize: () => { cols: number; rows: number } | null,
+): Promise<void> {
+  const writer = createReplaySizedWriter(term, ownSize);
+  return Promise.all(
+    chunks.map((c) => new Promise<void>((resolve) => writer.write(c, resolve))),
+  ).then(() => undefined);
+}
+
+describe("parseReplayMarker", () => {
+  it("reads the sequences the server writes (pty_host size_markers_are_the_sequences_the_client_reads)", () => {
+    expect(parseReplayMarker("size;132;40")).toEqual({
+      kind: "size",
+      size: { cols: 132, rows: 40 },
+    });
+    expect(parseReplayMarker("end")).toEqual({ kind: "end" });
+  });
+
+  it("ignores anything else, and sizes no screen could have", () => {
+    expect(parseReplayMarker("size;132")).toBeNull();
+    expect(parseReplayMarker("size;0;0")).toBeNull();
+    expect(parseReplayMarker("size;a;b")).toBeNull();
+    expect(parseReplayMarker("size;60000;60000")).toBeNull();
+    expect(parseReplayMarker("other")).toBeNull();
+  });
+});
+
+describe("createReplayMarkerSplitter", () => {
+  const size = { kind: "size", size: { cols: 40, rows: 10 } };
+
+  it("separates markers from the output around them within a restore", () => {
+    const split = createReplayMarkerSplitter();
+    expect(split(`${RESTORE}a${SIZE_40x10}b${END}c`)).toEqual([
+      RESTORE,
+      "a",
+      size,
+      "b",
+      { kind: "end" },
+      "c",
+    ]);
+  });
+
+  it("leaves marker bytes alone outside a restore", () => {
+    const split = createReplayMarkerSplitter();
+    expect(split(`a${SIZE_40x10}b`)).toEqual([`a${SIZE_40x10}b`]);
+    expect(split(`${RESTORE}x${END}y${SIZE_40x10}`)).toEqual([
+      RESTORE,
+      "x",
+      { kind: "end" },
+      `y${SIZE_40x10}`,
+    ]);
+  });
+
+  it("holds nothing back outside a restore", () => {
+    const split = createReplayMarkerSplitter();
+    expect(split("a\x1b]77")).toEqual(["a\x1b]77"]);
+  });
+
+  it("holds a marker cut across chunks until the rest arrives", () => {
+    const split = createReplayMarkerSplitter();
+    expect(split(`${RESTORE}a\x1b]77`)).toEqual([RESTORE, "a"]);
+    expect(split("90;size;40")).toEqual([]);
+    expect(split(";10\x07b")).toEqual([size, "b"]);
+  });
+
+  it("passes other escape sequences through untouched", () => {
+    const split = createReplayMarkerSplitter();
+    expect(split(`${RESTORE}\x1b]0;title\x07\x1b[2Kx`)).toEqual([
+      RESTORE,
+      "\x1b]0;title\x07\x1b[2Kx",
+    ]);
+  });
+
+  it("drops an unreadable marker", () => {
+    const split = createReplayMarkerSplitter();
+    expect(split(`${RESTORE}a\x1b]7790;bogus\x07b`)).toEqual([
+      RESTORE,
+      "a",
+      "b",
+    ]);
+  });
+
+  it("keeps the output of an OSC 7790 longer than any marker, terminated or not", () => {
+    const split = createReplayMarkerSplitter();
+    const long = "x".repeat(80);
+    expect(split(`${RESTORE}\x1b]7790;${long}`).join("")).toBe(
+      `${RESTORE}\x1b]7790;${long}`,
+    );
+    const later = createReplayMarkerSplitter();
+    expect(later(`${RESTORE}\x1b]7790;abc`)).toEqual([RESTORE]);
+    expect(later(`${long}\x07`).join("")).toBe(`\x1b]7790;abc${long}\x07`);
+  });
+});
+
+describe("createReplaySizedWriter", () => {
+  it("without markers, output written at another width leaves a redrawn row behind", async () => {
+    const term = new Terminal({ cols: 20, rows: 10 });
+    await replay(term, [RESTORE + REDRAWN_STATUS], () => null);
+    expect(lines(term)).toEqual(["keep", "A".repeat(20), "done"]);
+  });
+
+  it("rebuilds output at the width it was written at, as a live terminal showed it", async () => {
+    const term = new Terminal({ cols: 20, rows: 10 });
+    await replay(term, [RESTORE + SIZE_40x10 + REDRAWN_STATUS], () => null);
+    expect(lines(term)).toEqual(["keep", "done"]);
+  });
+
+  it("rebuilds the same way when the marker is split across chunks", async () => {
+    const term = new Terminal({ cols: 20, rows: 10 });
+    const whole = RESTORE + SIZE_40x10 + REDRAWN_STATUS;
+    const cut = RESTORE.length + 9;
+    await replay(term, [whole.slice(0, cut), whole.slice(cut)], () => null);
+    expect(lines(term)).toEqual(["keep", "done"]);
+  });
+
+  it("returns to the view's own size when the replay ends", async () => {
+    const term = new Terminal({ cols: 20, rows: 10 });
+    await replay(term, [RESTORE + SIZE_40x10 + REDRAWN_STATUS + END], () => ({
+      cols: 25,
+      rows: 12,
+    }));
+    expect([term.cols, term.rows]).toEqual([25, 12]);
+    expect(lines(term)).toEqual(["keep", "done"]);
+  });
+
+  it("stays at the replayed size on the end marker while the view has no size yet", async () => {
+    const term = new Terminal({ cols: 20, rows: 10 });
+    await replay(term, [RESTORE + SIZE_40x10 + END], () => null);
+    expect([term.cols, term.rows]).toEqual([40, 10]);
+  });
+
+  it("does not resize for marker bytes a program prints", async () => {
+    const term = new Terminal({ cols: 20, rows: 10 });
+    await replay(term, [SIZE_40x10], () => null);
+    expect([term.cols, term.rows]).toEqual([20, 10]);
+  });
+
+  it("writes output without markers straight through, in order", () => {
+    const written: string[] = [];
+    const term = {
+      write: (d: string, cb?: () => void) => {
+        written.push(d);
+        cb?.();
+      },
+      resize: () => undefined,
+    };
+    const writer = createReplaySizedWriter(term, () => null);
+    let done = 0;
+    writer.write("one", () => done++);
+    writer.write("two", () => done++);
+    expect(written).toEqual(["one", "two"]);
+    expect(done).toBe(2);
+  });
+
+  it("leaves the terminal alone once disposed, even with a resize pending", async () => {
+    const calls: string[] = [];
+    const term = {
+      write: (d: string, cb?: () => void) => {
+        calls.push(`write:${d}`);
+        cb?.();
+      },
+      resize: (cols: number, rows: number) => {
+        calls.push(`resize:${cols}x${rows}`);
+      },
+    };
+    const writer = createReplaySizedWriter(term, () => null);
+    writer.write(`${RESTORE}a${SIZE_40x10}b`, () => undefined);
+    writer.dispose();
+    writer.write("c", () => undefined);
+    await Promise.resolve();
+    expect(calls).toEqual([`write:${RESTORE}`, "write:a", "write:"]);
+  });
+});

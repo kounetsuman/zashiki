@@ -218,7 +218,7 @@ impl PtySession {
 
         let (tx, _rx) = broadcast::channel(BROADCAST_CAPACITY);
         let inner = Arc::new(Mutex::new(Inner {
-            scrollback: ScrollbackBuffer::new(),
+            scrollback: ScrollbackBuffer::sized(config.cols, config.rows),
             parser: vt100::Parser::new(config.rows, config.cols, 0),
             tx: Some(tx),
             reader_done: false,
@@ -295,8 +295,10 @@ impl PtySession {
     }
 
     /// Matches the size of the PTY and the reconstruction parser. Applied immediately since the server
-    /// is the size authority.
+    /// is the size authority. The output lock is held across the PTY resize so the size marker lands
+    /// before anything the program redraws at the new size.
     pub fn resize(&self, cols: u16, rows: u16) -> std::io::Result<()> {
+        let mut inner = lock_recover(&self.inner);
         lock_recover(&self.master)
             .resize(PtySize {
                 rows,
@@ -305,10 +307,10 @@ impl PtySession {
                 pixel_height: 0,
             })
             .map_err(to_io)?;
-        lock_recover(&self.inner)
-            .parser
-            .screen_mut()
-            .set_size(rows, cols);
+        inner.parser.screen_mut().set_size(rows, cols);
+        if inner.retain {
+            inner.scrollback.mark_size(cols, rows);
+        }
         Ok(())
     }
 
@@ -622,20 +624,62 @@ fn tail_lines(rows: &[String], max_lines: usize) -> Vec<String> {
     lines[start..end].iter().map(|l| l.to_string()).collect()
 }
 
-/// An append-only buffer that retains the full raw output of a session (the scrollback).
+/// Marks where the PTY took a new size, so the client can replay what follows at that size.
+/// Programs like Claude Code redraw by moving the cursor up as many rows as their output wrapped to
+/// at the size they ran at; replayed at another size, those moves land on the wrong rows.
+/// OSC 7790 is zashiki's own; terminals ignore an OSC they do not know.
+pub(crate) fn replay_size_marker(cols: u16, rows: u16) -> Vec<u8> {
+    format!("\x1b]7790;size;{cols};{rows}\x07").into_bytes()
+}
+
+/// Ends a replay: the client returns to its own size before the current screen is redrawn.
+pub(crate) const REPLAY_END_MARKER: &[u8] = b"\x1b]7790;end\x07";
+
+/// An append-only buffer that retains the full raw output of a session (the scrollback), with a
+/// [`replay_size_marker`] wherever the PTY size changed.
 /// Nothing is evicted, so replay on attach can restore the session from its very first
 /// prompt; the aggregate memory across sessions is watched by the scrollback-memory monitor via
 /// [`len`](Self::len) rather than bounded here.
 struct ScrollbackBuffer {
     buf: Vec<u8>,
+    marked_size: Option<(u16, u16)>,
+    /// The marker at the very end of `buf` (where it starts, and the size marked before it), which a
+    /// further resize replaces since no output was written at its size.
+    trailing_marker: Option<(usize, Option<(u16, u16)>)>,
 }
 
 impl ScrollbackBuffer {
     fn new() -> Self {
-        Self { buf: Vec::new() }
+        Self {
+            buf: Vec::new(),
+            marked_size: None,
+            trailing_marker: None,
+        }
+    }
+
+    fn sized(cols: u16, rows: u16) -> Self {
+        let mut sb = Self::new();
+        sb.mark_size(cols, rows);
+        sb
+    }
+
+    fn mark_size(&mut self, cols: u16, rows: u16) {
+        if let Some((start, size_before)) = self.trailing_marker.take() {
+            self.buf.truncate(start);
+            self.marked_size = size_before;
+        }
+        if self.marked_size == Some((cols, rows)) {
+            return;
+        }
+        self.trailing_marker = Some((self.buf.len(), self.marked_size));
+        self.marked_size = Some((cols, rows));
+        self.buf.extend_from_slice(&replay_size_marker(cols, rows));
     }
 
     fn push(&mut self, bytes: &[u8]) {
+        if !bytes.is_empty() {
+            self.trailing_marker = None;
+        }
         self.buf.extend_from_slice(bytes);
     }
 
@@ -1034,6 +1078,93 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn replay_opens_with_the_size_the_session_was_spawned_at() {
+        let session = PtySession::spawn(sh("sleep 1")).unwrap();
+        let replay = session.subscribe().replay;
+        assert!(
+            replay.starts_with(&replay_size_marker(80, 24)),
+            "replay does not open with the spawn size: {replay:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn replay_marks_each_size_change_where_it_happened() {
+        let session = PtySession::spawn(sh("cat")).unwrap();
+        let mut sub = session.subscribe();
+        session.write_input(b"before-resize\n").unwrap();
+        drain_until(&mut sub, "before-resize", 2000).await;
+        session.resize(40, 10).unwrap();
+        session.write_input(b"after-resize\n").unwrap();
+        drain_until(&mut sub, "after-resize", 2000).await;
+
+        let replay = session.subscribe().replay;
+        let marker = find(&replay, &replay_size_marker(40, 10)).expect("no marker for the new size");
+        let before = find(&replay, b"before-resize").unwrap();
+        let after = find(&replay, b"after-resize").unwrap();
+        assert!(before < marker && marker < after, "marker out of place: {replay:?}");
+    }
+
+    #[test]
+    fn scrollback_does_not_mark_a_resize_to_the_same_size() {
+        let mut sb = ScrollbackBuffer::sized(80, 24);
+        sb.push(b"out");
+        sb.mark_size(80, 24);
+        assert_eq!(sb.snapshot(), [&replay_size_marker(80, 24)[..], b"out"].concat());
+    }
+
+    #[test]
+    fn scrollback_keeps_only_the_last_of_sizes_with_no_output_between() {
+        // Dragging a window edge resizes many times in a row; each kept marker would cost the replay a
+        // full re-wrap of the history.
+        let mut sb = ScrollbackBuffer::sized(80, 24);
+        sb.push(b"a");
+        sb.mark_size(40, 10);
+        sb.mark_size(50, 12);
+        sb.mark_size(60, 14);
+        sb.push(b"b");
+        assert_eq!(
+            sb.snapshot(),
+            [&replay_size_marker(80, 24)[..], b"a", &replay_size_marker(60, 14), b"b"].concat()
+        );
+    }
+
+    #[test]
+    fn scrollback_drops_a_superseded_marker_back_to_the_size_before_it() {
+        let mut sb = ScrollbackBuffer::sized(80, 24);
+        sb.push(b"a");
+        sb.mark_size(40, 10);
+        sb.mark_size(80, 24);
+        sb.push(b"b");
+        assert_eq!(sb.snapshot(), [&replay_size_marker(80, 24)[..], b"ab"].concat());
+    }
+
+    #[tokio::test]
+    async fn a_resize_after_the_history_was_discarded_keeps_it_empty() {
+        let session = PtySession::spawn(sh("sleep 1")).unwrap();
+        session.discard_history();
+        session.resize(40, 10).unwrap();
+        assert!(session.subscribe().replay.is_empty());
+    }
+
+    #[tokio::test]
+    async fn live_output_carries_no_size_marker() {
+        let session = PtySession::spawn(sh("cat")).unwrap();
+        let mut sub = session.subscribe();
+        sub.replay.clear();
+        session.resize(40, 10).unwrap();
+        session.write_input(b"live-only\n").unwrap();
+        let live = drain_until(&mut sub, "live-only", 2000).await;
+        assert!(!live.contains("\x1b]7790;"), "size marker leaked into live output: {live:?}");
+    }
+
+    #[test]
+    fn size_markers_are_the_sequences_the_client_reads() {
+        // The client parses these exact bytes (terminal-replay-size.test.ts).
+        assert_eq!(replay_size_marker(132, 40), b"\x1b]7790;size;132;40\x07");
+        assert_eq!(REPLAY_END_MARKER, b"\x1b]7790;end\x07");
+    }
+
+    #[tokio::test]
     async fn two_subscribers_both_receive_live_output() {
         // Use sleep to leave room to interleave the subscription before output.
         let session = PtySession::spawn(sh("sleep 0.2; printf 'AAA-shared\\n'; sleep 1")).unwrap();
@@ -1103,6 +1234,10 @@ mod tests {
 
     fn contains(haystack: &[u8], needle: &[u8]) -> bool {
         haystack.windows(needle.len()).any(|w| w == needle)
+    }
+
+    fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+        haystack.windows(needle.len()).position(|w| w == needle)
     }
 
     #[test]
