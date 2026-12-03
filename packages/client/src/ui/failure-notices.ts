@@ -81,6 +81,12 @@ export function unreadableFileNotice(
       };
 }
 
+/** The desktop shell rejects a whole pick with one of these codes; they mean nothing to the user. */
+const SHELL_READ_CODES: ReadonlySet<string> = new Set<FileDropError>([
+  "readFailed",
+  "tooLarge",
+]);
+
 /** The Open File picker, or files handed over by macOS, could not be read at all. */
 export function openFilesFailureNotice(
   error: unknown,
@@ -93,7 +99,7 @@ export function openFilesFailureNotice(
       title: t("failureNotice.openFilesTitle"),
       body: adviceWithDetail(
         t("failureNotice.openFilesAdvice"),
-        errorDetail(error),
+        SHELL_READ_CODES.has(String(error)) ? null : errorDetail(error),
         t,
       ),
     },

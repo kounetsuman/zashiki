@@ -91,6 +91,15 @@ describe("openFilesFailureNotice", () => {
       },
     });
   });
+
+  it.each(["readFailed", "tooLarge"])(
+    "leaves out the desktop shell's %s code as detail",
+    (code) => {
+      expect(openFilesFailureNotice(code, t).notice.body).toBe(
+        "failureNotice.openFilesAdvice",
+      );
+    },
+  );
 });
 
 describe("updateFailureNotice", () => {
