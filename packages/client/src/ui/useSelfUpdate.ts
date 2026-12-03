@@ -1,6 +1,9 @@
 import type { ClientMessage, ServerMessage } from "@zashiki/shared";
 import { useCallback, useEffect, useState } from "react";
 
+import { memoTooLongToast } from "../memo/memo-save-failure.js";
+import { MemoTooLongError } from "../memo/memo-saver.js";
+
 interface ControlLike {
   send(msg: ClientMessage): boolean;
   onMessage(fn: (m: ServerMessage) => void): () => void;
@@ -46,7 +49,7 @@ function errorDetail(e: unknown): string {
  */
 export function useSelfUpdate(
   control: ControlLike,
-  flashToast: (message: string) => void,
+  flashToast: (message: string, durationMs?: number) => void,
   t: (key: string, opts?: Record<string, unknown>) => string,
   flushUnsaved: () => Promise<void>,
 ): SelfUpdate {
@@ -82,7 +85,10 @@ export function useSelfUpdate(
       await withTimeout(flushUnsaved(), FLUSH_TIMEOUT_MS);
     } catch (e) {
       setPerforming(false);
-      flashToast(t("update.saveFailed", { error: errorDetail(e) }));
+      if (e instanceof MemoTooLongError) {
+        const toast = memoTooLongToast(e, t);
+        flashToast(toast.message, toast.durationMs);
+      } else flashToast(t("update.saveFailed", { error: errorDetail(e) }));
       return;
     }
     // Re-asserted after the send: a stale update.status arriving mid-flush may have cleared it.

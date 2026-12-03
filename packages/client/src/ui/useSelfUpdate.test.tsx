@@ -1,8 +1,14 @@
 // @vitest-environment jsdom
 import { act, cleanup, render } from "@testing-library/react";
-import type { ClientMessage, ServerMessage } from "@zashiki/shared";
+import {
+  type ClientMessage,
+  MEMO_MAX_CHARS,
+  type ServerMessage,
+} from "@zashiki/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { MEMO_TOO_LONG_TOAST_MS } from "../memo/memo-save-failure.js";
+import { MemoTooLongError } from "../memo/memo-saver.js";
 import {
   FLUSH_TIMEOUT_MS,
   type SelfUpdate,
@@ -42,7 +48,7 @@ function Harness({
   t = (k) => k,
 }: {
   ctl: ReturnType<typeof makeControl>["control"];
-  flashToast: (m: string) => void;
+  flashToast: (m: string, durationMs?: number) => void;
   onState: (s: { updating: boolean; perform: () => void }) => void;
   flushUnsaved?: () => Promise<void>;
   t?: (key: string, opts?: Record<string, unknown>) => string;
@@ -107,6 +113,28 @@ describe("useSelfUpdate", () => {
     expect(h.sent).toEqual([]);
     expect(latest.updating).toBe(false);
     expect(flashToast).toHaveBeenCalledWith("update.saveFailed");
+  });
+
+  it("says the Memo is too long when that is why the save before updating failed", async () => {
+    const h = makeControl();
+    const flashToast = vi.fn();
+    let latest: SelfUpdate = IDLE;
+    render(
+      <Harness
+        ctl={h.control}
+        flashToast={flashToast}
+        onState={(s) => (latest = s)}
+        flushUnsaved={async () => {
+          throw new MemoTooLongError(MEMO_MAX_CHARS + 1);
+        }}
+      />,
+    );
+    await act(async () => latest.perform());
+    expect(h.sent).toEqual([]);
+    expect(flashToast).toHaveBeenCalledWith(
+      "toast.memoTooLong",
+      MEMO_TOO_LONG_TOAST_MS,
+    );
   });
 
   it("aborts the update and toasts when the flush hangs past the timeout", async () => {
