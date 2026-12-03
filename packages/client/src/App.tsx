@@ -723,7 +723,7 @@ export function App({
   );
   const showUpdateSaveFailure = useCallback(
     (error: unknown): void =>
-      showLocalNotice("memo-save", memoSaveFailureNotice(error, t, "update")),
+      showLocalNotice("memo-update", memoSaveFailureNotice(error, t, "update")),
     [showLocalNotice, t],
   );
   const showFailure = useCallback(
