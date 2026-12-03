@@ -110,7 +110,7 @@
     "deleteTitle": "Couldn't move \"{{name}}\" to the Trash",
     "deleteAdvice": "It may have been moved already, or you may not have permission. Reopen its folder in the Explorer and try again.",
     "fileTooLargeTitle": "Couldn't preview \"{{name}}\"",
-    "fileTooLargeAdvice": "It is larger than the viewer's limit ({{max}}). Open it in another app.",
+    "fileTooLargeAdvice": "It is over the {{max}} the Viewer opens at most. You can raise the maximum in Settings.",
     "fileReadTitle": "Couldn't read \"{{name}}\"",
     "fileReadAdvice": "Check that the file still exists and can be read, then open it again.",
     "openFilesTitle": "Couldn't open the selected files",
