@@ -38,9 +38,6 @@ const keydown = (): void => {
 const keyup = (): void => {
   textarea.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true }));
 };
-const focus = (): void => {
-  textarea.dispatchEvent(new FocusEvent("focus"));
-};
 
 describe("dropCompositionEndWithoutStart", () => {
   let reachedTextarea: number;
@@ -84,13 +81,6 @@ describe("dropCompositionEndWithoutStart", () => {
     expect(reachedTextarea).toBe(0);
   });
 
-  it("stops a compositionend once focus has returned after a conversion that never ended", () => {
-    compositionStart();
-    focus();
-    compositionEnd();
-    expect(reachedTextarea).toBe(0);
-  });
-
   it("stops nothing once detached", () => {
     detach();
     compositionEnd();
@@ -107,17 +97,47 @@ describe("emptyTextareaAfterSend", () => {
 
   afterEach(() => emptier.detach());
 
-  it("empties the textarea one tick after something was sent", () => {
+  const typeKeySentOnKeydown = (char: string): void => {
+    keydown();
+    emptier.afterSend();
+    textarea.value += char;
+    keyup();
+  };
+
+  it("empties the textarea as soon as something is sent", () => {
     textarea.value = "マージはできたけど";
     emptier.afterSend();
-    expect(textarea.value).toBe("マージはできたけど");
-    vi.advanceTimersByTime(0);
     expect(textarea.value).toBe("");
   });
 
-  const withXtermDeferredSend = (): string[] => {
-    const sent: string[] = [];
+  it("empties on keyup the character the browser inserts after a sent key", () => {
+    textarea.value = "";
+    keydown();
+    emptier.afterSend();
+    textarea.value += "f";
+    expect(textarea.value).toBe("f");
+    keyup();
+    expect(textarea.value).toBe("");
+  });
+
+  it("does not empty on keyup when nothing was sent since the last keyup", () => {
+    typeKeySentOnKeydown("f");
+    textarea.value = "x";
+    keyup();
+    expect(textarea.value).toBe("x");
+  });
+
+  it("leaves an open conversion alone when something is sent during it", () => {
+    compositionStart();
+    textarea.value = "あ";
+    emptier.afterSend();
+    keyup();
+    expect(textarea.value).toBe("あ");
+  });
+
+  it("lets xterm read a confirmed conversion before emptying", () => {
     emptier.detach();
+    const sent: string[] = [];
     textarea.addEventListener("compositionend", () => {
       setTimeout(() => {
         sent.push(textarea.value);
@@ -125,92 +145,21 @@ describe("emptyTextareaAfterSend", () => {
       }, 0);
     });
     emptier = emptyTextareaAfterSend(root, textarea);
-    return sent;
-  };
-
-  it("runs after a send xterm deferred from the same compositionend", () => {
-    const sent = withXtermDeferredSend();
     compositionStart();
     textarea.value = "できたけど";
+    emptier.afterSend();
     compositionEnd();
     vi.runAllTimers();
     expect(sent).toEqual(["できたけど"]);
     expect(textarea.value).toBe("");
   });
 
-  it("keeps a conversion for xterm when an earlier send was still waiting to empty", () => {
-    const sent = withXtermDeferredSend();
-    emptier.afterSend();
-    compositionStart();
-    textarea.value = "あ";
-    compositionEnd();
-    vi.runAllTimers();
-    expect(sent).toEqual(["あ"]);
-    expect(textarea.value).toBe("");
-  });
-
-  it("leaves the text alone while a composition is in progress", () => {
-    textarea.value = "できたけど";
-    emptier.afterSend();
-    compositionStart();
-    textarea.value += "あ";
-    vi.advanceTimersByTime(0);
-    expect(textarea.value).toBe("できたけどあ");
-  });
-
-  it("empties again after the next send once the composition is confirmed", () => {
-    compositionStart();
-    textarea.value = "あ";
-    compositionEnd();
-    emptier.afterSend();
-    vi.advanceTimersByTime(0);
-    expect(textarea.value).toBe("");
-  });
-
-  it("waits for the next send when a key is pressed before the tick", () => {
-    textarea.value = "a";
-    emptier.afterSend();
+  it("stops emptying on keyup once detached", () => {
     keydown();
-    textarea.value += "b";
-    vi.advanceTimersByTime(0);
-    expect(textarea.value).toBe("ab");
-    emptier.afterSend();
-    vi.advanceTimersByTime(0);
-    expect(textarea.value).toBe("");
-  });
-
-  it("empties on keyup when the key pressed before the tick sent nothing", () => {
-    textarea.value = "ab";
-    emptier.afterSend();
-    keydown();
-    vi.advanceTimersByTime(0);
-    expect(textarea.value).toBe("ab");
-    keyup();
-    vi.advanceTimersByTime(0);
-    expect(textarea.value).toBe("");
-  });
-
-  it("does not empty on keyup when nothing was sent", () => {
-    textarea.value = "ab";
-    keyup();
-    vi.advanceTimersByTime(0);
-    expect(textarea.value).toBe("ab");
-  });
-
-  it("empties again once focus returns after a conversion that never ended", () => {
-    compositionStart();
-    focus();
-    textarea.value = "できたけど";
-    emptier.afterSend();
-    vi.advanceTimersByTime(0);
-    expect(textarea.value).toBe("");
-  });
-
-  it("stops emptying once detached", () => {
-    textarea.value = "できたけど";
     emptier.afterSend();
     emptier.detach();
-    vi.advanceTimersByTime(0);
-    expect(textarea.value).toBe("できたけど");
+    textarea.value += "f";
+    keyup();
+    expect(textarea.value).toBe("f");
   });
 });
