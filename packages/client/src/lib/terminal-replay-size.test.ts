@@ -8,6 +8,7 @@ import {
 
 const SIZE_40x10 = "\x1b]7790;size;40;10\x07";
 const END = "\x1b]7790;end\x07";
+const RESTORE = "\x1b[?1049l\x1b[H\x1b[2J\x1b[3J";
 // A one-row status line redrawn the way Claude Code does it: erase the rows it took, then rewrite.
 const REDRAWN_STATUS = `keep\r\n${"A".repeat(30)}\x1b[2K\x1b[Gdone\r\n`;
 
@@ -39,10 +40,11 @@ describe("parseReplayMarker", () => {
     expect(parseReplayMarker("end")).toEqual({ kind: "end" });
   });
 
-  it("ignores anything else", () => {
+  it("ignores anything else, and sizes no screen could have", () => {
     expect(parseReplayMarker("size;132")).toBeNull();
     expect(parseReplayMarker("size;0;0")).toBeNull();
     expect(parseReplayMarker("size;a;b")).toBeNull();
+    expect(parseReplayMarker("size;60000;60000")).toBeNull();
     expect(parseReplayMarker("other")).toBeNull();
   });
 });
@@ -50,65 +52,94 @@ describe("parseReplayMarker", () => {
 describe("createReplayMarkerSplitter", () => {
   const size = { kind: "size", size: { cols: 40, rows: 10 } };
 
-  it("separates markers from the output around them", () => {
+  it("separates markers from the output around them within a restore", () => {
     const split = createReplayMarkerSplitter();
-    expect(split(`a${SIZE_40x10}b${END}`)).toEqual([
+    expect(split(`${RESTORE}a${SIZE_40x10}b${END}c`)).toEqual([
+      RESTORE,
       "a",
       size,
       "b",
       { kind: "end" },
+      "c",
     ]);
+  });
+
+  it("leaves marker bytes alone outside a restore", () => {
+    const split = createReplayMarkerSplitter();
+    expect(split(`a${SIZE_40x10}b`)).toEqual([`a${SIZE_40x10}b`]);
+    expect(split(`${RESTORE}x${END}y${SIZE_40x10}`)).toEqual([
+      RESTORE,
+      "x",
+      { kind: "end" },
+      `y${SIZE_40x10}`,
+    ]);
+  });
+
+  it("holds nothing back outside a restore", () => {
+    const split = createReplayMarkerSplitter();
+    expect(split("a\x1b]77")).toEqual(["a\x1b]77"]);
   });
 
   it("holds a marker cut across chunks until the rest arrives", () => {
     const split = createReplayMarkerSplitter();
-    expect(split("a\x1b]77")).toEqual(["a"]);
+    expect(split(`${RESTORE}a\x1b]77`)).toEqual([RESTORE, "a"]);
     expect(split("90;size;40")).toEqual([]);
     expect(split(";10\x07b")).toEqual([size, "b"]);
   });
 
   it("passes other escape sequences through untouched", () => {
     const split = createReplayMarkerSplitter();
-    expect(split("\x1b]0;title\x07\x1b[2Kx")).toEqual([
+    expect(split(`${RESTORE}\x1b]0;title\x07\x1b[2Kx`)).toEqual([
+      RESTORE,
       "\x1b]0;title\x07\x1b[2Kx",
     ]);
   });
 
   it("drops an unreadable marker", () => {
     const split = createReplayMarkerSplitter();
-    expect(split("a\x1b]7790;bogus\x07b")).toEqual(["a", "b"]);
+    expect(split(`${RESTORE}a\x1b]7790;bogus\x07b`)).toEqual([
+      RESTORE,
+      "a",
+      "b",
+    ]);
   });
 
-  it("gives up holding an unterminated marker once it is longer than any marker", () => {
+  it("keeps the output of an OSC 7790 longer than any marker, terminated or not", () => {
     const split = createReplayMarkerSplitter();
-    const runaway = `\x1b]7790;${"x".repeat(80)}`;
-    expect(split(runaway)).toEqual([runaway]);
+    const long = "x".repeat(80);
+    expect(split(`${RESTORE}\x1b]7790;${long}`).join("")).toBe(
+      `${RESTORE}\x1b]7790;${long}`,
+    );
+    const later = createReplayMarkerSplitter();
+    expect(later(`${RESTORE}\x1b]7790;abc`)).toEqual([RESTORE]);
+    expect(later(`${long}\x07`).join("")).toBe(`\x1b]7790;abc${long}\x07`);
   });
 });
 
 describe("createReplaySizedWriter", () => {
   it("without markers, output written at another width leaves a redrawn row behind", async () => {
     const term = new Terminal({ cols: 20, rows: 10 });
-    await replay(term, [REDRAWN_STATUS], () => null);
+    await replay(term, [RESTORE + REDRAWN_STATUS], () => null);
     expect(lines(term)).toEqual(["keep", "A".repeat(20), "done"]);
   });
 
   it("rebuilds output at the width it was written at, as a live terminal showed it", async () => {
     const term = new Terminal({ cols: 20, rows: 10 });
-    await replay(term, [SIZE_40x10 + REDRAWN_STATUS], () => null);
+    await replay(term, [RESTORE + SIZE_40x10 + REDRAWN_STATUS], () => null);
     expect(lines(term)).toEqual(["keep", "done"]);
   });
 
   it("rebuilds the same way when the marker is split across chunks", async () => {
     const term = new Terminal({ cols: 20, rows: 10 });
-    const whole = SIZE_40x10 + REDRAWN_STATUS;
-    await replay(term, [whole.slice(0, 9), whole.slice(9)], () => null);
+    const whole = RESTORE + SIZE_40x10 + REDRAWN_STATUS;
+    const cut = RESTORE.length + 9;
+    await replay(term, [whole.slice(0, cut), whole.slice(cut)], () => null);
     expect(lines(term)).toEqual(["keep", "done"]);
   });
 
   it("returns to the view's own size when the replay ends", async () => {
     const term = new Terminal({ cols: 20, rows: 10 });
-    await replay(term, [SIZE_40x10 + REDRAWN_STATUS + END], () => ({
+    await replay(term, [RESTORE + SIZE_40x10 + REDRAWN_STATUS + END], () => ({
       cols: 25,
       rows: 12,
     }));
@@ -118,8 +149,14 @@ describe("createReplaySizedWriter", () => {
 
   it("stays at the replayed size on the end marker while the view has no size yet", async () => {
     const term = new Terminal({ cols: 20, rows: 10 });
-    await replay(term, [SIZE_40x10 + END], () => null);
+    await replay(term, [RESTORE + SIZE_40x10 + END], () => null);
     expect([term.cols, term.rows]).toEqual([40, 10]);
+  });
+
+  it("does not resize for marker bytes a program prints", async () => {
+    const term = new Terminal({ cols: 20, rows: 10 });
+    await replay(term, [SIZE_40x10], () => null);
+    expect([term.cols, term.rows]).toEqual([20, 10]);
   });
 
   it("writes output without markers straight through, in order", () => {

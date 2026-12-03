@@ -1,11 +1,15 @@
 import type { Terminal } from "@xterm/xterm";
 import { isUsableTerminalSize, type TerminalSize } from "@zashiki/shared";
 
+/** What the server opens every restore with (`RESTORE_CLEAR_PREFIX` in term_attach_pty.rs). */
+const RESTORE_START = "\x1b[?1049l\x1b[H\x1b[2J\x1b[3J";
 /** zashiki's own OSC, which the server writes into a terminal's replayed history. */
 const MARKER_START = "\x1b]7790;";
 const MARKER_END = "\x07";
-/** Longer than any marker; an unterminated start this far back is output, not a marker. */
+/** Longer than any marker; an OSC 7790 running past this is output, not a marker. */
 const MAX_MARKER_LENGTH = 64;
+const MAX_REPLAY_COLS = 2000;
+const MAX_REPLAY_ROWS = 1000;
 
 export type ReplayMarker =
   | { kind: "size"; size: TerminalSize }
@@ -16,16 +20,17 @@ export function parseReplayMarker(data: string): ReplayMarker | null {
   const match = /^size;(\d+);(\d+)$/.exec(data);
   if (!match) return null;
   const size = { cols: Number(match[1]), rows: Number(match[2]) };
-  return isUsableTerminalSize(size) ? { kind: "size", size } : null;
+  const usable =
+    isUsableTerminalSize(size) &&
+    size.cols <= MAX_REPLAY_COLS &&
+    size.rows <= MAX_REPLAY_ROWS;
+  return usable ? { kind: "size", size } : null;
 }
 
-/** Where a marker may start at the end of `text` and continue in the next chunk (-1 if nowhere). */
-function partialMarkerStart(text: string): number {
-  const from = Math.max(0, text.length - MAX_MARKER_LENGTH);
-  const open = text.indexOf(MARKER_START, from);
-  if (open !== -1) return open;
+/** Where the start of a marker may be cut off at the end of `text` (-1 if nowhere). */
+function cutMarkerStart(text: string): number {
   for (
-    let i = Math.max(from, text.length - MARKER_START.length + 1);
+    let i = Math.max(0, text.length - MARKER_START.length + 1);
     i < text.length;
     i++
   ) {
@@ -35,35 +40,61 @@ function partialMarkerStart(text: string): number {
 }
 
 /**
- * Splits output into text and replay markers. A marker cut across two chunks is held back until the
- * rest arrives.
+ * Splits output into text and replay markers. Markers are read only within a restore — from the
+ * server's restore prefix to its end marker — so a program printing the same bytes changes nothing.
+ * A marker cut across two chunks is held back until the rest arrives.
  */
 export function createReplayMarkerSplitter(): (
   chunk: string,
 ) => (string | ReplayMarker)[] {
+  let replaying = false;
   let carry = "";
   return (chunk) => {
-    let text = carry + chunk;
-    carry = "";
     const parts: (string | ReplayMarker)[] = [];
-    for (;;) {
-      const open = text.indexOf(MARKER_START);
-      if (open === -1) break;
-      const close = text.indexOf(MARKER_END, open + MARKER_START.length);
-      if (close === -1) break;
-      if (open > 0) parts.push(text.slice(0, open));
+    let rest = carry + chunk;
+    carry = "";
+    while (rest) {
+      if (!replaying) {
+        const start = rest.indexOf(RESTORE_START);
+        if (start === -1) {
+          parts.push(rest);
+          break;
+        }
+        const replayFrom = start + RESTORE_START.length;
+        parts.push(rest.slice(0, replayFrom));
+        rest = rest.slice(replayFrom);
+        replaying = true;
+        continue;
+      }
+      const open = rest.indexOf(MARKER_START);
+      if (open === -1) {
+        const cut = cutMarkerStart(rest);
+        const whole = cut === -1 ? rest : rest.slice(0, cut);
+        if (whole) parts.push(whole);
+        if (cut !== -1) carry = rest.slice(cut);
+        break;
+      }
+      const close = rest.indexOf(MARKER_END, open + MARKER_START.length);
+      const length = (close === -1 ? rest.length : close) - open;
+      if (length > MAX_MARKER_LENGTH) {
+        const past = open + MARKER_START.length;
+        parts.push(rest.slice(0, past));
+        rest = rest.slice(past);
+        continue;
+      }
+      if (close === -1) {
+        if (open > 0) parts.push(rest.slice(0, open));
+        carry = rest.slice(open);
+        break;
+      }
+      if (open > 0) parts.push(rest.slice(0, open));
       const marker = parseReplayMarker(
-        text.slice(open + MARKER_START.length, close),
+        rest.slice(open + MARKER_START.length, close),
       );
       if (marker) parts.push(marker);
-      text = text.slice(close + MARKER_END.length);
+      if (marker?.kind === "end") replaying = false;
+      rest = rest.slice(close + MARKER_END.length);
     }
-    const held = partialMarkerStart(text);
-    if (held !== -1) {
-      carry = text.slice(held);
-      text = text.slice(0, held);
-    }
-    if (text) parts.push(text);
     return parts;
   };
 }
