@@ -222,7 +222,7 @@ const player = new IntersectionObserver((entries) => {
   for (const { target: video, isIntersecting } of entries) {
     if (!isIntersecting) { video.pause(); continue; }
     if (reduceMotion) continue;
-    video.play().catch(() => { video.controls = true; });
+    video.play().catch((e) => { if (e.name === "NotAllowedError") video.controls = true; });
   }
 });
 document.querySelectorAll("video[data-src]").forEach((video) => {
