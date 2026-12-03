@@ -19,6 +19,7 @@ pub(crate) async fn handle_term_open(
         let message = format!("termId {term_id} is already open");
         return report_error(socket, &services.hub, "term_exists", &message).await;
     }
+    services.sessions.note_view_size(cols, rows);
     let (cols, rows, _) = clamp_terminal_size(cols, rows);
     let ok = open_owned_term(socket, services, term_id, cockpit_terminal_id, cols, rows).await;
     let Some(()) = ok else {

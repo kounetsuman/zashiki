@@ -67,6 +67,17 @@ pub struct SessionMeta {
     pub claude_session: Option<String>,
 }
 
+/// The largest size the protocol accepts (`colsSchema` / `rowsSchema` in the shared protocol).
+const MAX_VIEW_COLS: u32 = 10_000;
+const MAX_VIEW_ROWS: u32 = 10_000;
+
+/// `(cols, rows)` when a PTY can be spawned at it: within the practical minimum and the protocol maximum.
+pub(crate) fn usable_view_size(cols: u32, rows: u32) -> Option<(u16, u16)> {
+    let usable = (zashiki_core::terminal_size::MIN_TERMINAL_COLS..=MAX_VIEW_COLS).contains(&cols)
+        && (zashiki_core::terminal_size::MIN_TERMINAL_ROWS..=MAX_VIEW_ROWS).contains(&rows);
+    usable.then_some((cols as u16, rows as u16))
+}
+
 /// A map of id → single-owner PTY session (plus meta).
 struct Entry {
     session: Arc<PtySession>,
@@ -86,11 +97,35 @@ pub struct SessionRegistry {
     order: Mutex<Vec<String>>,
     /// A flag that blocks new creates after graceful shutdown begins (prevents orphaning a claude launched during teardown).
     shutting_down: AtomicBool,
+    /// The size the view last reported, which every PTY is spawned at. `claude --resume` reprints the
+    /// conversation as it starts, before a view resizes it, and that output keeps the line breaks of the
+    /// width it was printed at.
+    view_size: std::sync::Mutex<Option<(u16, u16)>>,
 }
 
 impl SessionRegistry {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Remembers a size a view reported, as received (before clamping): a view sends a placeholder
+    /// below the practical minimum while its cells are still unmeasured, and that is not its size.
+    pub fn note_view_size(&self, cols: u32, rows: u32) {
+        if let Some(size) = usable_view_size(cols, rows) {
+            *self.view_size.lock().unwrap() = Some(size);
+        }
+    }
+
+    pub fn view_size(&self) -> Option<(u16, u16)> {
+        *self.view_size.lock().unwrap()
+    }
+
+    fn spawn_at_view_size(&self, mut config: PtyConfig) -> std::io::Result<PtySession> {
+        if let Some((cols, rows)) = self.view_size() {
+            config.cols = cols;
+            config.rows = rows;
+        }
+        PtySession::spawn(config)
     }
 
     /// Launches and registers a PTY session under `id` (empty meta). An existing `id` yields `AlreadyExists`.
@@ -123,7 +158,7 @@ impl SessionRegistry {
                 format!("session {id} already exists"),
             ));
         }
-        let session = Arc::new(PtySession::spawn(config)?);
+        let session = Arc::new(self.spawn_at_view_size(config)?);
         sessions.insert(
             id,
             Entry {
@@ -251,7 +286,7 @@ impl SessionRegistry {
         if self.shutting_down.load(Ordering::SeqCst) || !still_ours {
             return Ok(ReplaceOutcome::Gone);
         }
-        let session = Arc::new(PtySession::spawn(config)?);
+        let session = Arc::new(self.spawn_at_view_size(config)?);
         sessions.insert(id.to_string(), Entry { session, meta });
         drop(sessions);
         // Only now: until the replacement is registered, the old session is what the row still points
@@ -363,6 +398,42 @@ mod tests {
         // Removing a manually-ordered id drops it from the order (no stale slot).
         reg.remove("b").await;
         assert_eq!(ids(reg.entries().await), vec!["a", "c"]);
+    }
+
+    #[tokio::test]
+    async fn spawns_at_80x24_until_a_view_reports_a_size() {
+        let reg = SessionRegistry::new();
+        let session = reg.create("a", sleep_cfg()).await.unwrap();
+        assert_eq!(session.screen_size(), (24, 80));
+        reg.remove("a").await;
+    }
+
+    #[tokio::test]
+    async fn spawns_and_relaunches_at_the_size_the_view_last_reported() {
+        let reg = SessionRegistry::new();
+        reg.note_view_size(100, 30);
+        reg.note_view_size(120, 40);
+        let session = reg.create("a", sleep_cfg()).await.unwrap();
+        assert_eq!(session.screen_size(), (40, 120));
+
+        reg.note_view_size(90, 20);
+        reg.replace("a", sleep_cfg(), SessionMeta::default()).await.unwrap();
+        assert_eq!(reg.get("a").await.unwrap().screen_size(), (20, 90));
+        reg.remove("a").await;
+    }
+
+    #[test]
+    fn remembers_only_a_size_a_pty_can_be_spawned_at() {
+        let reg = SessionRegistry::new();
+        reg.note_view_size(120, 40);
+        for (cols, rows) in [(1, 1), (19, 40), (120, 4), (10_001, 40), (120, 10_001), (65_536, 24)] {
+            reg.note_view_size(cols, rows);
+            assert_eq!(reg.view_size(), Some((120, 40)), "{cols}x{rows}");
+        }
+        reg.note_view_size(20, 5);
+        assert_eq!(reg.view_size(), Some((20, 5)));
+        reg.note_view_size(10_000, 10_000);
+        assert_eq!(reg.view_size(), Some((10_000, 10_000)));
     }
 
     #[tokio::test]
