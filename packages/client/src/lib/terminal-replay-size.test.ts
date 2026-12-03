@@ -68,6 +68,17 @@ function manualTerm() {
   return { term, written, callBack: () => callbacks.shift()?.() };
 }
 
+/** Collects what the writer reports on a later microtask, instead of letting it fail the test run. */
+function catchReportedErrors(): unknown[] {
+  const errors: unknown[] = [];
+  vi.stubGlobal("queueMicrotask", (fn: () => void) =>
+    Promise.resolve()
+      .then(fn)
+      .catch((e) => errors.push(e)),
+  );
+  return errors;
+}
+
 async function until(condition: () => boolean): Promise<void> {
   for (let i = 0; i < 50 && !condition(); i++) {
     await new Promise((resolve) => setTimeout(resolve, 10));
@@ -251,40 +262,46 @@ describe("createReplaySizedWriter", () => {
     expect(done).toEqual([1, 2]);
   });
 
-  it("keeps writing after a chunk's done throws", async () => {
-    const { term, written, callBack } = manualTerm();
+  it("keeps writing after a chunk's done throws, and reports the failure outside xterm", async () => {
+    const errors = catchReportedErrors();
+    const term = new Terminal({ cols: 20, rows: 10 });
     const writer = createReplaySizedWriter(term, () => null);
-    writer.write(`${RESTORE}a`, () => {
+    const done: number[] = [];
+    writer.write("a", () => {
       throw new Error("done failed");
     });
-    writer.write(`${SIZE_40x10}b`, () => undefined);
-    callBack();
-    expect(() => callBack()).toThrow("done failed");
-    await Promise.resolve();
-    expect(written).toEqual([RESTORE, "a", "b"]);
+    writer.write("", () => done.push(2));
+    writer.write("b", () => done.push(3));
+    writer.write("c", () => done.push(4));
+    await until(() => done.length >= 3);
+    expect(done).toEqual([2, 3, 4]);
+    expect(lines(term)).toEqual(["abc"]);
+    expect(errors).toEqual([new Error("done failed")]);
   });
 
   it("keeps writing after the done of a chunk ending at a marker throws, or the resize does", async () => {
-    const errors: unknown[] = [];
-    vi.stubGlobal("queueMicrotask", (fn: () => void) =>
-      Promise.resolve()
-        .then(fn)
-        .catch((e) => errors.push(e)),
+    const errors = catchReportedErrors();
+    const term = new Terminal({ cols: 20, rows: 10 });
+    const { writer } = recordedWriter(
+      Object.assign(term, {
+        resize: () => {
+          throw new Error("resize failed");
+        },
+      }),
+      () => null,
     );
-    const { term, written, callBack } = manualTerm();
-    term.resize = () => {
-      throw new Error("resize failed");
-    };
-    const writer = createReplaySizedWriter(term, () => null);
+    const done: number[] = [];
     writer.write(`${RESTORE}a${SIZE_40x10}`, () => {
       throw new Error("done failed");
     });
-    writer.write("b", () => undefined);
-    callBack();
-    callBack();
-    await until(() => written.length >= 3);
-    expect(written).toEqual([RESTORE, "a", "b"]);
-    expect(errors).toHaveLength(1);
+    writer.write("b", () => done.push(2));
+    await until(() => done.length >= 1);
+    expect(done).toEqual([2]);
+    expect(lines(term)).toEqual(["ab"]);
+    expect(errors).toEqual([
+      new Error("resize failed"),
+      new Error("done failed"),
+    ]);
   });
 
   it("runs done once when it writes again from inside itself", async () => {

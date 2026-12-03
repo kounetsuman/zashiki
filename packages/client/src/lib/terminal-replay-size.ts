@@ -113,17 +113,20 @@ function once(fn: () => void): () => void {
   };
 }
 
-/** Runs every one of `fns` even when an earlier one throws, then rethrows the first failure. */
+/**
+ * Runs every one of `fns`, reporting each failure on its own microtask instead of throwing: a throw
+ * from a write callback ends xterm's write loop and nothing written after it is ever parsed.
+ */
 function runAll(...fns: (() => void)[]): void {
-  const failures: unknown[] = [];
   for (const fn of fns) {
     try {
       fn();
     } catch (error) {
-      failures.push(error);
+      queueMicrotask(() => {
+        throw error;
+      });
     }
   }
-  if (failures.length > 0) throw failures[0];
 }
 
 /**
