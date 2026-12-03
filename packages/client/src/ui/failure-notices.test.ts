@@ -1,3 +1,4 @@
+import { FILE_SIZE_LIMIT_CEILING_BYTES } from "@zashiki/shared";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -9,6 +10,8 @@ import {
   unreadableFileNotice,
   updateFailureNotice,
 } from "./failure-notices.js";
+
+const MIB = 1024 * 1024;
 
 const t = (key: string, opts?: Record<string, unknown>): string =>
   opts ? `${key} ${JSON.stringify(opts)}` : key;
@@ -89,19 +92,35 @@ describe("openInEditorFailureNotice", () => {
 });
 
 describe("unreadableFileNotice", () => {
-  it("warns that a too-large file exceeds the limit", () => {
-    expect(unreadableFileNotice("big.log", "tooLarge", "5 MB", t)).toEqual({
+  it("warns that a too-large file exceeds the limit, which Settings can raise to the ceiling", () => {
+    expect(unreadableFileNotice("big.log", "tooLarge", 5 * MIB, t)).toEqual({
       key: "file-too-large",
       notice: {
         level: "warn",
         title: t("failureNotice.fileTooLargeTitle", { name: "big.log" }),
-        body: t("failureNotice.fileTooLargeAdvice", { max: "5 MB" }),
+        body: t("failureNotice.fileTooLargeAdvice", {
+          max: "5 MB",
+          ceiling: "1024 MB",
+        }),
       },
     });
   });
 
+  it("only suggests another app once the limit is already at the ceiling", () => {
+    const { notice } = unreadableFileNotice(
+      "big.log",
+      "tooLarge",
+      FILE_SIZE_LIMIT_CEILING_BYTES,
+      t,
+    );
+
+    expect(notice.body).toBe(
+      t("failureNotice.fileTooLargeAtCeilingAdvice", { max: "1024 MB" }),
+    );
+  });
+
   it("reports an unreadable file as an error under its own key", () => {
-    expect(unreadableFileNotice("a.txt", "readFailed", "5 MB", t)).toEqual({
+    expect(unreadableFileNotice("a.txt", "readFailed", 5 * MIB, t)).toEqual({
       key: "file-read-failed",
       notice: {
         level: "error",

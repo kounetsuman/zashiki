@@ -173,7 +173,6 @@ import { useViewSelection } from "./ui/useViewSelection.js";
 import { useXtermRenderer } from "./ui/useXtermRenderer.js";
 import { Viewer } from "./ui/Viewer.js";
 import { WelcomeOnboardingModal } from "./ui/WelcomeOnboardingModal.js";
-import { formatFileSize } from "./viewer/large-file.js";
 import { type MediaKind, mediaKind } from "./viewer/media.js";
 import {
   encodingOf,
@@ -797,12 +796,7 @@ export function App({
   const showUnreadableFile = useCallback(
     (name: string, error: FileDropError): void =>
       showFailure(
-        unreadableFileNotice(
-          name,
-          error,
-          formatFileSize(fileSizeLimits.maxBytes),
-          t,
-        ),
+        unreadableFileNotice(name, error, fileSizeLimits.maxBytes, t),
       ),
     [showFailure, t, fileSizeLimits.maxBytes],
   );

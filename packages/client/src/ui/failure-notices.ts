@@ -1,4 +1,7 @@
+import { FILE_SIZE_LIMIT_CEILING_BYTES } from "@zashiki/shared";
 import type { LocalNotice } from "../state/local-notices.js";
+
+import { formatFileSize } from "../viewer/large-file.js";
 import type { FileDropError } from "./useFileDrop.js";
 
 type Translate = (key: string, opts?: Record<string, unknown>) => string;
@@ -97,16 +100,23 @@ export function openInEditorFailureNotice(
 export function unreadableFileNotice(
   name: string,
   error: FileDropError,
-  maxSize: string,
+  maxBytes: number,
   t: Translate,
 ): FailureNotice {
+  const max = formatFileSize(maxBytes);
   return error === "tooLarge"
     ? {
         key: "file-too-large",
         notice: {
           level: "warn",
           title: t("failureNotice.fileTooLargeTitle", { name }),
-          body: t("failureNotice.fileTooLargeAdvice", { max: maxSize }),
+          body:
+            maxBytes < FILE_SIZE_LIMIT_CEILING_BYTES
+              ? t("failureNotice.fileTooLargeAdvice", {
+                  max,
+                  ceiling: formatFileSize(FILE_SIZE_LIMIT_CEILING_BYTES),
+                })
+              : t("failureNotice.fileTooLargeAtCeilingAdvice", { max }),
         },
       }
     : {
