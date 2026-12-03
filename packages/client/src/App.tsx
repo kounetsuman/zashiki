@@ -110,6 +110,14 @@ import { ErrorBoundary } from "./ui/ErrorBoundary.js";
 import { ErrorDialog } from "./ui/ErrorDialog.js";
 import { ExplorerView } from "./ui/ExplorerView.js";
 import { FirstRunSetupWizard } from "./ui/FirstRunSetupWizard.js";
+import {
+  type FailureNotice,
+  type FsOperation,
+  fsFailureNotice,
+  openFilesFailureNotice,
+  unreadableFileNotice,
+  updateFailureNotice,
+} from "./ui/failure-notices.js";
 import { HelpModal } from "./ui/HelpModal.js";
 import { LimitIndicator } from "./ui/LimitIndicator.js";
 import { EmptyMainArea, NoTabOpen } from "./ui/MainAreaEmptyState.js";
@@ -713,12 +721,22 @@ export function App({
       showLocalNotice("memo-save", memoSaveFailureNotice(error, t, "update")),
     [showLocalNotice, t],
   );
+  const showFailure = useCallback(
+    ({ key, notice }: FailureNotice): void => showLocalNotice(key, notice),
+    [showLocalNotice],
+  );
+  const showUpdateFailure = useCallback(
+    (detail: string | null): void =>
+      showFailure(updateFailureNotice(detail, t)),
+    [showFailure, t],
+  );
   const selfUpdate = useSelfUpdate(
     control,
     flashCopyToast,
     t,
     memoSaver.flush,
     showUpdateSaveFailure,
+    showUpdateFailure,
   );
   const toasts = useMemo(
     () => [...notifications, ...localNotices],
@@ -773,23 +791,22 @@ export function App({
     },
     [openViewerTab, openExternalMedia],
   );
-  const toastUnreadableFile = useCallback(
-    (name: string, error: FileDropError): void => {
-      flashCopyToast(
-        t(
-          error === "tooLarge"
-            ? "viewer.dropTooLarge"
-            : "viewer.dropReadFailed",
-          { name, max: formatFileSize(fileSizeLimits.maxBytes) },
+  const showUnreadableFile = useCallback(
+    (name: string, error: FileDropError): void =>
+      showFailure(
+        unreadableFileNotice(
+          name,
+          error,
+          formatFileSize(fileSizeLimits.maxBytes),
+          t,
         ),
-      );
-    },
-    [flashCopyToast, t, fileSizeLimits.maxBytes],
+      ),
+    [showFailure, t, fileSizeLimits.maxBytes],
   );
   const fileDrop = useFileDrop(
     openExternalFile,
     openExternalMediaFile,
-    toastUnreadableFile,
+    showUnreadableFile,
     fileSizeLimits.maxBytes,
   );
 
@@ -800,21 +817,26 @@ export function App({
         picked,
         openExternalFile,
         openExternalMediaFile,
-        toastUnreadableFile,
+        showUnreadableFile,
       ),
-    [openExternalFile, openExternalMediaFile, toastUnreadableFile],
+    [openExternalFile, openExternalMediaFile, showUnreadableFile],
   );
-  const toastOpenFailed = useCallback(
-    (): void => flashCopyToast(t("openFile.failed")),
-    [flashCopyToast, t],
+  const showOpenFailed = useCallback(
+    (error: unknown): void => showFailure(openFilesFailureNotice(error, t)),
+    [showFailure, t],
+  );
+  const showFsFailure = useCallback(
+    (operation: FsOperation, name: string, error: unknown): void =>
+      showFailure(fsFailureNotice(operation, name, error, t)),
+    [showFailure, t],
   );
   const openFileFromDialog = useCallback((): void => {
     void pickAndReadFiles(
       t("openFile.dialogTitle"),
       fileSizeLimits.maxBytes,
-    ).then(openPicked, toastOpenFailed);
-  }, [t, openPicked, toastOpenFailed, fileSizeLimits.maxBytes]);
-  useOpenedFiles(openPicked, toastOpenFailed, fileSizeLimits.maxBytes);
+    ).then(openPicked, showOpenFailed);
+  }, [t, openPicked, showOpenFailed, fileSizeLimits.maxBytes]);
+  useOpenedFiles(openPicked, showOpenFailed, fileSizeLimits.maxBytes);
 
   const copyWithToast = useCallback(
     (
@@ -923,10 +945,10 @@ export function App({
       }
       void fsApi.rename(repoPath, relPath, newName).then(
         (newRel) => handlePathRenamed(repoPath, relPath, newRel),
-        (err: unknown) => flashCopyToast(String(err)),
+        (err: unknown) => showFsFailure("rename", current, err),
       );
     },
-    [fsApi, handlePathRenamed, flashCopyToast],
+    [fsApi, handlePathRenamed, showFsFailure],
   );
 
   // Commit the conversation header / tab title edit and persist it keyed by cockpitTerminalId (the owned-mode
@@ -1369,7 +1391,7 @@ export function App({
                 orgAliases={orgAliases}
                 onOpenFile={openViewer}
                 onCopyText={copyExplorerText}
-                onFsError={flashCopyToast}
+                onFsError={showFsFailure}
                 onPathRenamed={handlePathRenamed}
                 onPathDeleted={handlePathDeleted}
               />
@@ -1459,7 +1481,13 @@ export function App({
             onRevealFile={(repoPath, relPath) =>
               void fsApi
                 .reveal(repoPath, relPath)
-                .catch((err: unknown) => flashCopyToast(String(err)))
+                .catch((err: unknown) =>
+                  showFsFailure(
+                    "reveal",
+                    relPath.slice(relPath.lastIndexOf("/") + 1),
+                    err,
+                  ),
+                )
             }
             onCopyFilePath={(repoPath, relPath) =>
               copyExplorerText(`${repoPath}/${relPath}`)

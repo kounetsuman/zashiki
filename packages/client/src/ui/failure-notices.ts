@@ -1,0 +1,120 @@
+import type { LocalNotice } from "../state/local-notices.js";
+import type { FileDropError } from "./useFileDrop.js";
+
+type Translate = (key: string, opts?: Record<string, unknown>) => string;
+
+/** A failure notice and the key it replaces: a repeat of the same kind re-shows, other kinds stay. */
+export interface FailureNotice {
+  key: string;
+  notice: LocalNotice;
+}
+
+export type FsOperation = "reveal" | "rename" | "delete";
+
+function errorDetail(error: unknown): string | null {
+  const text = (error instanceof Error ? error.message : String(error)).trim();
+  return text === "" ? null : text;
+}
+
+function adviceWithDetail(
+  advice: string,
+  detail: string | null,
+  t: Translate,
+): string {
+  return detail === null
+    ? advice
+    : `${advice} ${t("failureNotice.detail", { detail })}`;
+}
+
+const FS_TITLE: Record<FsOperation, string> = {
+  reveal: "failureNotice.revealTitle",
+  rename: "failureNotice.renameTitle",
+  delete: "failureNotice.deleteTitle",
+};
+
+const FS_ADVICE: Record<FsOperation, string> = {
+  reveal: "failureNotice.revealAdvice",
+  rename: "failureNotice.renameAdvice",
+  delete: "failureNotice.deleteAdvice",
+};
+
+/** A Finder reveal, rename, or move to the Trash of `name` failed. */
+export function fsFailureNotice(
+  operation: FsOperation,
+  name: string,
+  error: unknown,
+  t: Translate,
+): FailureNotice {
+  return {
+    key: `fs-${operation}`,
+    notice: {
+      level: "error",
+      title: t(FS_TITLE[operation], { name }),
+      body: adviceWithDetail(t(FS_ADVICE[operation]), errorDetail(error), t),
+    },
+  };
+}
+
+/** A dropped or picked file could not be shown in the viewer. */
+export function unreadableFileNotice(
+  name: string,
+  error: FileDropError,
+  maxSize: string,
+  t: Translate,
+): FailureNotice {
+  return error === "tooLarge"
+    ? {
+        key: "file-too-large",
+        notice: {
+          level: "warn",
+          title: t("failureNotice.fileTooLargeTitle", { name }),
+          body: t("failureNotice.fileTooLargeAdvice", { max: maxSize }),
+        },
+      }
+    : {
+        key: "file-read-failed",
+        notice: {
+          level: "error",
+          title: t("failureNotice.fileReadTitle", { name }),
+          body: t("failureNotice.fileReadAdvice"),
+        },
+      };
+}
+
+/** The Open File picker, or files handed over by macOS, could not be read at all. */
+export function openFilesFailureNotice(
+  error: unknown,
+  t: Translate,
+): FailureNotice {
+  return {
+    key: "open-files",
+    notice: {
+      level: "error",
+      title: t("failureNotice.openFilesTitle"),
+      body: adviceWithDetail(
+        t("failureNotice.openFilesAdvice"),
+        errorDetail(error),
+        t,
+      ),
+    },
+  };
+}
+
+/** The self-update failed; `detail` is what the updater reported, if anything. */
+export function updateFailureNotice(
+  detail: string | null,
+  t: Translate,
+): FailureNotice {
+  return {
+    key: "update",
+    notice: {
+      level: "error",
+      title: t("failureNotice.updateTitle"),
+      body: adviceWithDetail(
+        t("failureNotice.updateAdvice"),
+        detail === null ? null : errorDetail(detail),
+        t,
+      ),
+    },
+  };
+}

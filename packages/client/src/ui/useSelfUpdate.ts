@@ -46,6 +46,7 @@ export function useSelfUpdate(
   t: (key: string, opts?: Record<string, unknown>) => string,
   flushUnsaved: () => Promise<void>,
   showSaveFailure: (error: unknown) => void,
+  showUpdateFailure: (detail: string | null) => void,
 ): SelfUpdate {
   const [serverUpdating, setServerUpdating] = useState(false);
   const [performing, setPerforming] = useState(false);
@@ -63,14 +64,9 @@ export function useSelfUpdate(
         setServerUpdating(false);
         setPerforming(false);
         if (m.state === "opened") flashToast(t("update.opened"));
-        else if (m.state === "failed")
-          flashToast(
-            m.detail
-              ? t("update.failedWithDetail", { detail: m.detail })
-              : t("update.failed"),
-          );
+        else if (m.state === "failed") showUpdateFailure(m.detail);
       }),
-    [control, flashToast, t, flushUnsaved],
+    [control, flashToast, t, flushUnsaved, showUpdateFailure],
   );
 
   const perform = useCallback(async (): Promise<void> => {
@@ -86,9 +82,9 @@ export function useSelfUpdate(
     if (control.send({ t: "update.perform" })) setPerforming(true);
     else {
       setPerforming(false);
-      flashToast(t("update.failed"));
+      showUpdateFailure(null);
     }
-  }, [control, flushUnsaved, flashToast, t, showSaveFailure]);
+  }, [control, flushUnsaved, showSaveFailure, showUpdateFailure]);
 
   return { updating: serverUpdating || performing, perform };
 }

@@ -1,0 +1,115 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  fsFailureNotice,
+  openFilesFailureNotice,
+  unreadableFileNotice,
+  updateFailureNotice,
+} from "./failure-notices.js";
+
+const t = (key: string, opts?: Record<string, unknown>): string =>
+  opts ? `${key} ${JSON.stringify(opts)}` : key;
+
+describe("fsFailureNotice", () => {
+  it("names the operation and file in the title and keeps the raw error as detail", () => {
+    const { key, notice } = fsFailureNotice(
+      "rename",
+      "a.ts",
+      new Error("/api/fs/rename: destination exists"),
+      t,
+    );
+
+    expect(key).toBe("fs-rename");
+    expect(notice).toEqual({
+      level: "error",
+      title: t("failureNotice.renameTitle", { name: "a.ts" }),
+      body: `failureNotice.renameAdvice ${t("failureNotice.detail", {
+        detail: "/api/fs/rename: destination exists",
+      })}`,
+    });
+  });
+
+  it("gives each operation its own key so one failure does not hide another", () => {
+    const keys = (["reveal", "rename", "delete"] as const).map(
+      (op) => fsFailureNotice(op, "a.ts", new Error("x"), t).key,
+    );
+
+    expect(new Set(keys).size).toBe(3);
+  });
+
+  it("leaves the detail out when the error has no text", () => {
+    const { notice } = fsFailureNotice("delete", "a.ts", new Error(""), t);
+
+    expect(notice.body).toBe("failureNotice.deleteAdvice");
+  });
+
+  it("uses a non-Error rejection value as the detail", () => {
+    const { notice } = fsFailureNotice("reveal", "a.ts", "no finder", t);
+
+    expect(notice.body).toBe(
+      `failureNotice.revealAdvice ${t("failureNotice.detail", {
+        detail: "no finder",
+      })}`,
+    );
+  });
+});
+
+describe("unreadableFileNotice", () => {
+  it("warns that a too-large file exceeds the limit", () => {
+    expect(unreadableFileNotice("big.log", "tooLarge", "5 MB", t)).toEqual({
+      key: "file-too-large",
+      notice: {
+        level: "warn",
+        title: t("failureNotice.fileTooLargeTitle", { name: "big.log" }),
+        body: t("failureNotice.fileTooLargeAdvice", { max: "5 MB" }),
+      },
+    });
+  });
+
+  it("reports an unreadable file as an error under its own key", () => {
+    expect(unreadableFileNotice("a.txt", "readFailed", "5 MB", t)).toEqual({
+      key: "file-read-failed",
+      notice: {
+        level: "error",
+        title: t("failureNotice.fileReadTitle", { name: "a.txt" }),
+        body: "failureNotice.fileReadAdvice",
+      },
+    });
+  });
+});
+
+describe("openFilesFailureNotice", () => {
+  it("says the files could not be opened, with the error as detail", () => {
+    expect(openFilesFailureNotice(new Error("dialog crashed"), t)).toEqual({
+      key: "open-files",
+      notice: {
+        level: "error",
+        title: "failureNotice.openFilesTitle",
+        body: `failureNotice.openFilesAdvice ${t("failureNotice.detail", {
+          detail: "dialog crashed",
+        })}`,
+      },
+    });
+  });
+});
+
+describe("updateFailureNotice", () => {
+  it("adds what the updater reported as detail", () => {
+    const { key, notice } = updateFailureNotice("offline", t);
+
+    expect(key).toBe("update");
+    expect(notice.level).toBe("error");
+    expect(notice.title).toBe("failureNotice.updateTitle");
+    expect(notice.body).toBe(
+      `failureNotice.updateAdvice ${t("failureNotice.detail", {
+        detail: "offline",
+      })}`,
+    );
+  });
+
+  it("gives only the advice when the updater reported nothing", () => {
+    expect(updateFailureNotice(null, t).notice.body).toBe(
+      "failureNotice.updateAdvice",
+    );
+  });
+});
