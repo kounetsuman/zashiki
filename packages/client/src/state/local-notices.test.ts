@@ -15,10 +15,22 @@ describe("replaceLocalNotice", () => {
         title: "t",
         body: "b",
         createdAt: 100,
-        sticky: false,
+        sticky: true,
         dismissible: true,
       },
     ]);
+  });
+
+  it("lets a warning auto-hide while an error stays until closed", () => {
+    const next = replaceLocalNotice(
+      [],
+      "file-too-large",
+      { ...notice, level: "warn" },
+      1,
+      100,
+    );
+
+    expect(next[0]?.sticky).toBe(false);
   });
 
   it("replaces the earlier notice with the same key under a new id, so a closed toast shows again", () => {

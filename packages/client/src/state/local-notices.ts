@@ -9,7 +9,7 @@ export interface LocalNotice {
 /**
  * A notification raised by this window alone (never sent to the server or listed in the NOTIFICATION
  * view), shown through the shared Toaster. One per `key`: a new one replaces the last under a fresh
- * id, so a toast the user closed appears again on the next failure.
+ * id, so a toast the user closed appears again on the next failure. Errors stay up until closed.
  */
 export function replaceLocalNotice(
   notices: readonly Notification[],
@@ -25,7 +25,7 @@ export function replaceLocalNotice(
       id: `${prefix}${seq}`,
       ...notice,
       createdAt: now,
-      sticky: false,
+      sticky: notice.level === "error",
       dismissible: true,
     },
   ];
