@@ -110,7 +110,7 @@
     "deleteTitle": "「{{name}}」をゴミ箱に移動できません",
     "deleteAdvice": "すでに移動されたか、権限がない可能性があります。エクスプローラーでフォルダを開き直してから再試行してください。",
     "fileTooLargeTitle": "「{{name}}」をプレビューできません",
-    "fileTooLargeAdvice": "ビューアーで開ける上限（{{max}}）を超えています。別のアプリで開いてください。",
+    "fileTooLargeAdvice": "ビューアで開ける上限（{{max}}）を超えています。別のアプリで開いてください。",
     "fileReadTitle": "「{{name}}」を読み込めません",
     "fileReadAdvice": "ファイルが存在し、読み取れることを確認してから、もう一度開いてください。",
     "openFilesTitle": "選択したファイルを開けません",
