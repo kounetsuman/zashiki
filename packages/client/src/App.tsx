@@ -697,9 +697,9 @@ export function App({
       (text) => store.markMemoSaved(text),
     ),
   );
+  const { localNotices, showLocalNotice } = useLocalNotices();
   // A failed/timed-out save leaves the buffer dirty (onSaved didn't run); surface it so the user knows
   // to retry rather than assuming it saved.
-  const { localNotices, showLocalNotice } = useLocalNotices();
   const saveMemo = useCallback(
     (text: string): void => {
       void memoSaver.save(text).catch((error: unknown) => {
