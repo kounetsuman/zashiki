@@ -308,7 +308,9 @@ impl PtySession {
             })
             .map_err(to_io)?;
         inner.parser.screen_mut().set_size(rows, cols);
-        inner.scrollback.mark_size(cols, rows);
+        if inner.retain {
+            inner.scrollback.mark_size(cols, rows);
+        }
         Ok(())
     }
 
@@ -1134,6 +1136,14 @@ mod tests {
         sb.mark_size(80, 24);
         sb.push(b"b");
         assert_eq!(sb.snapshot(), [&replay_size_marker(80, 24)[..], b"ab"].concat());
+    }
+
+    #[tokio::test]
+    async fn a_resize_after_the_history_was_discarded_keeps_it_empty() {
+        let session = PtySession::spawn(sh("sleep 1")).unwrap();
+        session.discard_history();
+        session.resize(40, 10).unwrap();
+        assert!(session.subscribe().replay.is_empty());
     }
 
     #[tokio::test]
