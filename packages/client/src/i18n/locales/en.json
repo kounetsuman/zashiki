@@ -111,7 +111,7 @@
     "deleteTitle": "Couldn't move \"{{name}}\" to the Trash",
     "deleteAdvice": "It may have been moved already, or you may not have permission. Reopen its folder in the Explorer and try again.",
     "openInEditorTitle": "Couldn't open \"{{name}}\" in the editor",
-    "openInEditorAdvice": "Check that the file still exists and that an app is set to open it, then try again.",
+    "openInEditorAdvice": "The file may have been moved or deleted, or it may point outside the repository. Reopen the diff and try again.",
     "fileTooLargeTitle": "Couldn't preview \"{{name}}\"",
     "fileTooLargeAdvice": "It is over the {{max}} the Viewer opens at most. You can raise the maximum in Settings (up to {{ceiling}}), or open it in another app.",
     "fileTooLargeAtCeilingAdvice": "It is over the {{max}} the Viewer opens at most. Open it in another app.",

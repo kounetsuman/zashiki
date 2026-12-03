@@ -111,7 +111,7 @@
     "deleteTitle": "「{{name}}」をゴミ箱に移動できません",
     "deleteAdvice": "すでに移動されたか、権限がない可能性があります。エクスプローラーでフォルダを開き直してから再試行してください。",
     "openInEditorTitle": "「{{name}}」をエディタで開けません",
-    "openInEditorAdvice": "ファイルが存在し、開くアプリが設定されていることを確認してから再試行してください。",
+    "openInEditorAdvice": "ファイルが移動・削除されたか、リポジトリの外を指している可能性があります。差分を開き直してから再試行してください。",
     "fileTooLargeTitle": "「{{name}}」をプレビューできません",
     "fileTooLargeAdvice": "ビューアで開ける上限（{{max}}）を超えています。上限は設定で {{ceiling}} まで変更できます。または、別のアプリで開いてください。",
     "fileTooLargeAtCeilingAdvice": "ビューアで開ける上限（{{max}}）を超えています。別のアプリで開いてください。",
