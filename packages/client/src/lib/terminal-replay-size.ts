@@ -99,9 +99,10 @@ export function createReplayMarkerSplitter(): (
   };
 }
 
+type Write = { text: string; done?: () => void };
 /** Waits for every write before it to call back, then resizes to `marker` (if any) and runs `done`. */
-type Barrier = { marker?: ReplayMarker; done?: () => void };
-type Step = { text: string; done?: () => void } | Barrier;
+type Barrier = { marker?: ReplayMarker; done?: () => void; released?: boolean };
+type Step = Write | Barrier;
 
 function once(fn: () => void): () => void {
   let called = false;
@@ -110,6 +111,19 @@ function once(fn: () => void): () => void {
     called = true;
     fn();
   };
+}
+
+/** Runs every one of `fns` even when an earlier one throws, then rethrows the first failure. */
+function runAll(...fns: (() => void)[]): void {
+  const failures: unknown[] = [];
+  for (const fn of fns) {
+    try {
+      fn();
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+  if (failures.length > 0) throw failures[0];
 }
 
 /**
@@ -138,14 +152,21 @@ export function createReplaySizedWriter(
     if (size) term.resize(size.cols, size.rows);
   };
 
-  const release = (barrier: Barrier): void =>
+  const release = (barrier: Barrier): void => {
+    if (barrier.released) return;
+    barrier.released = true;
     queueMicrotask(() => {
       if (disposed) return;
-      if (barrier.marker) resize(barrier.marker);
-      barrier.done?.();
-      waiting = null;
-      run();
+      runAll(
+        () => barrier.marker && resize(barrier.marker),
+        () => barrier.done?.(),
+        () => {
+          waiting = null;
+          run();
+        },
+      );
     });
+  };
 
   const run = (): void => {
     while (!waiting && pending.length > 0) {
@@ -156,8 +177,10 @@ export function createReplaySizedWriter(
           step.text,
           once(() => {
             unwritten--;
-            step.done?.();
-            if (unwritten === 0 && waiting) release(waiting);
+            runAll(
+              () => step.done?.(),
+              () => unwritten === 0 && waiting && release(waiting),
+            );
           }),
         );
         continue;

@@ -54,6 +54,20 @@ function recordedWriter(
   return { writer, written };
 }
 
+/** A terminal whose writes call back only when the test says so, oldest first. */
+function manualTerm() {
+  const written: string[] = [];
+  const callbacks: (() => void)[] = [];
+  const term = {
+    write: (d: string, cb?: () => void) => {
+      written.push(d);
+      callbacks.push(cb ?? (() => undefined));
+    },
+    resize: (_cols: number, _rows: number): void => undefined,
+  };
+  return { term, written, callBack: () => callbacks.shift()?.() };
+}
+
 async function until(condition: () => boolean): Promise<void> {
   for (let i = 0; i < 50 && !condition(); i++) {
     await new Promise((resolve) => setTimeout(resolve, 10));
@@ -235,6 +249,56 @@ describe("createReplaySizedWriter", () => {
     vi.restoreAllMocks();
     await until(() => done.length >= 2);
     expect(done).toEqual([1, 2]);
+  });
+
+  it("keeps writing after a chunk's done throws", async () => {
+    const { term, written, callBack } = manualTerm();
+    const writer = createReplaySizedWriter(term, () => null);
+    writer.write(`${RESTORE}a`, () => {
+      throw new Error("done failed");
+    });
+    writer.write(`${SIZE_40x10}b`, () => undefined);
+    callBack();
+    expect(() => callBack()).toThrow("done failed");
+    await Promise.resolve();
+    expect(written).toEqual([RESTORE, "a", "b"]);
+  });
+
+  it("keeps writing after the done of a chunk ending at a marker throws, or the resize does", async () => {
+    const errors: unknown[] = [];
+    vi.stubGlobal("queueMicrotask", (fn: () => void) =>
+      Promise.resolve()
+        .then(fn)
+        .catch((e) => errors.push(e)),
+    );
+    const { term, written, callBack } = manualTerm();
+    term.resize = () => {
+      throw new Error("resize failed");
+    };
+    const writer = createReplaySizedWriter(term, () => null);
+    writer.write(`${RESTORE}a${SIZE_40x10}`, () => {
+      throw new Error("done failed");
+    });
+    writer.write("b", () => undefined);
+    callBack();
+    callBack();
+    await until(() => written.length >= 3);
+    expect(written).toEqual([RESTORE, "a", "b"]);
+    expect(errors).toHaveLength(1);
+  });
+
+  it("runs done once when it writes again from inside itself", async () => {
+    const { term, callBack } = manualTerm();
+    const writer = createReplaySizedWriter(term, () => null);
+    const done: string[] = [];
+    writer.write("a", () => {
+      done.push("a");
+      writer.write("", () => done.push("empty"));
+    });
+    callBack();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(done).toEqual(["a", "empty"]);
   });
 
   it("writes output without markers straight through, in order", () => {
