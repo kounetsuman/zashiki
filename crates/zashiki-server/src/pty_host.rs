@@ -641,6 +641,9 @@ pub(crate) const REPLAY_END_MARKER: &[u8] = b"\x1b]7790;end\x07";
 struct ScrollbackBuffer {
     buf: Vec<u8>,
     marked_size: Option<(u16, u16)>,
+    /// The marker at the very end of `buf` (where it starts, and the size marked before it), which a
+    /// further resize replaces since no output was written at its size.
+    trailing_marker: Option<(usize, Option<(u16, u16)>)>,
 }
 
 impl ScrollbackBuffer {
@@ -648,6 +651,7 @@ impl ScrollbackBuffer {
         Self {
             buf: Vec::new(),
             marked_size: None,
+            trailing_marker: None,
         }
     }
 
@@ -658,14 +662,22 @@ impl ScrollbackBuffer {
     }
 
     fn mark_size(&mut self, cols: u16, rows: u16) {
+        if let Some((start, size_before)) = self.trailing_marker.take() {
+            self.buf.truncate(start);
+            self.marked_size = size_before;
+        }
         if self.marked_size == Some((cols, rows)) {
             return;
         }
+        self.trailing_marker = Some((self.buf.len(), self.marked_size));
         self.marked_size = Some((cols, rows));
         self.buf.extend_from_slice(&replay_size_marker(cols, rows));
     }
 
     fn push(&mut self, bytes: &[u8]) {
+        if !bytes.is_empty() {
+            self.trailing_marker = None;
+        }
         self.buf.extend_from_slice(bytes);
     }
 
@@ -1090,14 +1102,38 @@ mod tests {
         assert!(before < marker && marker < after, "marker out of place: {replay:?}");
     }
 
-    #[tokio::test]
-    async fn replay_does_not_mark_a_resize_to_the_same_size() {
-        let session = PtySession::spawn(sh("sleep 1")).unwrap();
-        session.resize(80, 24).unwrap();
-        session.resize(40, 10).unwrap();
-        session.resize(40, 10).unwrap();
-        let replay = session.subscribe().replay;
-        assert_eq!(replay, [replay_size_marker(80, 24), replay_size_marker(40, 10)].concat());
+    #[test]
+    fn scrollback_does_not_mark_a_resize_to_the_same_size() {
+        let mut sb = ScrollbackBuffer::sized(80, 24);
+        sb.push(b"out");
+        sb.mark_size(80, 24);
+        assert_eq!(sb.snapshot(), [&replay_size_marker(80, 24)[..], b"out"].concat());
+    }
+
+    #[test]
+    fn scrollback_keeps_only_the_last_of_sizes_with_no_output_between() {
+        // Dragging a window edge resizes many times in a row; each kept marker would cost the replay a
+        // full re-wrap of the history.
+        let mut sb = ScrollbackBuffer::sized(80, 24);
+        sb.push(b"a");
+        sb.mark_size(40, 10);
+        sb.mark_size(50, 12);
+        sb.mark_size(60, 14);
+        sb.push(b"b");
+        assert_eq!(
+            sb.snapshot(),
+            [&replay_size_marker(80, 24)[..], b"a", &replay_size_marker(60, 14), b"b"].concat()
+        );
+    }
+
+    #[test]
+    fn scrollback_drops_a_superseded_marker_back_to_the_size_before_it() {
+        let mut sb = ScrollbackBuffer::sized(80, 24);
+        sb.push(b"a");
+        sb.mark_size(40, 10);
+        sb.mark_size(80, 24);
+        sb.push(b"b");
+        assert_eq!(sb.snapshot(), [&replay_size_marker(80, 24)[..], b"ab"].concat());
     }
 
     #[tokio::test]
