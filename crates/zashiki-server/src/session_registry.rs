@@ -67,6 +67,17 @@ pub struct SessionMeta {
     pub claude_session: Option<String>,
 }
 
+/// The largest size the protocol accepts (`colsSchema` / `rowsSchema` in the shared protocol).
+const MAX_VIEW_COLS: u32 = 10_000;
+const MAX_VIEW_ROWS: u32 = 10_000;
+
+/// `(cols, rows)` when a PTY can be spawned at it: within the practical minimum and the protocol maximum.
+pub(crate) fn usable_view_size(cols: u32, rows: u32) -> Option<(u16, u16)> {
+    let usable = (zashiki_core::terminal_size::MIN_TERMINAL_COLS..=MAX_VIEW_COLS).contains(&cols)
+        && (zashiki_core::terminal_size::MIN_TERMINAL_ROWS..=MAX_VIEW_ROWS).contains(&rows);
+    usable.then_some((cols as u16, rows as u16))
+}
+
 /// A map of id → single-owner PTY session (plus meta).
 struct Entry {
     session: Arc<PtySession>,
@@ -97,8 +108,12 @@ impl SessionRegistry {
         Self::default()
     }
 
-    pub fn note_view_size(&self, cols: u16, rows: u16) {
-        *self.view_size.lock().unwrap() = Some((cols, rows));
+    /// Remembers a size a view reported, as received (before clamping): a view sends a placeholder
+    /// below the practical minimum while its cells are still unmeasured, and that is not its size.
+    pub fn note_view_size(&self, cols: u32, rows: u32) {
+        if let Some(size) = usable_view_size(cols, rows) {
+            *self.view_size.lock().unwrap() = Some(size);
+        }
     }
 
     pub fn view_size(&self) -> Option<(u16, u16)> {
@@ -395,8 +410,6 @@ mod tests {
 
     #[tokio::test]
     async fn spawns_and_relaunches_at_the_size_the_view_last_reported() {
-        // `claude --resume` reprints the conversation as it starts, before any view resizes it; output
-        // printed at another width keeps that width's line breaks.
         let reg = SessionRegistry::new();
         reg.note_view_size(100, 30);
         reg.note_view_size(120, 40);
@@ -407,6 +420,20 @@ mod tests {
         reg.replace("a", sleep_cfg(), SessionMeta::default()).await.unwrap();
         assert_eq!(reg.get("a").await.unwrap().screen_size(), (20, 90));
         reg.remove("a").await;
+    }
+
+    #[test]
+    fn remembers_only_a_size_a_pty_can_be_spawned_at() {
+        let reg = SessionRegistry::new();
+        reg.note_view_size(120, 40);
+        for (cols, rows) in [(1, 1), (19, 40), (120, 4), (10_001, 40), (120, 10_001), (65_536, 24)] {
+            reg.note_view_size(cols, rows);
+            assert_eq!(reg.view_size(), Some((120, 40)), "{cols}x{rows}");
+        }
+        reg.note_view_size(20, 5);
+        assert_eq!(reg.view_size(), Some((20, 5)));
+        reg.note_view_size(10_000, 10_000);
+        assert_eq!(reg.view_size(), Some((10_000, 10_000)));
     }
 
     #[tokio::test]

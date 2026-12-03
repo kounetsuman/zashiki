@@ -31,14 +31,12 @@ const VIEW_SIZE_FILE: &str = "view-size";
 fn read_view_size(dir: &Path) -> Option<(u16, u16)> {
     let body = fs::read_to_string(dir.join(VIEW_SIZE_FILE)).ok()?;
     let mut fields = body.split_whitespace();
-    let cols: u16 = fields.next()?.parse().ok()?;
-    let rows: u16 = fields.next()?.parse().ok()?;
+    let cols: u32 = fields.next()?.parse().ok()?;
+    let rows: u32 = fields.next()?.parse().ok()?;
     if fields.next().is_some() {
         return None;
     }
-    let (_, _, undersized) =
-        zashiki_core::terminal_size::clamp_terminal_size(cols.into(), rows.into());
-    (!undersized).then_some((cols, rows))
+    crate::session_registry::usable_view_size(cols, rows)
 }
 
 fn write_view_size(dir: &Path, (cols, rows): (u16, u16)) -> io::Result<()> {
@@ -376,7 +374,7 @@ pub async fn restore_sessions_on_startup(
     settings: Option<&str>,
 ) -> Result<usize, PersistError> {
     if let Some((cols, rows)) = read_view_size(dir) {
-        registry.note_view_size(cols, rows);
+        registry.note_view_size(cols.into(), rows.into());
     }
     match restore_sessions(registry, dir, None, launch_claude, shell, settings).await {
         Ok(out) => Ok(out.restored),
@@ -665,7 +663,7 @@ mod tests {
     #[test]
     fn an_unreadable_view_size_is_ignored() {
         let dir = tempfile::tempdir().unwrap();
-        for body in ["", "120", "abc 40", "120 40 1", "0 0", "70000 40"] {
+        for body in ["", "120", "abc 40", "120 40 1", "0 0", "10001 40", "70000 40"] {
             fs::write(dir.path().join(VIEW_SIZE_FILE), body).unwrap();
             assert_eq!(read_view_size(dir.path()), None, "{body:?}");
         }

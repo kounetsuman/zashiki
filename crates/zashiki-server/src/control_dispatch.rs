@@ -295,17 +295,17 @@ pub(crate) async fn handle_client_message(
         // Hold the finalized size and, if currently attached, propagate it to the PTY as well (no-op if not attached).
         ClientMessage::TermResize {
             term_id,
-            cols,
-            rows,
+            cols: reported_cols,
+            rows: reported_rows,
         } => {
-            let (cols, rows, _) = clamp_terminal_size(cols, rows);
+            let (cols, rows, _) = clamp_terminal_size(reported_cols, reported_rows);
             if services
                 .terms
                 .lock()
                 .unwrap()
                 .set_size(&term_id, cols, rows)
             {
-                services.sessions.note_view_size(cols as u16, rows as u16);
+                services.sessions.note_view_size(reported_cols, reported_rows);
                 crate::term_attach_pty::resize_owned_term(
                     services,
                     &term_id,

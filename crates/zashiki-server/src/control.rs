@@ -578,7 +578,6 @@ mod tests {
                 next_json(&mut ws).await.is_none(),
                 "resize on open owned term must not reply (no unknown_term)"
             );
-            // The view's size is what the next PTY spawns at.
             assert_eq!(sessions.view_size(), Some((100, 40)));
 
             // On success select is true with no direct reply (state.sync is a broadcast via trigger_refresh,
