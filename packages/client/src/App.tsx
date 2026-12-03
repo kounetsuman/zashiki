@@ -114,6 +114,7 @@ import {
   type FailureNotice,
   type FsOperation,
   fsFailureNotice,
+  InvalidFileNameError,
   openFilesFailureNotice,
   unreadableFileNotice,
   updateFailureNotice,
@@ -936,11 +937,9 @@ export function App({
   const renameFileFromTab = useCallback(
     (repoPath: string, relPath: string, newName: string): void => {
       const current = relPath.slice(relPath.lastIndexOf("/") + 1);
-      if (
-        newName === "" ||
-        newName === current ||
-        !isSinglePathSegment(newName)
-      ) {
+      if (newName === "" || newName === current) return;
+      if (!isSinglePathSegment(newName)) {
+        showFsFailure("rename", current, new InvalidFileNameError(newName));
         return;
       }
       void fsApi.rename(repoPath, relPath, newName).then(

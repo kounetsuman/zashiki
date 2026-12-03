@@ -17,6 +17,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { FsApi } from "../api/fs.js";
 import { ExplorerView } from "./ExplorerView.js";
+import { InvalidFileNameError } from "./failure-notices.js";
 
 afterEach(cleanup);
 
@@ -355,6 +356,25 @@ describe("ExplorerView context menu", () => {
     });
     await waitFor(() =>
       expect(onFsError).toHaveBeenCalledWith("rename", "app.ts", failure),
+    );
+  });
+
+  it("reports a name that cannot be used instead of dropping the rename", async () => {
+    const onFsError = vi.fn();
+    const api = await openFileMenu({ onFsError });
+    await act(async () => {
+      fireEvent.click(screen.getByText("名前を変更"));
+    });
+    const input = screen.getByLabelText("名前を変更") as HTMLInputElement;
+    await act(async () => {
+      fireEvent.change(input, { target: { value: "lib/main.ts" } });
+      fireEvent.keyDown(input, { key: "Enter" });
+    });
+    expect(api.renameCalls).toEqual([]);
+    expect(onFsError).toHaveBeenCalledWith(
+      "rename",
+      "app.ts",
+      new InvalidFileNameError("lib/main.ts"),
     );
   });
 

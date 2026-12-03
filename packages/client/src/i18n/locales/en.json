@@ -107,6 +107,7 @@
     "revealAdvice": "It may have been moved or deleted. Reopen its folder in the Explorer and try again.",
     "renameTitle": "Couldn't rename \"{{name}}\"",
     "renameAdvice": "Another file may already have that name, or the file may have been moved. Try a different name or try again.",
+    "invalidNameAdvice": "\"{{newName}}\" can't be used as a name: it must not contain \"/\" or \"\\\", and can't be \".\" or \"..\".",
     "deleteTitle": "Couldn't move \"{{name}}\" to the Trash",
     "deleteAdvice": "It may have been moved already, or you may not have permission. Reopen its folder in the Explorer and try again.",
     "fileTooLargeTitle": "Couldn't preview \"{{name}}\"",

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   fsFailureNotice,
+  InvalidFileNameError,
   openFilesFailureNotice,
   unreadableFileNotice,
   updateFailureNotice,
@@ -41,6 +42,20 @@ describe("fsFailureNotice", () => {
     const { notice } = fsFailureNotice("delete", "a.ts", new Error(""), t);
 
     expect(notice.body).toBe("failureNotice.deleteAdvice");
+  });
+
+  it("says why a new name was refused instead of showing a detail", () => {
+    const { key, notice } = fsFailureNotice(
+      "rename",
+      "a.ts",
+      new InvalidFileNameError("b/c.ts"),
+      t,
+    );
+
+    expect(key).toBe("fs-rename");
+    expect(notice.body).toBe(
+      t("failureNotice.invalidNameAdvice", { newName: "b/c.ts" }),
+    );
   });
 
   it("uses a non-Error rejection value as the detail", () => {

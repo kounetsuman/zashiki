@@ -16,7 +16,7 @@ import { useTranslation } from "react-i18next";
 import type { FsApi } from "../api/fs.js";
 import { ConfirmDialog } from "./ConfirmDialog.js";
 import { ExplorerContextMenu } from "./ExplorerContextMenu.js";
-import type { FsOperation } from "./failure-notices.js";
+import { type FsOperation, InvalidFileNameError } from "./failure-notices.js";
 import {
   type ExplorerMenuTarget,
   useExplorerContextMenu,
@@ -218,7 +218,9 @@ export function ExplorerView({
     renameDoneRef.current = true;
     setRenaming(null);
     const next = renameDraft.trim();
-    if (next === "" || next === target.name || !isSinglePathSegment(next)) {
+    if (next === "" || next === target.name) return;
+    if (!isSinglePathSegment(next)) {
+      onFsError?.("rename", target.name, new InvalidFileNameError(next));
       return;
     }
     try {

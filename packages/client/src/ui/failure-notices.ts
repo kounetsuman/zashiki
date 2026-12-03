@@ -11,6 +11,24 @@ export interface FailureNotice {
 
 export type FsOperation = "reveal" | "rename" | "delete";
 
+/** A rename was refused before reaching the server because the new name is not a single path segment. */
+export class InvalidFileNameError extends Error {
+  constructor(readonly newName: string) {
+    super(`invalid file name: ${newName}`);
+  }
+}
+
+function fsFailureBody(
+  operation: FsOperation,
+  error: unknown,
+  t: Translate,
+): string {
+  if (error instanceof InvalidFileNameError) {
+    return t("failureNotice.invalidNameAdvice", { newName: error.newName });
+  }
+  return adviceWithDetail(t(FS_ADVICE[operation]), errorDetail(error), t);
+}
+
 function errorDetail(error: unknown): string | null {
   const text = (error instanceof Error ? error.message : String(error)).trim();
   return text === "" ? null : text;
@@ -50,7 +68,7 @@ export function fsFailureNotice(
     notice: {
       level: "error",
       title: t(FS_TITLE[operation], { name }),
-      body: adviceWithDetail(t(FS_ADVICE[operation]), errorDetail(error), t),
+      body: fsFailureBody(operation, error, t),
     },
   };
 }
