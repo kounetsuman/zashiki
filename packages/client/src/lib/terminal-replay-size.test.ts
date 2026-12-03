@@ -1,5 +1,5 @@
 import { Terminal } from "@xterm/xterm";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createReplayMarkerSplitter,
   createReplaySizedWriter,
@@ -29,6 +29,35 @@ function replay(
   return Promise.all(
     chunks.map((c) => new Promise<void>((resolve) => writer.write(c, resolve))),
   ).then(() => undefined);
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+function recordedWriter(
+  term: Terminal,
+  ownSize: () => { cols: number; rows: number } | null,
+) {
+  const written: (string | Uint8Array)[] = [];
+  const writer = createReplaySizedWriter(
+    {
+      write: (d, cb) => {
+        written.push(d);
+        term.write(d, cb);
+      },
+      resize: (cols, rows) => term.resize(cols, rows),
+    },
+    ownSize,
+  );
+  return { writer, written };
+}
+
+async function until(condition: () => boolean): Promise<void> {
+  for (let i = 0; i < 50 && !condition(); i++) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
 }
 
 describe("parseReplayMarker", () => {
@@ -161,29 +190,35 @@ describe("createReplaySizedWriter", () => {
 
   it("keeps writing when the view is resized while a replay waits at a size marker", async () => {
     const term = new Terminal({ cols: 20, rows: 10 });
-    const written: (string | Uint8Array)[] = [];
-    const writer = createReplaySizedWriter(
-      {
-        write: (d, cb) => {
-          written.push(d);
-          term.write(d, cb);
-        },
-        resize: (cols, rows) => term.resize(cols, rows),
-      },
-      () => ({ cols: 25, rows: 12 }),
-    );
-    let done = 0;
-    writer.write(`${RESTORE}a${SIZE_40x10}`, () => done++);
+    const { writer, written } = recordedWriter(term, () => ({
+      cols: 25,
+      rows: 12,
+    }));
+    const done: number[] = [];
+    writer.write(`${RESTORE}a${SIZE_40x10}`, () => done.push(1));
     term.resize(30, 10);
-    writer.write(`b${END}`, () => done++);
-    writer.write("c", () => done++);
-    for (let i = 0; i < 50 && done < 3; i++) {
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    }
-    expect(done).toBe(3);
+    writer.write(`b${END}`, () => done.push(2));
+    writer.write("c", () => done.push(3));
+    await until(() => done.length >= 3);
+    expect(done).toEqual([1, 2, 3]);
     expect(lines(term)).toEqual(["abc"]);
     expect([term.cols, term.rows]).toEqual([25, 12]);
     expect(written).not.toContain("");
+  });
+
+  it("runs each chunk's done once, even when a resize makes xterm call back written chunks again", async () => {
+    const term = new Terminal({ cols: 20, rows: 10 });
+    const writer = createReplaySizedWriter(term, () => null);
+    const done: number[] = [];
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => (now += 100));
+    writer.write("x", () => done.push(1));
+    writer.write("y", () => done.push(2));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    term.resize(30, 10);
+    vi.restoreAllMocks();
+    await until(() => done.length >= 2);
+    expect(done).toEqual([1, 2]);
   });
 
   it("writes output without markers straight through, in order", () => {
