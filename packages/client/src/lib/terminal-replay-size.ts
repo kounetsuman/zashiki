@@ -99,7 +99,18 @@ export function createReplayMarkerSplitter(): (
   };
 }
 
-type Step = { text: string; done?: () => void } | { marker: ReplayMarker };
+/** Waits for every write before it to call back, then resizes to `marker` (if any) and runs `done`. */
+type Barrier = { marker?: ReplayMarker; done?: () => void };
+type Step = { text: string; done?: () => void } | Barrier;
+
+function once(fn: () => void): () => void {
+  let called = false;
+  return () => {
+    if (called) return;
+    called = true;
+    fn();
+  };
+}
 
 /**
  * Writes output to `term`, rebuilding a replayed history at the sizes its output was written at and
@@ -107,8 +118,9 @@ type Step = { text: string; done?: () => void } | { marker: ReplayMarker };
  * cursor up as many rows as its output wrapped to; replayed at another width, those moves land on the
  * wrong rows and leave lines behind twice. Only `term` is resized: the PTY keeps the view's size.
  *
- * xterm re-parses the chunk it is in the middle of when resized, so a resize waits until everything
- * before it has been written and the write has returned. `done` runs once the whole chunk is written.
+ * xterm re-parses the chunk it is in the middle of when resized, so a resize waits until every write
+ * before it has called back and the write has returned. `done` runs once the whole chunk is written.
+ * Nothing empty is ever written: xterm's resize drops an empty write and everything queued after it.
  * After `dispose`, nothing more reaches `term`.
  */
 export function createReplaySizedWriter(
@@ -117,7 +129,8 @@ export function createReplaySizedWriter(
 ): { write(chunk: string, done: () => void): void; dispose(): void } {
   const split = createReplayMarkerSplitter();
   const pending: Step[] = [];
-  let waitingToResize = false;
+  let unwritten = 0;
+  let waiting: Barrier | null = null;
   let disposed = false;
 
   const resize = (marker: ReplayMarker): void => {
@@ -125,22 +138,32 @@ export function createReplaySizedWriter(
     if (size) term.resize(size.cols, size.rows);
   };
 
+  const release = (barrier: Barrier): void =>
+    queueMicrotask(() => {
+      if (disposed) return;
+      if (barrier.marker) resize(barrier.marker);
+      barrier.done?.();
+      waiting = null;
+      run();
+    });
+
   const run = (): void => {
-    while (!waitingToResize && pending.length > 0) {
+    while (!waiting && pending.length > 0) {
       const step = pending.shift() as Step;
       if ("text" in step) {
-        term.write(step.text, step.done);
+        unwritten++;
+        term.write(
+          step.text,
+          once(() => {
+            unwritten--;
+            step.done?.();
+            if (unwritten === 0 && waiting) release(waiting);
+          }),
+        );
         continue;
       }
-      waitingToResize = true;
-      term.write("", () =>
-        queueMicrotask(() => {
-          if (disposed) return;
-          resize(step.marker);
-          waitingToResize = false;
-          run();
-        }),
-      );
+      waiting = step;
+      if (unwritten === 0) release(step);
     }
   };
 
@@ -151,8 +174,8 @@ export function createReplaySizedWriter(
         typeof part === "string" ? { text: part } : { marker: part },
       );
       const last = steps.at(-1);
-      if (last && "text" in last) last.done = done;
-      else steps.push({ text: "", done });
+      if (last) last.done = done;
+      else steps.push({ done });
       pending.push(...steps);
       run();
     },

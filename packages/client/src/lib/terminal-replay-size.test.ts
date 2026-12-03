@@ -159,6 +159,33 @@ describe("createReplaySizedWriter", () => {
     expect([term.cols, term.rows]).toEqual([20, 10]);
   });
 
+  it("keeps writing when the view is resized while a replay waits at a size marker", async () => {
+    const term = new Terminal({ cols: 20, rows: 10 });
+    const written: (string | Uint8Array)[] = [];
+    const writer = createReplaySizedWriter(
+      {
+        write: (d, cb) => {
+          written.push(d);
+          term.write(d, cb);
+        },
+        resize: (cols, rows) => term.resize(cols, rows),
+      },
+      () => ({ cols: 25, rows: 12 }),
+    );
+    let done = 0;
+    writer.write(`${RESTORE}a${SIZE_40x10}`, () => done++);
+    term.resize(30, 10);
+    writer.write(`b${END}`, () => done++);
+    writer.write("c", () => done++);
+    for (let i = 0; i < 50 && done < 3; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    expect(done).toBe(3);
+    expect(lines(term)).toEqual(["abc"]);
+    expect([term.cols, term.rows]).toEqual([25, 12]);
+    expect(written).not.toContain("");
+  });
+
   it("writes output without markers straight through, in order", () => {
     const written: string[] = [];
     const term = {
@@ -192,6 +219,6 @@ describe("createReplaySizedWriter", () => {
     writer.dispose();
     writer.write("c", () => undefined);
     await Promise.resolve();
-    expect(calls).toEqual([`write:${RESTORE}`, "write:a", "write:"]);
+    expect(calls).toEqual([`write:${RESTORE}`, "write:a"]);
   });
 });
