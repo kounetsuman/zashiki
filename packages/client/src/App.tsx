@@ -700,14 +700,17 @@ export function App({
   }, [tabsState, closeTabByKey]);
 
   const { copyToast, flashCopyToast } = useCopyToast();
+  const { localNotices, showLocalNotice, clearLocalNotice } = useLocalNotices();
   const [memoSaver] = useState(() =>
     createMemoSaver(
       () => store.getSnapshot().memo,
       (text, signal) => reposApi.setMemo(text, signal),
-      (text) => store.markMemoSaved(text),
+      (text) => {
+        store.markMemoSaved(text);
+        clearLocalNotice("memo-save");
+      },
     ),
   );
-  const { localNotices, showLocalNotice } = useLocalNotices();
   // A failed/timed-out save leaves the buffer dirty (onSaved didn't run); surface it so the user knows
   // to retry rather than assuming it saved.
   const saveMemo = useCallback(

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { replaceLocalNotice } from "./local-notices.js";
+import { clearLocalNotice, replaceLocalNotice } from "./local-notices.js";
 
 const notice = { level: "error" as const, title: "t", body: "b" };
 
@@ -56,5 +56,27 @@ describe("replaceLocalNotice", () => {
       "local:memo-save:1",
       "local:update:2",
     ]);
+  });
+});
+
+describe("clearLocalNotice", () => {
+  it("drops only the notice under that key", () => {
+    const shown = replaceLocalNotice(
+      replaceLocalNotice([], "memo-save", notice, 1, 100),
+      "update",
+      notice,
+      2,
+      200,
+    );
+
+    expect(clearLocalNotice(shown, "memo-save").map((n) => n.id)).toEqual([
+      "local:update:2",
+    ]);
+  });
+
+  it("returns the same list when nothing is shown under that key", () => {
+    const shown = replaceLocalNotice([], "update", notice, 1, 100);
+
+    expect(clearLocalNotice(shown, "memo-save")).toBe(shown);
   });
 });

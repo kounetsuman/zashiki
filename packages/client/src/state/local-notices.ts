@@ -6,6 +6,10 @@ export interface LocalNotice {
   body: string | null;
 }
 
+function noticeIdPrefix(key: string): string {
+  return `local:${key}:`;
+}
+
 /**
  * A notification raised by this window alone (never sent to the server or listed in the NOTIFICATION
  * view), shown through the shared Toaster. One per `key`: a new one replaces the last under a fresh
@@ -18,7 +22,7 @@ export function replaceLocalNotice(
   seq: number,
   now: number,
 ): Notification[] {
-  const prefix = `local:${key}:`;
+  const prefix = noticeIdPrefix(key);
   return [
     ...notices.filter((n) => !n.id.startsWith(prefix)),
     {
@@ -29,4 +33,15 @@ export function replaceLocalNotice(
       dismissible: true,
     },
   ];
+}
+
+/** Drops the notice under `key`, e.g. once the action that failed has succeeded; unchanged if none. */
+export function clearLocalNotice(
+  notices: readonly Notification[],
+  key: string,
+): readonly Notification[] {
+  const prefix = noticeIdPrefix(key);
+  return notices.some((n) => n.id.startsWith(prefix))
+    ? notices.filter((n) => !n.id.startsWith(prefix))
+    : notices;
 }
