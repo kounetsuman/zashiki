@@ -78,6 +78,7 @@ import {
 import type { PopOutApi, ScreenPoint } from "./lib/pop-out.js";
 import { canOpenDevtools, openDevtools } from "./lib/tauri-devtools.js";
 import { memoDirty } from "./memo/memo-model.js";
+import { memoSaveFailureToast } from "./memo/memo-save-failure.js";
 import { createMemoSaver } from "./memo/memo-saver.js";
 import type { MemoViewState } from "./memo/memo-view-state.js";
 import {
@@ -699,9 +700,14 @@ export function App({
   // to retry rather than assuming it saved.
   const saveMemo = useCallback(
     (text: string): void => {
-      void memoSaver
-        .save(text)
-        .catch(() => flashCopyToast(t("toast.memoSaveFailed")));
+      void memoSaver.save(text).catch((error: unknown) => {
+        const toast = memoSaveFailureToast(error);
+        flashCopyToast(
+          toast.key === "toast.memoTooLong"
+            ? t(toast.key, toast.values)
+            : t(toast.key),
+        );
+      });
     },
     [memoSaver, flashCopyToast, t],
   );

@@ -100,6 +100,7 @@
     "pathCopied": "Copied the path",
     "notificationsDeleted": "Deleted {{count}} notification(s)",
     "memoSaveFailed": "Couldn't save the Memo — check the connection and try again",
+    "memoTooLong": "The Memo is too long to save ({{length}} characters; the limit is {{limit}}). Delete {{over}} characters and save again",
     "linkCopied": "Link copied",
     "copied": "Copied"
   },

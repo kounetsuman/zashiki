@@ -1,3 +1,4 @@
+import { MEMO_MAX_CHARS } from "@zashiki/shared";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -6,7 +7,7 @@ import {
   editMemo,
   type MemoBuffer,
 } from "./memo-model.js";
-import { createMemoSaver } from "./memo-saver.js";
+import { createMemoSaver, MemoTooLongError } from "./memo-saver.js";
 
 /** A store double: the buffer moves like the app store (edits in, confirmed saves re-base). */
 function fakeBuffer(initial: MemoBuffer) {
@@ -135,5 +136,59 @@ describe("createMemoSaver.flush", () => {
       buffer.saved,
     );
     await expect(saver.flush()).rejects.toThrow("save failed");
+  });
+});
+
+describe("createMemoSaver over the length limit", () => {
+  it("refuses without posting and says how long the Memo is", async () => {
+    const post = vi.fn(async () => {});
+    const onSaved = vi.fn();
+    const saver = createMemoSaver(() => EMPTY_MEMO, post, onSaved);
+
+    const tooLong = "x".repeat(MEMO_MAX_CHARS + 1);
+    const error = await saver.save(tooLong).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(MemoTooLongError);
+    expect(error).toMatchObject({
+      length: MEMO_MAX_CHARS + 1,
+      limit: MEMO_MAX_CHARS,
+    });
+    expect(post).not.toHaveBeenCalled();
+    expect(onSaved).not.toHaveBeenCalled();
+  });
+
+  it("still saves a Memo exactly at the limit", async () => {
+    const post = vi.fn(async () => {});
+    const saver = createMemoSaver(
+      () => EMPTY_MEMO,
+      post,
+      () => {},
+    );
+
+    await saver.save("x".repeat(MEMO_MAX_CHARS));
+
+    expect(post).toHaveBeenCalledOnce();
+  });
+
+  it("does not let a refused save block the next one", async () => {
+    const post = vi.fn(async () => {});
+    const saver = createMemoSaver(
+      () => EMPTY_MEMO,
+      post,
+      () => {},
+    );
+
+    await saver.save("x".repeat(MEMO_MAX_CHARS + 1)).catch(() => {});
+    await saver.save("short");
+
+    expect(post).toHaveBeenCalledWith("short", expect.anything());
+  });
+
+  it("flush rejects instead of retrying a Memo that can never be saved", async () => {
+    const buffer = fakeBuffer(EMPTY_MEMO);
+    buffer.type("x".repeat(MEMO_MAX_CHARS + 1));
+    const saver = createMemoSaver(buffer.get, async () => {}, buffer.saved);
+
+    await expect(saver.flush()).rejects.toBeInstanceOf(MemoTooLongError);
   });
 });

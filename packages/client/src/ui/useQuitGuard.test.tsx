@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { cleanup, render } from "@testing-library/react";
+import { MEMO_MAX_CHARS } from "@zashiki/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { MemoTooLongError } from "../memo/memo-saver.js";
 import { useQuitGuard } from "./useQuitGuard.js";
 
 const listeners = new Map<string, (event: unknown) => void>();
@@ -123,6 +125,23 @@ describe("useQuitGuard", () => {
     expect(invokeMock).toHaveBeenLastCalledWith("report_memo_saved", {
       request: expect.any(Number),
       ok: false,
+    });
+  });
+
+  it("tells the shell the Memo is too long, so it does not blame the server", async () => {
+    const flush = vi.fn(async () => {
+      throw new MemoTooLongError(MEMO_MAX_CHARS + 5);
+    });
+    render(<Harness dirty={true} flush={flush} />);
+    await flushMicrotasks();
+
+    emit("zashiki:memo-save");
+    await flushMicrotasks();
+
+    expect(invokeMock).toHaveBeenLastCalledWith("report_memo_saved", {
+      request: expect.any(Number),
+      ok: false,
+      tooLong: { length: MEMO_MAX_CHARS + 5, limit: MEMO_MAX_CHARS },
     });
   });
 

@@ -142,6 +142,7 @@ export {
 export {
   MEMO_MAX_CHARS,
   type MemoRequest,
+  memoLength,
   memoRequestSchema,
 } from "./memo.js";
 export {

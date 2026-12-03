@@ -6,8 +6,15 @@ import { z } from "zod";
  * broadcasts `memo.sync` so every client reflects the change without a restart.
  */
 
-/** Max memo length (string length, matching the server's `.chars().count()` cap). The memo rides memo.sync, so it is bounded. */
+/** Max memo length in characters (see `memoLength`). The memo rides memo.sync, so it is bounded. */
 export const MEMO_MAX_CHARS = 100_000;
+
+/** Counts characters the way the server's cap does (`.chars().count()`): an emoji is one, not two UTF-16 units. */
+export function memoLength(text: string): number {
+  let count = 0;
+  for (const _ of text) count++;
+  return count;
+}
 
 export const memoRequestSchema = z.object({
   /** The memo body (Markdown). A blank value removes the memo. */
