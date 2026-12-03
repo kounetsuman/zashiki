@@ -28,8 +28,14 @@ vi.mock("@tauri-apps/api/event", () => ({ listen }));
 function Probe(props: {
   onPicked: (picked: PickedFile[]) => void;
   onFailed?: () => void;
+  onListenFailed?: () => void;
 }) {
-  useOpenedFiles(props.onPicked, props.onFailed ?? vi.fn(), MAX);
+  useOpenedFiles(
+    props.onPicked,
+    props.onFailed ?? vi.fn(),
+    props.onListenFailed ?? vi.fn(),
+    MAX,
+  );
   return null;
 }
 
@@ -140,8 +146,16 @@ describe("useOpenedFiles", () => {
   it("reports a failed subscription, since files handed over later would go unseen", async () => {
     listen.mockRejectedValueOnce(new Error("not allowed"));
     const onFailed = vi.fn();
-    render(<Probe onPicked={vi.fn()} onFailed={onFailed} />);
-    await vi.waitFor(() => expect(onFailed).toHaveBeenCalledTimes(1));
+    const onListenFailed = vi.fn();
+    render(
+      <Probe
+        onPicked={vi.fn()}
+        onFailed={onFailed}
+        onListenFailed={onListenFailed}
+      />,
+    );
+    await vi.waitFor(() => expect(onListenFailed).toHaveBeenCalledTimes(1));
+    expect(onFailed).not.toHaveBeenCalled();
   });
 
   it("unsubscribes on unmount", async () => {

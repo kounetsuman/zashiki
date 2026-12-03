@@ -11,11 +11,12 @@ import { type PickedFile, takeOpenedFiles } from "../lib/open-file-dialog.js";
  */
 export function useOpenedFiles(
   onPicked: (picked: PickedFile[]) => void,
-  onFailed: () => void,
+  onFailed: (error: unknown) => void,
+  onListenFailed: (error: unknown) => void,
   maxBytes: number,
 ): void {
-  const handlers = useRef({ onPicked, onFailed, maxBytes });
-  handlers.current = { onPicked, onFailed, maxBytes };
+  const handlers = useRef({ onPicked, onFailed, onListenFailed, maxBytes });
+  handlers.current = { onPicked, onFailed, onListenFailed, maxBytes };
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -29,15 +30,17 @@ export function useOpenedFiles(
             (picked) => {
               if (picked.length > 0) handlers.current.onPicked(picked);
             },
-            () => handlers.current.onFailed(),
+            (error: unknown) => handlers.current.onFailed(error),
           )
           .catch(() => undefined),
       );
     };
-    const subscription = listen("zashiki:files-opened", take).catch(() => {
-      handlers.current.onFailed();
-      return undefined;
-    });
+    const subscription = listen("zashiki:files-opened", take).catch(
+      (error: unknown) => {
+        handlers.current.onListenFailed(error);
+        return undefined;
+      },
+    );
     void subscription.then(take);
     return () => {
       void subscription.then((off) => off?.());

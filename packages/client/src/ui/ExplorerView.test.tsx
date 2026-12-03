@@ -17,6 +17,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { FsApi } from "../api/fs.js";
 import { ExplorerView } from "./ExplorerView.js";
+import { InvalidFileNameError } from "./failure-notices.js";
 
 afterEach(cleanup);
 
@@ -263,12 +264,17 @@ describe("ExplorerView context menu", () => {
     src: resp([{ name: "app.ts", kind: "file" as const }]),
   };
 
-  async function openFileMenu(handlers: {
-    onCopyText?: (t: string) => void;
-    onPathRenamed?: (r: string, o: string, n: string, k: string) => void;
-    onPathDeleted?: (r: string, rel: string, k: string) => void;
-  }) {
+  async function openFileMenu(
+    handlers: {
+      onCopyText?: (t: string) => void;
+      onPathRenamed?: (r: string, o: string, n: string, k: string) => void;
+      onPathDeleted?: (r: string, rel: string, k: string) => void;
+      onFsError?: (operation: string, name: string, error: unknown) => void;
+    },
+    prepare?: (api: FakeFsApi) => void,
+  ) {
     const api = createFakeFsApi(treeWithFile);
+    prepare?.(api);
     await act(async () => {
       render(<ExplorerView api={api} {...handlers} />);
     });
@@ -331,6 +337,61 @@ describe("ExplorerView context menu", () => {
       "src/app.ts",
       "src/main.ts",
       "file",
+    );
+  });
+
+  it("reports a failed rename with the entry name and the error", async () => {
+    const onFsError = vi.fn();
+    const failure = new Error("destination exists");
+    await openFileMenu({ onFsError }, (api) => {
+      api.rename = () => Promise.reject(failure);
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByText("名前を変更"));
+    });
+    const input = screen.getByLabelText("名前を変更") as HTMLInputElement;
+    await act(async () => {
+      fireEvent.change(input, { target: { value: "main.ts" } });
+      fireEvent.keyDown(input, { key: "Enter" });
+    });
+    await waitFor(() =>
+      expect(onFsError).toHaveBeenCalledWith("rename", "app.ts", failure),
+    );
+  });
+
+  it("reports a name that cannot be used instead of dropping the rename", async () => {
+    const onFsError = vi.fn();
+    const api = await openFileMenu({ onFsError });
+    await act(async () => {
+      fireEvent.click(screen.getByText("名前を変更"));
+    });
+    const input = screen.getByLabelText("名前を変更") as HTMLInputElement;
+    await act(async () => {
+      fireEvent.change(input, { target: { value: "lib/main.ts" } });
+      fireEvent.keyDown(input, { key: "Enter" });
+    });
+    expect(api.renameCalls).toEqual([]);
+    expect(onFsError).toHaveBeenCalledWith(
+      "rename",
+      "app.ts",
+      new InvalidFileNameError("lib/main.ts"),
+    );
+  });
+
+  it("reports a failed move to the Trash with the entry name and the error", async () => {
+    const onFsError = vi.fn();
+    const failure = new Error("permission denied");
+    await openFileMenu({ onFsError }, (api) => {
+      api.delete = () => Promise.reject(failure);
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByText("削除"));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "ゴミ箱に移動" }));
+    });
+    await waitFor(() =>
+      expect(onFsError).toHaveBeenCalledWith("delete", "app.ts", failure),
     );
   });
 

@@ -101,6 +101,29 @@
     "tooLong": "長すぎます（{{length}} 文字。上限は {{limit}} 文字）。{{over}} 文字減らしてから保存してください。",
     "connection": "接続を確認して再試行してください。"
   },
+  "failureNotice": {
+    "detail": "詳細: {{detail}}",
+    "revealTitle": "「{{name}}」をFinderで表示できません",
+    "revealAdvice": "移動または削除された可能性があります。エクスプローラーでフォルダを開き直してから再試行してください。",
+    "renameTitle": "「{{name}}」の名前を変更できません",
+    "renameAdvice": "同じ名前のファイルがあるか、ファイルが移動された可能性があります。別の名前にするか、再試行してください。",
+    "invalidNameAdvice": "「{{newName}}」は名前に使えません。「/」「\\」やタブなどの制御文字を含む名前と、「.」「..」は使えません。",
+    "deleteTitle": "「{{name}}」をゴミ箱に移動できません",
+    "deleteAdvice": "すでに移動されたか、権限がない可能性があります。エクスプローラーでフォルダを開き直してから再試行してください。",
+    "openInEditorTitle": "「{{name}}」をエディタで開けません",
+    "openInEditorAdvice": "ファイルが移動・削除されたか、リポジトリの外を指している可能性があります。差分を開き直してから再試行してください。",
+    "fileTooLargeTitle": "「{{name}}」をプレビューできません",
+    "fileTooLargeAdvice": "ビューアで開ける上限（{{max}}）を超えています。上限は設定で {{ceiling}} まで変更できます。または、別のアプリで開いてください。",
+    "fileTooLargeAtCeilingAdvice": "ビューアで開ける上限（{{max}}）を超えています。別のアプリで開いてください。",
+    "fileReadTitle": "「{{name}}」を読み込めません",
+    "fileReadAdvice": "ファイルが存在し、読み取れることを確認してから、もう一度開いてください。",
+    "openFilesTitle": "選択したファイルを開けません",
+    "openFilesAdvice": "もう一度開き直してください。",
+    "openedFilesListenTitle": "Finderから渡されたファイルを受け取れません",
+    "openedFilesListenAdvice": "Finderの「このアプリケーションで開く」などでZashikiに渡したファイルが表示されません。Zashikiを再起動してください。",
+    "updateTitle": "アップデートに失敗しました",
+    "updateAdvice": "時間をおいて再試行してください。失敗が続く場合は、リリースページから最新版をダウンロードしてください。"
+  },
   "toast": {
     "sessionIdCopied": "セッションIDをコピーしました",
     "pathCopied": "パスをコピーしました",
@@ -188,8 +211,7 @@
     "truncated": "一部のみ表示中 — 検索語を絞り込んでください"
   },
   "openFile": {
-    "dialogTitle": "Zashikiで開くファイルの選択",
-    "failed": "選択したファイルを開けませんでした"
+    "dialogTitle": "Zashikiで開くファイルの選択"
   },
   "git": {
     "stageAll": "すべてステージ（git add .）",
@@ -362,9 +384,7 @@
     "button": "アップデート",
     "updating": "アップデート中…",
     "tooltip": "バージョン {{version}} にアップデート",
-    "opened": "リリースページを開きました",
-    "failed": "アップデートに失敗しました",
-    "failedWithDetail": "アップデートに失敗しました: {{detail}}"
+    "opened": "リリースページを開きました"
   },
   "nav": {
     "ariaLabel": "ナビゲーション"

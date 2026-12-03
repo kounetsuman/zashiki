@@ -41,6 +41,7 @@ function Harness({
   flushUnsaved = async () => {},
   t = (k) => k,
   showSaveFailure = () => {},
+  showUpdateFailure = () => {},
 }: {
   ctl: ReturnType<typeof makeControl>["control"];
   flashToast: (m: string) => void;
@@ -48,8 +49,16 @@ function Harness({
   flushUnsaved?: () => Promise<void>;
   t?: (key: string, opts?: Record<string, unknown>) => string;
   showSaveFailure?: (error: unknown) => void;
+  showUpdateFailure?: (detail: string | null) => void;
 }) {
-  const s = useSelfUpdate(ctl, flashToast, t, flushUnsaved, showSaveFailure);
+  const s = useSelfUpdate(
+    ctl,
+    flashToast,
+    t,
+    flushUnsaved,
+    showSaveFailure,
+    showUpdateFailure,
+  );
   onState(s);
   return null;
 }
@@ -181,15 +190,17 @@ describe("useSelfUpdate", () => {
     expect(flushUnsaved).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps updating on running/relaunching, clears and toasts on opened/failed", () => {
+  it("keeps updating on running/relaunching, clears and reports on opened/failed", () => {
     const h = makeControl();
     const flashToast = vi.fn();
+    const showUpdateFailure = vi.fn();
     let latest: SelfUpdate = IDLE;
     render(
       <Harness
         ctl={h.control}
         flashToast={flashToast}
         onState={(s) => (latest = s)}
+        showUpdateFailure={showUpdateFailure}
       />,
     );
 
@@ -207,27 +218,26 @@ describe("useSelfUpdate", () => {
     act(() => h.emit({ t: "update.status", state: "running", detail: null }));
     act(() => h.emit({ t: "update.status", state: "failed", detail: null }));
     expect(latest.updating).toBe(false);
-    expect(flashToast).toHaveBeenCalledWith("update.failed");
+    expect(showUpdateFailure).toHaveBeenCalledWith(null);
+    expect(flashToast).toHaveBeenCalledTimes(1);
   });
 
-  it("includes the server's failure reason in the toast", () => {
+  it("passes the server's failure reason on", () => {
     const h = makeControl();
-    const flashToast = vi.fn();
+    const showUpdateFailure = vi.fn();
     render(
       <Harness
         ctl={h.control}
-        flashToast={flashToast}
+        flashToast={() => undefined}
         onState={() => {}}
-        t={(k, opts) => (opts ? `${k} ${JSON.stringify(opts)}` : k)}
+        showUpdateFailure={showUpdateFailure}
       />,
     );
 
     act(() =>
       h.emit({ t: "update.status", state: "failed", detail: "offline" }),
     );
-    expect(flashToast).toHaveBeenCalledWith(
-      'update.failedWithDetail {"detail":"offline"}',
-    );
+    expect(showUpdateFailure).toHaveBeenCalledWith("offline");
   });
 
   it("keeps the spinner for another client's running update when the local flush fails", async () => {
@@ -256,19 +266,20 @@ describe("useSelfUpdate", () => {
     expect(latest.updating).toBe(true);
   });
 
-  it("toasts and leaves updating off when send fails after a successful flush", async () => {
+  it("reports a failure and leaves updating off when send fails after a successful flush", async () => {
     const h = makeControl(false);
-    const flashToast = vi.fn();
+    const showUpdateFailure = vi.fn();
     let latest: SelfUpdate = IDLE;
     render(
       <Harness
         ctl={h.control}
-        flashToast={flashToast}
+        flashToast={() => undefined}
         onState={(s) => (latest = s)}
+        showUpdateFailure={showUpdateFailure}
       />,
     );
     await act(async () => latest.perform());
     expect(latest.updating).toBe(false);
-    expect(flashToast).toHaveBeenCalledWith("update.failed");
+    expect(showUpdateFailure).toHaveBeenCalledWith(null);
   });
 });

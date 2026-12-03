@@ -8,7 +8,7 @@ export interface CopyToast {
   flashCopyToast(message: string): void;
 }
 
-/** A transient toast shown briefly after copying to the clipboard. */
+/** A transient toast confirming a success (copied, deleted, added); failures go to `useLocalNotices`. */
 export function useCopyToast(): CopyToast {
   const [copyToast, setCopyToast] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);

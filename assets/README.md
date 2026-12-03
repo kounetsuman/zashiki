@@ -2,11 +2,9 @@
 
 # assets
 
-Storage location for the images and GIFs referenced by the README. **Not yet placed (W1 placeholder).**
+Images and GIFs shown in the root `README.md`.
 
-Add the following before publishing:
+- `demo.gif` — spotting the session that waits on you → getting pinged → working on one screen.
+- `screenshot.png` — the main screen with the session list.
 
-- `demo.gif` — the whole flow of session list → switching → notification (the headline centerpiece).
-- `screenshot.png` — the main session-list screen.
-
-Once placed, remove the corresponding `<!-- TODO(W1) -->` comments in `README.md`.
+Both are rendered from animated mockups with dummy data, not captured from a live session.

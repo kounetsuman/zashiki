@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>zashiki — your Claude Code sessions, all in one cockpit</title>
+<meta name="description" content="zashiki watches every Claude Code session and lights up the one waiting on you. Free, open source, for Apple Silicon Macs.">
+<meta property="og:title" content="zashiki — your Claude Code sessions, all in one cockpit">
+<meta property="og:description" content="zashiki watches every Claude Code session and lights up the one waiting on you.">
+<meta property="og:image" content="https://kounetsuman.github.io/zashiki/media/hero.jpg">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #0e0e10; --surf: #17171a; --line: #2a2a30;
+  --text: #ededef; --mute: #9a9aa3; --dim: #6b6b74;
+  --blue: #7aa2f7; --amber: #e0af68;
+  --sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
+a { color: inherit; text-decoration: none; }
+.wrap { max-width: 1200px; margin: 0 auto; padding-inline: 24px; }
+nav { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-block: 24px; }
+.logo { font-weight: 700; font-size: 20px; white-space: nowrap; }
+.logo span { color: var(--dim); font-weight: 400; font-size: 16px; margin-left: 8px; }
+nav .links { display: flex; gap: 32px; color: var(--mute); font-size: 15px; }
+nav .links a:hover { color: var(--text); }
+.hero { text-align: center; padding-block: 96px 56px; display: flex; flex-direction: column; align-items: center; gap: 24px; }
+.eyebrow { color: var(--blue); font-size: 14px; font-weight: 500; }
+h1 { font-size: clamp(40px, 6vw, 64px); line-height: 1.08; letter-spacing: -0.02em; margin: 0; font-weight: 700; }
+.sub { color: var(--mute); font-size: clamp(18px, 2vw, 22px); max-width: 760px; margin: 0; line-height: 1.4; }
+.cta { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+.btn { display: inline-flex; align-items: center; gap: 8px; padding: 14px 22px; border-radius: 10px; font-weight: 600; border: 1px solid var(--line); }
+.btn.primary { background: var(--text); color: var(--bg); border-color: var(--text); }
+.btn:hover { border-color: var(--mute); }
+.install { display: flex; align-items: center; gap: 12px; max-width: 100%; padding: 14px 18px; background: var(--surf); border: 1px solid var(--line); border-radius: 10px; font: 14px var(--mono); }
+.install code { overflow-x: auto; white-space: nowrap; }
+.install .prompt { color: var(--dim); }
+.install button { background: none; border: 0; color: var(--mute); font: 500 13px var(--sans); cursor: pointer; padding: 0; }
+.install button:hover { color: var(--text); }
+.alt { color: var(--dim); font: 13px var(--mono); margin: 0; }
+video { display: block; width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--line); background: var(--surf); }
+.hero-media { padding-bottom: 40px; }
+section { padding-block: 80px; }
+.kicker { color: var(--amber); font-size: 13px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; margin: 0 0 10px; }
+h2 { font-size: clamp(30px, 4vw, 40px); letter-spacing: -0.015em; line-height: 1.15; margin: 0 0 32px; }
+.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
+.card h3 { font-size: 20px; font-weight: 600; margin: 14px 0 6px; }
+.card p { color: var(--mute); font-size: 15px; margin: 0; }
+.lead { color: var(--mute); font-size: 18px; max-width: 800px; margin: -16px 0 32px; }
+.table { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; }
+table { border-collapse: collapse; width: 100%; min-width: 760px; font-size: 15px; }
+th, td { padding: 16px 24px; text-align: center; }
+th { background: var(--surf); color: var(--mute); font-weight: 500; }
+td:first-child, th:first-child { text-align: left; font-weight: 500; }
+td.us { color: var(--text); }
+tr + tr td { border-top: 1px solid var(--line); }
+.note { color: var(--dim); font-size: 13px; margin-top: 12px; }
+.support { background: var(--surf); text-align: center; padding-block: 120px; }
+.support h2 { margin-bottom: 12px; }
+.support p { color: var(--mute); font-size: 18px; margin: 0 0 28px; }
+footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding-block: 32px; color: var(--dim); font-size: 14px; }
+footer a:hover { color: var(--text); }
+@media (max-width: 860px) {
+  .grid { grid-template-columns: 1fr; }
+  nav .links { gap: 20px; }
+  .hero { padding-block: 64px 40px; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav>
+    <a class="logo" href="./">zashiki<span lang="ja">座敷</span></a>
+    <div class="links">
+      <a href="#features">Features</a>
+      <a href="#compare">Compare</a>
+      <a href="https://github.com/kounetsuman/zashiki">GitHub</a>
+    </div>
+  </nav>
+
+  <header class="hero">
+    <div class="eyebrow">Free &amp; open source · macOS (Apple Silicon)</div>
+    <h1>Your Claude Code sessions,<br>all in one cockpit.</h1>
+    <p class="sub">zashiki watches every session and lights up the one waiting on you.</p>
+    <div class="cta">
+      <a class="btn primary" href="https://github.com/kounetsuman/zashiki/releases/latest">Download for macOS</a>
+      <a class="btn" href="https://github.com/kounetsuman/zashiki">GitHub</a>
+    </div>
+    <div class="install">
+      <span class="prompt">$</span>
+      <code id="install-cmd">curl -fsSL https://raw.githubusercontent.com/kounetsuman/zashiki/main/scripts/install.sh | bash</code>
+      <button type="button" data-copy="install-cmd">Copy</button>
+    </div>
+    <p class="alt">or&nbsp; brew install --cask kounetsuman/tap/zashiki</p>
+  </header>
+
+  <div class="hero-media">
+    <video src="media/hero.mp4" poster="media/hero.jpg" autoplay muted loop playsinline preload="auto" aria-label="zashiki spots the session waiting on you, pings you, and lets you answer on one screen"></video>
+  </div>
+
+  <main id="features">
+    <section>
+      <p class="kicker">Notice</p>
+      <h2>Which session is waiting on you?</h2>
+      <div class="grid">
+        <div class="card">
+          <video data-src="media/1-spot-the-waiting-session.mp4" poster="media/1-spot-the-waiting-session.jpg" muted loop playsinline aria-label="The session list highlights the session waiting on you"></video>
+          <h3>Spot the one waiting</h3>
+          <p>Waiting, done, running — at a glance in the session list.</p>
+        </div>
+        <div class="card">
+          <video data-src="media/2-get-pinged.mp4" poster="media/2-get-pinged.jpg" muted loop playsinline aria-label="A toast appears when another session needs you"></video>
+          <h3>Get pinged</h3>
+          <p>A toast the moment another session needs you. One click and you're there.</p>
+        </div>
+        <div class="card">
+          <video data-src="media/7-usage-meter.mp4" poster="media/7-usage-meter.jpg" muted loop playsinline aria-label="The usage meter warns before the limit"></video>
+          <h3>Usage meter</h3>
+          <p>Your Claude Code limits always in view — warned before you're locked out.</p>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <p class="kicker">Oversee</p>
+      <h2>Everything at once, without tab-hopping.</h2>
+      <div class="grid">
+        <div class="card">
+          <video data-src="media/3-one-screen.mp4" poster="media/3-one-screen.jpg" muted loop playsinline aria-label="Answering a session without leaving the screen"></video>
+          <h3>One screen</h3>
+          <p>Answer right there, then on to the next session.</p>
+        </div>
+        <div class="card">
+          <video data-src="media/4-background-tasks.mp4" poster="media/4-background-tasks.jpg" muted loop playsinline aria-label="The background task view lists running and stalled tasks"></video>
+          <h3>Background tasks</h3>
+          <p>Running, stalled, ended — and which session owns each.</p>
+        </div>
+        <div class="card">
+          <video data-src="media/5-session-stats.mp4" poster="media/5-session-stats.jpg" muted loop playsinline aria-label="Session stats summarise files, commands and a timeline"></video>
+          <h3>Session stats</h3>
+          <p>Files, commands, sites — and every step on a timeline.</p>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <p class="kicker">Read &amp; connect</p>
+      <h2>Stay in the cockpit.</h2>
+      <div class="grid">
+        <div class="card">
+          <video data-src="media/8-viewer.mp4" poster="media/8-viewer.jpg" muted loop playsinline aria-label="The viewer renders Markdown, CSV and images"></video>
+          <h3>Viewer</h3>
+          <p>Markdown, CSV and images, rendered read-only.</p>
+        </div>
+        <div class="card">
+          <video data-src="media/6-session-links.mp4" poster="media/6-session-links.jpg" muted loop playsinline aria-label="The links popover lists PRs, issues and failed links"></video>
+          <h3>Session links</h3>
+          <p>Every PR and issue with live status — and the links the AI couldn't open.</p>
+        </div>
+        <div class="card">
+          <video data-src="media/9-paste-preview.mp4" poster="media/9-paste-preview.jpg" muted loop playsinline aria-label="Hovering a paste placeholder previews its content"></video>
+          <h3>Paste preview</h3>
+          <p>Hover a placeholder to check what you pasted before you hit Enter.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="compare">
+      <p class="kicker">How it compares</p>
+      <h2>Not another way to run agents in parallel.</h2>
+      <p class="lead">zashiki is the layer on top: it tells you which of the sessions you already run is waiting.</p>
+      <div class="table">
+        <table>
+          <tr><th></th><th>zashiki</th><th>Conductor</th><th>Claude Squad</th><th>Sculptor</th><th>Terminal tabs</th></tr>
+          <tr><td>Every session on one screen</td><td class="us">✅</td><td>✅</td><td>✅</td><td>✅</td><td>❌</td></tr>
+          <tr><td>Tells you which one is waiting</td><td class="us">✅</td><td>⚠️</td><td>⚠️</td><td>⚠️</td><td>❌</td></tr>
+          <tr><td>Notifies you when one needs you</td><td class="us">✅</td><td>❌</td><td>❌</td><td>⚠️</td><td>❌</td></tr>
+          <tr><td>Parallel run / isolation</td><td class="us">⚠️</td><td>✅</td><td>✅</td><td>✅</td><td>⚠️</td></tr>
+          <tr><td>Setup</td><td class="us">⚠️ alpha</td><td>✅</td><td>✅</td><td>⚠️</td><td>✅</td></tr>
+        </table>
+      </div>
+      <p class="note">Best-effort as of 2026-08; competitors evolve fast. Corrections are welcome on <a href="https://github.com/kounetsuman/zashiki/issues">GitHub</a>.</p>
+    </section>
+  </main>
+</div>
+
+<section class="support">
+  <div class="wrap">
+    <h2>Built by one developer, in the open.</h2>
+    <p>zashiki is free and MIT-licensed. Sponsoring keeps it independent.</p>
+    <div class="cta">
+      <a class="btn primary" href="https://github.com/kounetsuman/zashiki/releases/latest">Download for macOS</a>
+      <a class="btn" href="https://github.com/kounetsuman/zashiki">GitHub</a>
+      <a class="btn" href="https://github.com/sponsors/kounetsuman">♥ Sponsor</a>
+    </div>
+  </div>
+</section>
+
+<div class="wrap">
+  <footer>
+    <span>© zashiki · MIT License</span>
+    <span><a href="https://github.com/kounetsuman/zashiki">GitHub</a> · <a href="https://github.com/kounetsuman/zashiki/releases">Releases</a> · <a href="https://github.com/sponsors/kounetsuman">Sponsor</a></span>
+  </footer>
+</div>
+
+<script>
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const loader = new IntersectionObserver((entries) => {
+  for (const { target: video, isIntersecting } of entries) {
+    if (isIntersecting && !video.src) video.src = video.dataset.src;
+  }
+}, { rootMargin: "200px" });
+const player = new IntersectionObserver((entries) => {
+  for (const { target: video, isIntersecting } of entries) {
+    if (!isIntersecting) { video.pause(); continue; }
+    if (reduceMotion) continue;
+    video.play().catch((e) => { if (e.name === "NotAllowedError") video.controls = true; });
+  }
+});
+document.querySelectorAll("video").forEach((video) => {
+  if (reduceMotion) {
+    video.autoplay = false;
+    video.pause();
+    video.controls = true;
+  }
+  if (video.dataset.src) loader.observe(video);
+  player.observe(video);
+});
+
+document.querySelectorAll("[data-copy]").forEach((button) => {
+  button.addEventListener("click", async () => {
+    const code = document.getElementById(button.dataset.copy);
+    try {
+      await navigator.clipboard.writeText(code.textContent);
+      button.textContent = "Copied";
+    } catch {
+      getSelection().selectAllChildren(code);
+      button.textContent = "Press ⌘C";
+    }
+    setTimeout(() => { button.textContent = "Copy"; }, 1500);
+  });
+});
+</script>
+</body>
+</html>
