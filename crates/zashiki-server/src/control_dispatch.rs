@@ -305,6 +305,7 @@ pub(crate) async fn handle_client_message(
                 .unwrap()
                 .set_size(&term_id, cols, rows)
             {
+                services.sessions.note_view_size(cols as u16, rows as u16);
                 crate::term_attach_pty::resize_owned_term(
                     services,
                     &term_id,

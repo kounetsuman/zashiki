@@ -86,11 +86,31 @@ pub struct SessionRegistry {
     order: Mutex<Vec<String>>,
     /// A flag that blocks new creates after graceful shutdown begins (prevents orphaning a claude launched during teardown).
     shutting_down: AtomicBool,
+    /// The size the view last reported, which every PTY is spawned at. `claude --resume` reprints the
+    /// conversation as it starts, before a view resizes it, and that output keeps the line breaks of the
+    /// width it was printed at.
+    view_size: std::sync::Mutex<Option<(u16, u16)>>,
 }
 
 impl SessionRegistry {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn note_view_size(&self, cols: u16, rows: u16) {
+        *self.view_size.lock().unwrap() = Some((cols, rows));
+    }
+
+    pub fn view_size(&self) -> Option<(u16, u16)> {
+        *self.view_size.lock().unwrap()
+    }
+
+    fn spawn_at_view_size(&self, mut config: PtyConfig) -> std::io::Result<PtySession> {
+        if let Some((cols, rows)) = self.view_size() {
+            config.cols = cols;
+            config.rows = rows;
+        }
+        PtySession::spawn(config)
     }
 
     /// Launches and registers a PTY session under `id` (empty meta). An existing `id` yields `AlreadyExists`.
@@ -123,7 +143,7 @@ impl SessionRegistry {
                 format!("session {id} already exists"),
             ));
         }
-        let session = Arc::new(PtySession::spawn(config)?);
+        let session = Arc::new(self.spawn_at_view_size(config)?);
         sessions.insert(
             id,
             Entry {
@@ -251,7 +271,7 @@ impl SessionRegistry {
         if self.shutting_down.load(Ordering::SeqCst) || !still_ours {
             return Ok(ReplaceOutcome::Gone);
         }
-        let session = Arc::new(PtySession::spawn(config)?);
+        let session = Arc::new(self.spawn_at_view_size(config)?);
         sessions.insert(id.to_string(), Entry { session, meta });
         drop(sessions);
         // Only now: until the replacement is registered, the old session is what the row still points
@@ -363,6 +383,30 @@ mod tests {
         // Removing a manually-ordered id drops it from the order (no stale slot).
         reg.remove("b").await;
         assert_eq!(ids(reg.entries().await), vec!["a", "c"]);
+    }
+
+    #[tokio::test]
+    async fn spawns_at_80x24_until_a_view_reports_a_size() {
+        let reg = SessionRegistry::new();
+        let session = reg.create("a", sleep_cfg()).await.unwrap();
+        assert_eq!(session.screen_size(), (24, 80));
+        reg.remove("a").await;
+    }
+
+    #[tokio::test]
+    async fn spawns_and_relaunches_at_the_size_the_view_last_reported() {
+        // `claude --resume` reprints the conversation as it starts, before any view resizes it; output
+        // printed at another width keeps that width's line breaks.
+        let reg = SessionRegistry::new();
+        reg.note_view_size(100, 30);
+        reg.note_view_size(120, 40);
+        let session = reg.create("a", sleep_cfg()).await.unwrap();
+        assert_eq!(session.screen_size(), (40, 120));
+
+        reg.note_view_size(90, 20);
+        reg.replace("a", sleep_cfg(), SessionMeta::default()).await.unwrap();
+        assert_eq!(reg.get("a").await.unwrap().screen_size(), (20, 90));
+        reg.remove("a").await;
     }
 
     #[tokio::test]

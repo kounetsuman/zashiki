@@ -24,6 +24,44 @@ use crate::session_registry::{SessionMeta, SessionRegistry};
 use crate::session_restore::{plan_resume, plan_to_config as resume_plan_to_config, write_save_file};
 
 const LAST_FILE: &str = "last.tsv";
+/// The view's last size as `cols rows`, which sessions restored at startup are spawned at.
+const VIEW_SIZE_FILE: &str = "view-size";
+
+/// The view size saved by [`autosave_view_size`] or [`save_then_shutdown`]; None when missing or not a usable size.
+fn read_view_size(dir: &Path) -> Option<(u16, u16)> {
+    let body = fs::read_to_string(dir.join(VIEW_SIZE_FILE)).ok()?;
+    let mut fields = body.split_whitespace();
+    let cols: u16 = fields.next()?.parse().ok()?;
+    let rows: u16 = fields.next()?.parse().ok()?;
+    if fields.next().is_some() {
+        return None;
+    }
+    let (_, _, undersized) =
+        zashiki_core::terminal_size::clamp_terminal_size(cols.into(), rows.into());
+    (!undersized).then_some((cols, rows))
+}
+
+fn write_view_size(dir: &Path, (cols, rows): (u16, u16)) -> io::Result<()> {
+    fs::create_dir_all(dir)?;
+    fs::write(dir.join(VIEW_SIZE_FILE), format!("{cols} {rows}\n"))
+}
+
+/// Saves the view size when it changed since `prev`, so a crash still restores sessions at it.
+fn autosave_view_size(
+    registry: &SessionRegistry,
+    dir: &Path,
+    prev: &mut Option<(u16, u16)>,
+) -> io::Result<()> {
+    let Some(size) = registry.view_size() else {
+        return Ok(());
+    };
+    if *prev == Some(size) {
+        return Ok(());
+    }
+    write_view_size(dir, size)?;
+    *prev = Some(size);
+    Ok(())
+}
 
 /// Precondition errors for save/restore.
 /// In owned mode there is no "work session" concept, so a work-not-found error does not occur
@@ -274,10 +312,14 @@ pub fn spawn_session_autosave(
         let mut ticker = tokio::time::interval(interval);
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut prev: Option<String> = None;
+        let mut prev_view_size = None;
         loop {
             ticker.tick().await;
             if let Err(e) = autosave_last(&registry, &dir, &mut prev).await {
                 tracing::error!("zashiki-server: 定期セッション保存に失敗しました: {e}");
+            }
+            if let Err(e) = autosave_view_size(&registry, &dir, &mut prev_view_size) {
+                tracing::error!("zashiki-server: 画面サイズの保存に失敗しました: {e}");
             }
         }
     })
@@ -333,6 +375,9 @@ pub async fn restore_sessions_on_startup(
     shell: &str,
     settings: Option<&str>,
 ) -> Result<usize, PersistError> {
+    if let Some((cols, rows)) = read_view_size(dir) {
+        registry.note_view_size(cols, rows);
+    }
     match restore_sessions(registry, dir, None, launch_claude, shell, settings).await {
         Ok(out) => Ok(out.restored),
         Err(PersistError::RestoreFileNotFound(_)) | Err(PersistError::RestoreEmpty(_)) => Ok(0),
@@ -353,6 +398,9 @@ pub async fn save_then_shutdown(registry: &SessionRegistry, dir: &Path) {
         Err(e) => {
             tracing::error!("zashiki-server: shutdown 時のセッション保存に失敗しました: {e:?}");
         }
+    }
+    if let Err(e) = autosave_view_size(registry, dir, &mut None) {
+        tracing::error!("zashiki-server: shutdown 時の画面サイズの保存に失敗しました: {e}");
     }
     registry.shutdown_all().await;
 }
@@ -580,6 +628,49 @@ mod tests {
         assert_eq!(reg2.list().await, vec![UUID_B.to_string(), UUID_A.to_string()]);
 
         cleanup(&reg2).await;
+    }
+
+    /// Sessions restored at startup come up at the size the view had before the restart: no view is
+    /// connected yet, and each `claude --resume` reprints its conversation as it starts.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn startup_restore_spawns_at_the_view_size_saved_at_shutdown() {
+        let dir = tempfile::tempdir().unwrap();
+        let reg1 = SessionRegistry::new();
+        seed(&reg1, UUID_A, "alpha", "/tmp").await;
+        reg1.note_view_size(120, 40);
+        save_then_shutdown(&reg1, dir.path()).await;
+
+        let reg2 = SessionRegistry::new();
+        restore_sessions_on_startup(&reg2, dir.path(), true, "/bin/sh", None)
+            .await
+            .unwrap();
+        assert_eq!(reg2.get(UUID_A).await.unwrap().screen_size(), (40, 120));
+        cleanup(&reg2).await;
+    }
+
+    #[tokio::test]
+    async fn autosave_keeps_the_view_size_for_a_crash() {
+        let dir = tempfile::tempdir().unwrap();
+        let reg = SessionRegistry::new();
+        let mut prev = None;
+        autosave_view_size(&reg, dir.path(), &mut prev).unwrap();
+        assert_eq!(read_view_size(dir.path()), None, "nothing reported, nothing saved");
+
+        reg.note_view_size(120, 40);
+        autosave_view_size(&reg, dir.path(), &mut prev).unwrap();
+        assert_eq!(read_view_size(dir.path()), Some((120, 40)));
+    }
+
+    #[test]
+    fn an_unreadable_view_size_is_ignored() {
+        let dir = tempfile::tempdir().unwrap();
+        for body in ["", "120", "abc 40", "120 40 1", "0 0", "70000 40"] {
+            fs::write(dir.path().join(VIEW_SIZE_FILE), body).unwrap();
+            assert_eq!(read_view_size(dir.path()), None, "{body:?}");
+        }
+        fs::write(dir.path().join(VIEW_SIZE_FILE), "120 40\n").unwrap();
+        assert_eq!(read_view_size(dir.path()), Some((120, 40)));
     }
 
     /// A startup with no save file is a normal "nothing to restore" case (Ok(0); does not halt startup).

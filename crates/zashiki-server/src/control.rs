@@ -556,6 +556,7 @@ mod tests {
                     .unwrap();
             }
             let terms = services.terms.clone();
+            let sessions = services.sessions.clone();
             let port = serve(services).await;
             let mut ws = connect(port).await;
 
@@ -565,6 +566,7 @@ mod tests {
             )
             .await;
             assert_eq!(next_json(&mut ws).await.expect("open reply")["t"], "state.sync");
+            assert_eq!(sessions.view_size(), Some((80, 24)));
 
             // On success resize sends no reply (true). Since unknown_term would return an error, we check that "no reply arrives".
             send(
@@ -576,6 +578,8 @@ mod tests {
                 next_json(&mut ws).await.is_none(),
                 "resize on open owned term must not reply (no unknown_term)"
             );
+            // The view's size is what the next PTY spawns at.
+            assert_eq!(sessions.view_size(), Some((100, 40)));
 
             // On success select is true with no direct reply (state.sync is a broadcast via trigger_refresh,
             // which does not arrive since the test has no poller). We check "no error is returned" and the registry rebind.
