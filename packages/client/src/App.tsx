@@ -701,12 +701,8 @@ export function App({
   const saveMemo = useCallback(
     (text: string): void => {
       void memoSaver.save(text).catch((error: unknown) => {
-        const toast = memoSaveFailureToast(error);
-        flashCopyToast(
-          toast.key === "toast.memoTooLong"
-            ? t(toast.key, toast.values)
-            : t(toast.key),
-        );
+        const toast = memoSaveFailureToast(error, t);
+        flashCopyToast(toast.message, toast.durationMs);
       });
     },
     [memoSaver, flashCopyToast, t],
