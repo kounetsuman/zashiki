@@ -95,12 +95,16 @@
     "title": "No tabs open",
     "hint": "Double-click a session in the SESSION LIST on the right to open it as a tab."
   },
+  "memoSaveError": {
+    "title": "Couldn't save the Memo",
+    "updateCanceled": "Update canceled: couldn't save the Memo",
+    "tooLong": "It is too long ({{length}} characters; the limit is {{limit}}). Delete {{over}} characters and save again.",
+    "connection": "Check the connection and try again."
+  },
   "toast": {
     "sessionIdCopied": "Copied the session ID",
     "pathCopied": "Copied the path",
     "notificationsDeleted": "Deleted {{count}} notification(s)",
-    "memoSaveFailed": "Couldn't save the Memo — check the connection and try again",
-    "memoTooLong": "The Memo is too long to save ({{length}} characters; the limit is {{limit}}). Delete {{over}} characters and save again",
     "linkCopied": "Link copied",
     "copied": "Copied"
   },
@@ -360,9 +364,7 @@
     "tooltip": "Update to version {{version}}",
     "opened": "Opened the releases page",
     "failed": "Update failed",
-    "failedWithDetail": "Update failed: {{detail}}",
-    "saveFailed": "Could not save the memo — update canceled: {{error}}",
-    "memoTooLong": "Update canceled: the Memo is too long to save ({{length}} characters; the limit is {{limit}}). Delete {{over}} characters and try again"
+    "failedWithDetail": "Update failed: {{detail}}"
   },
   "nav": {
     "ariaLabel": "Navigation"

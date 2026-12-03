@@ -1,9 +1,6 @@
 import type { ClientMessage, ServerMessage } from "@zashiki/shared";
 import { useCallback, useEffect, useState } from "react";
 
-import { memoTooLongToast } from "../memo/memo-save-failure.js";
-import { MemoTooLongError } from "../memo/memo-saver.js";
-
 interface ControlLike {
   send(msg: ClientMessage): boolean;
   onMessage(fn: (m: ServerMessage) => void): () => void;
@@ -35,10 +32,6 @@ function withTimeout(work: Promise<void>, ms: number): Promise<void> {
   });
 }
 
-function errorDetail(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
-
 /**
  * Drives the header Update button's self-update. `perform` awaits `flushUnsaved` before sending
  * `update.perform` — the update helper SIGTERMs the app, so unflushed edits would die with it.
@@ -49,9 +42,10 @@ function errorDetail(e: unknown): string {
  */
 export function useSelfUpdate(
   control: ControlLike,
-  flashToast: (message: string, durationMs?: number) => void,
+  flashToast: (message: string) => void,
   t: (key: string, opts?: Record<string, unknown>) => string,
   flushUnsaved: () => Promise<void>,
+  showSaveFailure: (error: unknown) => void,
 ): SelfUpdate {
   const [serverUpdating, setServerUpdating] = useState(false);
   const [performing, setPerforming] = useState(false);
@@ -85,10 +79,7 @@ export function useSelfUpdate(
       await withTimeout(flushUnsaved(), FLUSH_TIMEOUT_MS);
     } catch (e) {
       setPerforming(false);
-      if (e instanceof MemoTooLongError) {
-        const toast = memoTooLongToast(e, t, "update.memoTooLong");
-        flashToast(toast.message, toast.durationMs);
-      } else flashToast(t("update.saveFailed", { error: errorDetail(e) }));
+      showSaveFailure(e);
       return;
     }
     // Re-asserted after the send: a stale update.status arriving mid-flush may have cleared it.
@@ -97,7 +88,7 @@ export function useSelfUpdate(
       setPerforming(false);
       flashToast(t("update.failed"));
     }
-  }, [control, flushUnsaved, flashToast, t]);
+  }, [control, flushUnsaved, flashToast, t, showSaveFailure]);
 
   return { updating: serverUpdating || performing, perform };
 }

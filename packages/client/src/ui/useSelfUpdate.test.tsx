@@ -1,14 +1,8 @@
 // @vitest-environment jsdom
 import { act, cleanup, render } from "@testing-library/react";
-import {
-  type ClientMessage,
-  MEMO_MAX_CHARS,
-  type ServerMessage,
-} from "@zashiki/shared";
+import type { ClientMessage, ServerMessage } from "@zashiki/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { MEMO_TOO_LONG_TOAST_MS } from "../memo/memo-save-failure.js";
-import { MemoTooLongError } from "../memo/memo-saver.js";
 import {
   FLUSH_TIMEOUT_MS,
   type SelfUpdate,
@@ -46,14 +40,16 @@ function Harness({
   onState,
   flushUnsaved = async () => {},
   t = (k) => k,
+  showSaveFailure = () => {},
 }: {
   ctl: ReturnType<typeof makeControl>["control"];
-  flashToast: (m: string, durationMs?: number) => void;
+  flashToast: (m: string) => void;
   onState: (s: { updating: boolean; perform: () => void }) => void;
   flushUnsaved?: () => Promise<void>;
   t?: (key: string, opts?: Record<string, unknown>) => string;
+  showSaveFailure?: (error: unknown) => void;
 }) {
-  const s = useSelfUpdate(ctl, flashToast, t, flushUnsaved);
+  const s = useSelfUpdate(ctl, flashToast, t, flushUnsaved, showSaveFailure);
   onState(s);
   return null;
 }
@@ -97,9 +93,11 @@ describe("useSelfUpdate", () => {
   it("aborts the update and toasts when flushing unsaved edits fails", async () => {
     const h = makeControl();
     const flashToast = vi.fn();
+    const failure = new Error("save failed");
     const flushUnsaved = vi.fn(async () => {
-      throw new Error("save failed");
+      throw failure;
     });
+    const showSaveFailure = vi.fn();
     let latest: SelfUpdate = IDLE;
     render(
       <Harness
@@ -107,48 +105,28 @@ describe("useSelfUpdate", () => {
         flashToast={flashToast}
         onState={(s) => (latest = s)}
         flushUnsaved={flushUnsaved}
+        showSaveFailure={showSaveFailure}
       />,
     );
     await act(async () => latest.perform());
     expect(h.sent).toEqual([]);
     expect(latest.updating).toBe(false);
-    expect(flashToast).toHaveBeenCalledWith("update.saveFailed");
-  });
-
-  it("says the Memo is too long when that is why the save before updating failed", async () => {
-    const h = makeControl();
-    const flashToast = vi.fn();
-    let latest: SelfUpdate = IDLE;
-    render(
-      <Harness
-        ctl={h.control}
-        flashToast={flashToast}
-        onState={(s) => (latest = s)}
-        flushUnsaved={async () => {
-          throw new MemoTooLongError(MEMO_MAX_CHARS + 1);
-        }}
-      />,
-    );
-    await act(async () => latest.perform());
-    expect(h.sent).toEqual([]);
-    expect(flashToast).toHaveBeenCalledWith(
-      "update.memoTooLong",
-      MEMO_TOO_LONG_TOAST_MS,
-    );
+    expect(showSaveFailure).toHaveBeenCalledWith(failure);
   });
 
   it("aborts the update and toasts when the flush hangs past the timeout", async () => {
     vi.useFakeTimers();
     try {
       const h = makeControl();
-      const flashToast = vi.fn();
+      const showSaveFailure = vi.fn();
       let latest: SelfUpdate = IDLE;
       render(
         <Harness
           ctl={h.control}
-          flashToast={flashToast}
+          flashToast={() => undefined}
           onState={(s) => (latest = s)}
           flushUnsaved={() => new Promise(() => {})}
+          showSaveFailure={showSaveFailure}
         />,
       );
       act(() => {
@@ -160,7 +138,7 @@ describe("useSelfUpdate", () => {
       });
       expect(h.sent).toEqual([]);
       expect(latest.updating).toBe(false);
-      expect(flashToast).toHaveBeenCalledWith("update.saveFailed");
+      expect(showSaveFailure).toHaveBeenCalledOnce();
     } finally {
       vi.useRealTimers();
     }
@@ -254,7 +232,7 @@ describe("useSelfUpdate", () => {
 
   it("keeps the spinner for another client's running update when the local flush fails", async () => {
     const h = makeControl();
-    const flashToast = vi.fn();
+    const showSaveFailure = vi.fn();
     const flushUnsaved = vi
       .fn<() => Promise<void>>()
       // First call: the drain triggered by the running broadcast. Second: our failing perform.
@@ -264,16 +242,17 @@ describe("useSelfUpdate", () => {
     render(
       <Harness
         ctl={h.control}
-        flashToast={flashToast}
+        flashToast={() => undefined}
         onState={(s) => (latest = s)}
         flushUnsaved={flushUnsaved}
+        showSaveFailure={showSaveFailure}
       />,
     );
     await act(async () => {
       h.emit({ t: "update.status", state: "running", detail: null });
     });
     await act(async () => latest.perform());
-    expect(flashToast).toHaveBeenCalledWith("update.saveFailed");
+    expect(showSaveFailure).toHaveBeenCalledOnce();
     expect(latest.updating).toBe(true);
   });
 

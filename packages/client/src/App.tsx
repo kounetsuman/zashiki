@@ -78,7 +78,7 @@ import {
 import type { PopOutApi, ScreenPoint } from "./lib/pop-out.js";
 import { canOpenDevtools, openDevtools } from "./lib/tauri-devtools.js";
 import { memoDirty } from "./memo/memo-model.js";
-import { memoSaveFailureToast } from "./memo/memo-save-failure.js";
+import { memoSaveFailureNotice } from "./memo/memo-save-failure.js";
 import { createMemoSaver } from "./memo/memo-saver.js";
 import type { MemoViewState } from "./memo/memo-view-state.js";
 import {
@@ -145,6 +145,7 @@ import { useEditMenuHistory } from "./ui/useEditMenuHistory.js";
 import { type FileDropError, useFileDrop } from "./ui/useFileDrop.js";
 import { useGitStatus } from "./ui/useGitStatus.js";
 import { useIdleCockpitTerminals } from "./ui/useIdleCockpitTerminals.js";
+import { useLocalNotices } from "./ui/useLocalNotices.js";
 import { useOpenedFiles } from "./ui/useOpenedFiles.js";
 import { usePoppedOut } from "./ui/usePoppedOut.js";
 import { useQuitGuard } from "./ui/useQuitGuard.js";
@@ -698,16 +699,31 @@ export function App({
   );
   // A failed/timed-out save leaves the buffer dirty (onSaved didn't run); surface it so the user knows
   // to retry rather than assuming it saved.
+  const { localNotices, showLocalNotice } = useLocalNotices();
   const saveMemo = useCallback(
     (text: string): void => {
       void memoSaver.save(text).catch((error: unknown) => {
-        const toast = memoSaveFailureToast(error, t);
-        flashCopyToast(toast.message, toast.durationMs);
+        showLocalNotice("memo-save", memoSaveFailureNotice(error, t, "save"));
       });
     },
-    [memoSaver, flashCopyToast, t],
+    [memoSaver, showLocalNotice, t],
   );
-  const selfUpdate = useSelfUpdate(control, flashCopyToast, t, memoSaver.flush);
+  const showUpdateSaveFailure = useCallback(
+    (error: unknown): void =>
+      showLocalNotice("memo-save", memoSaveFailureNotice(error, t, "update")),
+    [showLocalNotice, t],
+  );
+  const selfUpdate = useSelfUpdate(
+    control,
+    flashCopyToast,
+    t,
+    memoSaver.flush,
+    showUpdateSaveFailure,
+  );
+  const toasts = useMemo(
+    () => [...notifications, ...localNotices],
+    [notifications, localNotices],
+  );
   useBeforeUnloadGuard(memoEnabled && memoDirty(memo));
   const savingMemoForQuit = useQuitGuard(
     () => memoEnabled && memoDirty(store.getSnapshot().memo),
@@ -1745,7 +1761,7 @@ export function App({
           onClose={dismissDashboard}
         />
       )}
-      <Toaster notifications={notifications} />
+      <Toaster notifications={toasts} />
       <SessionToaster
         toasts={sessionToasts}
         onActivate={store.activateSessionToast}

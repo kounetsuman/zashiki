@@ -1,43 +1,44 @@
 import { MEMO_MAX_CHARS } from "@zashiki/shared";
 import { describe, expect, it } from "vitest";
 
-import {
-  MEMO_TOO_LONG_TOAST_MS,
-  memoSaveFailureToast,
-} from "./memo-save-failure.js";
+import { memoSaveFailureNotice } from "./memo-save-failure.js";
 import { MemoTooLongError } from "./memo-saver.js";
 
 const t = (key: string, opts?: Record<string, unknown>): string =>
   opts ? `${key} ${JSON.stringify(opts)}` : key;
 
-describe("memoSaveFailureToast", () => {
+describe("memoSaveFailureNotice", () => {
   it("says the Memo is too long, how long it is, and how much to cut", () => {
-    const toast = memoSaveFailureToast(
+    const notice = memoSaveFailureNotice(
       new MemoTooLongError(MEMO_MAX_CHARS + 1234),
       t,
+      "save",
     );
 
-    expect(toast.message).toBe(
-      t("toast.memoTooLong", {
+    expect(notice).toEqual({
+      level: "error",
+      title: "memoSaveError.title",
+      body: t("memoSaveError.tooLong", {
         length: (MEMO_MAX_CHARS + 1234).toLocaleString(),
         limit: MEMO_MAX_CHARS.toLocaleString(),
         over: (1234).toLocaleString(),
       }),
-    );
+    });
   });
 
-  it("stays up long enough to read the counts", () => {
-    const toast = memoSaveFailureToast(
+  it("keeps the connection advice for any other failure", () => {
+    const notice = memoSaveFailureNotice(new Error("network"), t, "save");
+
+    expect(notice.body).toBe("memoSaveError.connection");
+  });
+
+  it("says the update was canceled when the save came before an update", () => {
+    const notice = memoSaveFailureNotice(
       new MemoTooLongError(MEMO_MAX_CHARS + 1),
       t,
+      "update",
     );
 
-    expect(toast.durationMs).toBe(MEMO_TOO_LONG_TOAST_MS);
-  });
-
-  it("keeps the connection message for any other failure", () => {
-    expect(memoSaveFailureToast(new Error("network"), t)).toEqual({
-      message: "toast.memoSaveFailed",
-    });
+    expect(notice.title).toBe("memoSaveError.updateCanceled");
   });
 });
