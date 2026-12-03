@@ -182,6 +182,7 @@ async fn send_restore(
 ) -> Result<bool, ()> {
     let mut head = RESTORE_CLEAR_PREFIX.to_vec();
     head.extend_from_slice(&replay);
+    head.extend_from_slice(crate::pty_host::REPLAY_END_MARKER);
     let paused_after_replay = send_accounted(socket, services, term_id, head).await?;
     let paused_after_screen = send_accounted(socket, services, term_id, formatted).await?;
     Ok(paused_after_replay || paused_after_screen)
@@ -847,6 +848,23 @@ mod tests {
             clear < content,
             "scrollback clear must precede restored content: {seen:?}"
         );
+    }
+
+    #[tokio::test]
+    async fn initial_restore_ends_the_replay_before_redrawing_the_screen() {
+        // The replay is rebuilt at the sizes its output was written at; the client returns to its own
+        // size on the end marker, which must come after the replayed output so the redraw lands there.
+        let services = services_with_pty("t1", "sess-1", cat_cfg()).await;
+        let session = services.sessions.get("sess-1").await.unwrap();
+        session.write_input(b"HELLO-END\n").unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+
+        let port = serve(services).await;
+        let mut ws = connect_term(port, "t1").await;
+        let seen = recv_until(&mut ws, "\u{1b}]7790;end\u{7}", 3000).await;
+        let end = seen.find("\u{1b}]7790;end\u{7}").expect("restore must end the replay");
+        let replayed = seen.find("HELLO-END").expect("replayed output missing");
+        assert!(replayed < end, "end marker must follow the replay: {seen:?}");
     }
 
     #[tokio::test]
