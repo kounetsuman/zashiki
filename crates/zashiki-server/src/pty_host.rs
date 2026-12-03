@@ -295,8 +295,10 @@ impl PtySession {
     }
 
     /// Matches the size of the PTY and the reconstruction parser. Applied immediately since the server
-    /// is the size authority.
+    /// is the size authority. The output lock is held across the PTY resize so the size marker lands
+    /// before anything the program redraws at the new size.
     pub fn resize(&self, cols: u16, rows: u16) -> std::io::Result<()> {
+        let mut inner = lock_recover(&self.inner);
         lock_recover(&self.master)
             .resize(PtySize {
                 rows,
@@ -305,7 +307,6 @@ impl PtySession {
                 pixel_height: 0,
             })
             .map_err(to_io)?;
-        let mut inner = lock_recover(&self.inner);
         inner.parser.screen_mut().set_size(rows, cols);
         inner.scrollback.mark_size(cols, rows);
         Ok(())
