@@ -23,6 +23,10 @@ import {
   isImeInputLogEnabled,
 } from "../lib/ime-input-log.js";
 import {
+  dropCompositionEndWithoutStart,
+  emptyTextareaAfterSend,
+} from "../lib/ime-leftover.js";
+import {
   isValidSize,
   shouldSendResize,
   type TerminalSize,
@@ -190,8 +194,17 @@ export function useXtermTerminal({
             isImeInputLogEnabled(readLocalStorage()),
           )
         : null;
+    const detachStrayCompositionEnd =
+      term.element && term.textarea
+        ? dropCompositionEndWithoutStart(term.element, term.textarea)
+        : () => undefined;
+    const textareaEmptier =
+      term.element && term.textarea
+        ? emptyTextareaAfterSend(term.element, term.textarea)
+        : null;
     const sendInput = (data: string): void => {
       imeInputRecorder?.recordSent(data);
+      textareaEmptier?.afterSend();
       session.input(data);
     };
 
@@ -400,6 +413,8 @@ export function useXtermTerminal({
       offResults.dispose();
       detachPastePreview();
       imeInputRecorder?.detach();
+      detachStrayCompositionEnd();
+      textareaEmptier?.detach();
       for (const d of disposables) d.dispose();
       writeOutput.dispose();
       term.dispose();
