@@ -144,6 +144,25 @@ export function openFilesFailureNotice(
   };
 }
 
+/** The app could not start listening for files macOS hands over, so later ones would go unseen. */
+export function openedFilesListenFailureNotice(
+  error: unknown,
+  t: Translate,
+): FailureNotice {
+  return {
+    key: "opened-files-listen",
+    notice: {
+      level: "error",
+      title: t("failureNotice.openedFilesListenTitle"),
+      body: adviceWithDetail(
+        t("failureNotice.openedFilesListenAdvice"),
+        errorDetail(error),
+        t,
+      ),
+    },
+  };
+}
+
 /** The self-update failed; `detail` is what the updater reported, if anything. */
 export function updateFailureNotice(
   detail: string | null,

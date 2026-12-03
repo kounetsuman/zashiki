@@ -118,6 +118,8 @@
     "fileReadAdvice": "ファイルが存在し、読み取れることを確認してから、もう一度開いてください。",
     "openFilesTitle": "選択したファイルを開けません",
     "openFilesAdvice": "もう一度開き直してください。",
+    "openedFilesListenTitle": "Finderから渡されたファイルを受け取れません",
+    "openedFilesListenAdvice": "Finderの「このアプリケーションで開く」などでZashikiに渡したファイルが表示されません。Zashikiを再起動してください。",
     "updateTitle": "アップデートに失敗しました",
     "updateAdvice": "時間をおいて再試行してください。失敗が続く場合は、リリースページから最新版をダウンロードしてください。"
   },

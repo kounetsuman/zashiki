@@ -118,6 +118,8 @@
     "fileReadAdvice": "Check that the file still exists and can be read, then open it again.",
     "openFilesTitle": "Couldn't open the selected files",
     "openFilesAdvice": "Try opening them again.",
+    "openedFilesListenTitle": "Couldn't receive files passed from Finder",
+    "openedFilesListenAdvice": "Files opened with Zashiki from Finder (Open With) won't appear. Restart Zashiki to fix this.",
     "updateTitle": "Update failed",
     "updateAdvice": "Try again later. If it keeps failing, download the latest version from the releases page."
   },

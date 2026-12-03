@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   fsFailureNotice,
   InvalidFileNameError,
+  openedFilesListenFailureNotice,
   openFilesFailureNotice,
   openInEditorFailureNotice,
   unreadableFileNotice,
@@ -133,6 +134,21 @@ describe("openFilesFailureNotice", () => {
       );
     },
   );
+});
+
+describe("openedFilesListenFailureNotice", () => {
+  it("is kept apart from a failure to open the files themselves", () => {
+    const listen = openedFilesListenFailureNotice(new Error("denied"), t);
+
+    expect(listen.key).not.toBe(openFilesFailureNotice("x", t).key);
+    expect(listen.notice).toEqual({
+      level: "error",
+      title: "failureNotice.openedFilesListenTitle",
+      body: `failureNotice.openedFilesListenAdvice ${t("failureNotice.detail", {
+        detail: "denied",
+      })}`,
+    });
+  });
 });
 
 describe("updateFailureNotice", () => {

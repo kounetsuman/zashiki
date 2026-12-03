@@ -115,6 +115,7 @@ import {
   type FsOperation,
   fsFailureNotice,
   InvalidFileNameError,
+  openedFilesListenFailureNotice,
   openFilesFailureNotice,
   openInEditorFailureNotice,
   unreadableFileNotice,
@@ -838,7 +839,17 @@ export function App({
       fileSizeLimits.maxBytes,
     ).then(openPicked, showOpenFailed);
   }, [t, openPicked, showOpenFailed, fileSizeLimits.maxBytes]);
-  useOpenedFiles(openPicked, showOpenFailed, fileSizeLimits.maxBytes);
+  const showOpenedFilesListenFailed = useCallback(
+    (error: unknown): void =>
+      showFailure(openedFilesListenFailureNotice(error, t)),
+    [showFailure, t],
+  );
+  useOpenedFiles(
+    openPicked,
+    showOpenFailed,
+    showOpenedFilesListenFailed,
+    fileSizeLimits.maxBytes,
+  );
 
   const copyWithToast = useCallback(
     (
