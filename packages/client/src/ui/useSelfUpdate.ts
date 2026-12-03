@@ -86,7 +86,7 @@ export function useSelfUpdate(
     } catch (e) {
       setPerforming(false);
       if (e instanceof MemoTooLongError) {
-        const toast = memoTooLongToast(e, t);
+        const toast = memoTooLongToast(e, t, "update.memoTooLong");
         flashToast(toast.message, toast.durationMs);
       } else flashToast(t("update.saveFailed", { error: errorDetail(e) }));
       return;

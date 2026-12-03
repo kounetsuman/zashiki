@@ -361,7 +361,8 @@
     "opened": "Opened the releases page",
     "failed": "Update failed",
     "failedWithDetail": "Update failed: {{detail}}",
-    "saveFailed": "Could not save the memo — update canceled: {{error}}"
+    "saveFailed": "Could not save the memo — update canceled: {{error}}",
+    "memoTooLong": "Update canceled: the Memo is too long to save ({{length}} characters; the limit is {{limit}}). Delete {{over}} characters and try again"
   },
   "nav": {
     "ariaLabel": "Navigation"

@@ -132,7 +132,7 @@ describe("useSelfUpdate", () => {
     await act(async () => latest.perform());
     expect(h.sent).toEqual([]);
     expect(flashToast).toHaveBeenCalledWith(
-      "toast.memoTooLong",
+      "update.memoTooLong",
       MEMO_TOO_LONG_TOAST_MS,
     );
   });

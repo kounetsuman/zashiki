@@ -13,9 +13,10 @@ export interface MemoSaveFailureToast {
 export function memoTooLongToast(
   error: MemoTooLongError,
   t: Translate,
+  key: "toast.memoTooLong" | "update.memoTooLong" = "toast.memoTooLong",
 ): MemoSaveFailureToast {
   return {
-    message: t("toast.memoTooLong", {
+    message: t(key, {
       length: error.length.toLocaleString(),
       limit: error.limit.toLocaleString(),
       over: (error.length - error.limit).toLocaleString(),
