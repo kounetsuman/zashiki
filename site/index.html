@@ -103,7 +103,7 @@ footer a:hover { color: var(--text); }
   </header>
 
   <div class="hero-media">
-    <video data-src="media/hero.mp4" poster="media/hero.jpg" muted loop playsinline aria-label="zashiki spots the session waiting on you, pings you, and lets you answer on one screen"></video>
+    <video src="media/hero.mp4" poster="media/hero.jpg" autoplay muted loop playsinline preload="auto" aria-label="zashiki spots the session waiting on you, pings you, and lets you answer on one screen"></video>
   </div>
 
   <main id="features">
@@ -225,9 +225,13 @@ const player = new IntersectionObserver((entries) => {
     video.play().catch((e) => { if (e.name === "NotAllowedError") video.controls = true; });
   }
 });
-document.querySelectorAll("video[data-src]").forEach((video) => {
-  if (reduceMotion) video.controls = true;
-  loader.observe(video);
+document.querySelectorAll("video").forEach((video) => {
+  if (reduceMotion) {
+    video.autoplay = false;
+    video.pause();
+    video.controls = true;
+  }
+  if (video.dataset.src) loader.observe(video);
   player.observe(video);
 });
 
