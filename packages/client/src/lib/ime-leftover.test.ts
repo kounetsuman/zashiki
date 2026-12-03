@@ -35,6 +35,12 @@ const compositionEnd = (): void => {
 const keydown = (): void => {
   textarea.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true }));
 };
+const keyup = (): void => {
+  textarea.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true }));
+};
+const focus = (): void => {
+  textarea.dispatchEvent(new FocusEvent("focus"));
+};
 
 describe("dropCompositionEndWithoutStart", () => {
   let reachedTextarea: number;
@@ -78,6 +84,13 @@ describe("dropCompositionEndWithoutStart", () => {
     expect(reachedTextarea).toBe(0);
   });
 
+  it("stops a compositionend once focus has returned after a conversion that never ended", () => {
+    compositionStart();
+    focus();
+    compositionEnd();
+    expect(reachedTextarea).toBe(0);
+  });
+
   it("stops nothing once detached", () => {
     detach();
     compositionEnd();
@@ -102,19 +115,37 @@ describe("emptyTextareaAfterSend", () => {
     expect(textarea.value).toBe("");
   });
 
-  it("runs after a send xterm deferred from the same compositionend", () => {
+  const withXtermDeferredSend = (): string[] => {
     const sent: string[] = [];
+    emptier.detach();
     textarea.addEventListener("compositionend", () => {
       setTimeout(() => {
         sent.push(textarea.value);
         emptier.afterSend();
       }, 0);
     });
+    emptier = emptyTextareaAfterSend(root, textarea);
+    return sent;
+  };
+
+  it("runs after a send xterm deferred from the same compositionend", () => {
+    const sent = withXtermDeferredSend();
     compositionStart();
     textarea.value = "できたけど";
     compositionEnd();
     vi.runAllTimers();
     expect(sent).toEqual(["できたけど"]);
+    expect(textarea.value).toBe("");
+  });
+
+  it("keeps a conversion for xterm when an earlier send was still waiting to empty", () => {
+    const sent = withXtermDeferredSend();
+    emptier.afterSend();
+    compositionStart();
+    textarea.value = "あ";
+    compositionEnd();
+    vi.runAllTimers();
+    expect(sent).toEqual(["あ"]);
     expect(textarea.value).toBe("");
   });
 
@@ -143,6 +174,33 @@ describe("emptyTextareaAfterSend", () => {
     textarea.value += "b";
     vi.advanceTimersByTime(0);
     expect(textarea.value).toBe("ab");
+    emptier.afterSend();
+    vi.advanceTimersByTime(0);
+    expect(textarea.value).toBe("");
+  });
+
+  it("empties on keyup when the key pressed before the tick sent nothing", () => {
+    textarea.value = "ab";
+    emptier.afterSend();
+    keydown();
+    vi.advanceTimersByTime(0);
+    expect(textarea.value).toBe("ab");
+    keyup();
+    vi.advanceTimersByTime(0);
+    expect(textarea.value).toBe("");
+  });
+
+  it("does not empty on keyup when nothing was sent", () => {
+    textarea.value = "ab";
+    keyup();
+    vi.advanceTimersByTime(0);
+    expect(textarea.value).toBe("ab");
+  });
+
+  it("empties again once focus returns after a conversion that never ended", () => {
+    compositionStart();
+    focus();
+    textarea.value = "できたけど";
     emptier.afterSend();
     vi.advanceTimersByTime(0);
     expect(textarea.value).toBe("");
