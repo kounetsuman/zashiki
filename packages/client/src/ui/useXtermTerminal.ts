@@ -333,7 +333,7 @@ export function useXtermTerminal({
     );
     const offData = session.onData((chunk) => {
       const rebuilt = clearsScrollback(chunk);
-      writeOutput(chunk, () => {
+      writeOutput.write(chunk, () => {
         session.notifyWritten(chunk.length);
         pastePreview.written(rebuilt);
         if (rebuilt) {
@@ -401,6 +401,7 @@ export function useXtermTerminal({
       detachPastePreview();
       imeInputRecorder?.detach();
       for (const d of disposables) d.dispose();
+      writeOutput.dispose();
       term.dispose();
       webglAddonRef.current = null;
       termRef.current = null;

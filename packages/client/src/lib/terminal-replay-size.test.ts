@@ -25,9 +25,9 @@ function replay(
   chunks: string[],
   ownSize: () => { cols: number; rows: number } | null,
 ): Promise<void> {
-  const write = createReplaySizedWriter(term, ownSize);
+  const writer = createReplaySizedWriter(term, ownSize);
   return Promise.all(
-    chunks.map((c) => new Promise<void>((resolve) => write(c, resolve))),
+    chunks.map((c) => new Promise<void>((resolve) => writer.write(c, resolve))),
   ).then(() => undefined);
 }
 
@@ -168,11 +168,30 @@ describe("createReplaySizedWriter", () => {
       },
       resize: () => undefined,
     };
-    const write = createReplaySizedWriter(term, () => null);
+    const writer = createReplaySizedWriter(term, () => null);
     let done = 0;
-    write("one", () => done++);
-    write("two", () => done++);
+    writer.write("one", () => done++);
+    writer.write("two", () => done++);
     expect(written).toEqual(["one", "two"]);
     expect(done).toBe(2);
+  });
+
+  it("leaves the terminal alone once disposed, even with a resize pending", async () => {
+    const calls: string[] = [];
+    const term = {
+      write: (d: string, cb?: () => void) => {
+        calls.push(`write:${d}`);
+        cb?.();
+      },
+      resize: (cols: number, rows: number) => {
+        calls.push(`resize:${cols}x${rows}`);
+      },
+    };
+    const writer = createReplaySizedWriter(term, () => null);
+    writer.write(`${RESTORE}a${SIZE_40x10}b`, () => undefined);
+    writer.dispose();
+    writer.write("c", () => undefined);
+    await Promise.resolve();
+    expect(calls).toEqual([`write:${RESTORE}`, "write:a", "write:"]);
   });
 });

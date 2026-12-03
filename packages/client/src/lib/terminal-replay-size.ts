@@ -109,14 +109,16 @@ type Step = { text: string; done?: () => void } | { marker: ReplayMarker };
  *
  * xterm re-parses the chunk it is in the middle of when resized, so a resize waits until everything
  * before it has been written and the write has returned. `done` runs once the whole chunk is written.
+ * After `dispose`, nothing more reaches `term`.
  */
 export function createReplaySizedWriter(
   term: Pick<Terminal, "write" | "resize">,
   ownSize: () => TerminalSize | null,
-): (chunk: string, done: () => void) => void {
+): { write(chunk: string, done: () => void): void; dispose(): void } {
   const split = createReplayMarkerSplitter();
   const pending: Step[] = [];
   let waitingToResize = false;
+  let disposed = false;
 
   const resize = (marker: ReplayMarker): void => {
     const size = marker.kind === "end" ? ownSize() : marker.size;
@@ -133,6 +135,7 @@ export function createReplaySizedWriter(
       waitingToResize = true;
       term.write("", () =>
         queueMicrotask(() => {
+          if (disposed) return;
           resize(step.marker);
           waitingToResize = false;
           run();
@@ -141,14 +144,21 @@ export function createReplaySizedWriter(
     }
   };
 
-  return (chunk, done) => {
-    const steps: Step[] = split(chunk).map((part) =>
-      typeof part === "string" ? { text: part } : { marker: part },
-    );
-    const last = steps.at(-1);
-    if (last && "text" in last) last.done = done;
-    else steps.push({ text: "", done });
-    pending.push(...steps);
-    run();
+  return {
+    write(chunk, done) {
+      if (disposed) return;
+      const steps: Step[] = split(chunk).map((part) =>
+        typeof part === "string" ? { text: part } : { marker: part },
+      );
+      const last = steps.at(-1);
+      if (last && "text" in last) last.done = done;
+      else steps.push({ text: "", done });
+      pending.push(...steps);
+      run();
+    },
+    dispose() {
+      disposed = true;
+      pending.length = 0;
+    },
   };
 }
