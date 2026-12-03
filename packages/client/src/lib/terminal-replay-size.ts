@@ -99,7 +99,35 @@ export function createReplayMarkerSplitter(): (
   };
 }
 
-type Step = { text: string; done?: () => void } | { marker: ReplayMarker };
+type Write = { text: string; done?: () => void };
+/** Waits for every write before it to call back, then resizes to `marker` (if any) and runs `done`. */
+type Barrier = { marker?: ReplayMarker; done?: () => void; released?: boolean };
+type Step = Write | Barrier;
+
+function once(fn: () => void): () => void {
+  let called = false;
+  return () => {
+    if (called) return;
+    called = true;
+    fn();
+  };
+}
+
+/**
+ * Runs every one of `fns`, reporting each failure on its own microtask instead of throwing: a throw
+ * from a write callback ends xterm's write loop and nothing written after it is ever parsed.
+ */
+function runAll(...fns: (() => void)[]): void {
+  for (const fn of fns) {
+    try {
+      fn();
+    } catch (error) {
+      queueMicrotask(() => {
+        throw error;
+      });
+    }
+  }
+}
 
 /**
  * Writes output to `term`, rebuilding a replayed history at the sizes its output was written at and
@@ -107,8 +135,9 @@ type Step = { text: string; done?: () => void } | { marker: ReplayMarker };
  * cursor up as many rows as its output wrapped to; replayed at another width, those moves land on the
  * wrong rows and leave lines behind twice. Only `term` is resized: the PTY keeps the view's size.
  *
- * xterm re-parses the chunk it is in the middle of when resized, so a resize waits until everything
- * before it has been written and the write has returned. `done` runs once the whole chunk is written.
+ * xterm re-parses the chunk it is in the middle of when resized, so a resize waits until every write
+ * before it has called back and the write has returned. `done` runs once the whole chunk is written.
+ * Nothing empty is ever written: xterm's resize drops an empty write and everything queued after it.
  * After `dispose`, nothing more reaches `term`.
  */
 export function createReplaySizedWriter(
@@ -117,7 +146,9 @@ export function createReplaySizedWriter(
 ): { write(chunk: string, done: () => void): void; dispose(): void } {
   const split = createReplayMarkerSplitter();
   const pending: Step[] = [];
-  let waitingToResize = false;
+  let unwritten = 0;
+  let lastWrite: Write | null = null;
+  let waiting: Barrier | null = null;
   let disposed = false;
 
   const resize = (marker: ReplayMarker): void => {
@@ -125,22 +156,52 @@ export function createReplaySizedWriter(
     if (size) term.resize(size.cols, size.rows);
   };
 
+  const release = (barrier: Barrier): void => {
+    if (barrier.released) return;
+    barrier.released = true;
+    queueMicrotask(() => {
+      if (disposed) return;
+      runAll(
+        () => barrier.marker && resize(barrier.marker),
+        () => barrier.done?.(),
+        () => {
+          waiting = null;
+          run();
+        },
+      );
+    });
+  };
+
   const run = (): void => {
-    while (!waitingToResize && pending.length > 0) {
+    while (!waiting && pending.length > 0) {
       const step = pending.shift() as Step;
       if ("text" in step) {
-        term.write(step.text, step.done);
+        unwritten++;
+        lastWrite = step;
+        term.write(
+          step.text,
+          once(() => {
+            unwritten--;
+            runAll(
+              () => step.done?.(),
+              () => unwritten === 0 && waiting && release(waiting),
+            );
+          }),
+        );
         continue;
       }
-      waitingToResize = true;
-      term.write("", () =>
-        queueMicrotask(() => {
-          if (disposed) return;
-          resize(step.marker);
-          waitingToResize = false;
-          run();
-        }),
-      );
+      if (!step.marker && unwritten > 0 && lastWrite) {
+        const before = lastWrite.done;
+        const after = step.done;
+        lastWrite.done = () =>
+          runAll(
+            () => before?.(),
+            () => after?.(),
+          );
+        continue;
+      }
+      waiting = step;
+      if (unwritten === 0) release(step);
     }
   };
 
@@ -151,8 +212,8 @@ export function createReplaySizedWriter(
         typeof part === "string" ? { text: part } : { marker: part },
       );
       const last = steps.at(-1);
-      if (last && "text" in last) last.done = done;
-      else steps.push({ text: "", done });
+      if (last) last.done = done;
+      else steps.push({ done });
       pending.push(...steps);
       run();
     },

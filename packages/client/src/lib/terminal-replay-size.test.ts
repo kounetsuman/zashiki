@@ -1,5 +1,5 @@
 import { Terminal } from "@xterm/xterm";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createReplayMarkerSplitter,
   createReplaySizedWriter,
@@ -29,6 +29,60 @@ function replay(
   return Promise.all(
     chunks.map((c) => new Promise<void>((resolve) => writer.write(c, resolve))),
   ).then(() => undefined);
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+function recordedWriter(
+  term: Terminal,
+  ownSize: () => { cols: number; rows: number } | null,
+) {
+  const written: (string | Uint8Array)[] = [];
+  const writer = createReplaySizedWriter(
+    {
+      write: (d, cb) => {
+        written.push(d);
+        term.write(d, cb);
+      },
+      resize: (cols, rows) => term.resize(cols, rows),
+    },
+    ownSize,
+  );
+  return { writer, written };
+}
+
+/** A terminal whose writes call back only when the test says so, oldest first. */
+function manualTerm() {
+  const written: string[] = [];
+  const callbacks: (() => void)[] = [];
+  const term = {
+    write: (d: string, cb?: () => void) => {
+      written.push(d);
+      callbacks.push(cb ?? (() => undefined));
+    },
+    resize: (_cols: number, _rows: number): void => undefined,
+  };
+  return { term, written, callBack: () => callbacks.shift()?.() };
+}
+
+/** Collects what the writer reports on a later microtask, instead of letting it fail the test run. */
+function catchReportedErrors(): unknown[] {
+  const errors: unknown[] = [];
+  vi.stubGlobal("queueMicrotask", (fn: () => void) =>
+    Promise.resolve()
+      .then(fn)
+      .catch((e) => errors.push(e)),
+  );
+  return errors;
+}
+
+async function until(condition: () => boolean): Promise<void> {
+  for (let i = 0; i < 50 && !condition(); i++) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
 }
 
 describe("parseReplayMarker", () => {
@@ -159,6 +213,125 @@ describe("createReplaySizedWriter", () => {
     expect([term.cols, term.rows]).toEqual([20, 10]);
   });
 
+  it("keeps writing when the view is resized while a replay waits at a size marker", async () => {
+    const term = new Terminal({ cols: 20, rows: 10 });
+    const { writer, written } = recordedWriter(term, () => ({
+      cols: 25,
+      rows: 12,
+    }));
+    const done: number[] = [];
+    writer.write(`${RESTORE}a${SIZE_40x10}`, () => done.push(1));
+    term.resize(30, 10);
+    writer.write(`b${END}`, () => done.push(2));
+    writer.write("c", () => done.push(3));
+    await until(() => done.length >= 3);
+    expect(done).toEqual([1, 2, 3]);
+    expect(lines(term)).toEqual(["abc"]);
+    expect([term.cols, term.rows]).toEqual([25, 12]);
+    expect(written).not.toContain("");
+  });
+
+  it("keeps writing when the view is resized while a chunk holding no output waits", async () => {
+    const term = new Terminal({ cols: 20, rows: 10 });
+    const { writer, written } = recordedWriter(term, () => null);
+    const done: number[] = [];
+    writer.write(`${RESTORE}a\x1b]7790;si`, () => done.push(1));
+    writer.write("ze;40;1", () => done.push(2));
+    writer.write("", () => done.push(3));
+    term.resize(30, 10);
+    writer.write("0\x07b", () => done.push(4));
+    await until(() => done.length >= 4);
+    expect(done).toEqual([1, 2, 3, 4]);
+    expect(lines(term)).toEqual(["ab"]);
+    expect([term.cols, term.rows]).toEqual([40, 10]);
+    expect(written).not.toContain("");
+  });
+
+  it("runs each chunk's done once, even when a resize makes xterm call back written chunks again", async () => {
+    const term = new Terminal({ cols: 20, rows: 10 });
+    const writer = createReplaySizedWriter(term, () => null);
+    const done: number[] = [];
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => (now += 100));
+    writer.write("x", () => done.push(1));
+    writer.write("y", () => done.push(2));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    term.resize(30, 10);
+    vi.restoreAllMocks();
+    await until(() => done.length >= 2);
+    expect(done).toEqual([1, 2]);
+  });
+
+  it("keeps writing after a chunk's done throws, and reports the failure outside xterm", async () => {
+    const errors = catchReportedErrors();
+    const term = new Terminal({ cols: 20, rows: 10 });
+    const writer = createReplaySizedWriter(term, () => null);
+    const done: number[] = [];
+    writer.write("a", () => {
+      throw new Error("done failed");
+    });
+    writer.write("", () => done.push(2));
+    writer.write("b", () => done.push(3));
+    writer.write("c", () => done.push(4));
+    await until(() => done.length >= 3);
+    expect(done).toEqual([2, 3, 4]);
+    expect(lines(term)).toEqual(["abc"]);
+    expect(errors).toEqual([new Error("done failed")]);
+  });
+
+  it("keeps writing after the done of a chunk ending at a marker throws, or the resize does", async () => {
+    const errors = catchReportedErrors();
+    const term = new Terminal({ cols: 20, rows: 10 });
+    const { writer } = recordedWriter(
+      Object.assign(term, {
+        resize: () => {
+          throw new Error("resize failed");
+        },
+      }),
+      () => null,
+    );
+    const done: number[] = [];
+    writer.write(`${RESTORE}a${SIZE_40x10}`, () => {
+      throw new Error("done failed");
+    });
+    writer.write("b", () => done.push(2));
+    await until(() => done.length >= 1);
+    expect(done).toEqual([2]);
+    expect(lines(term)).toEqual(["ab"]);
+    expect(errors).toEqual([
+      new Error("resize failed"),
+      new Error("done failed"),
+    ]);
+  });
+
+  it("runs done once when it writes again from inside itself", async () => {
+    const { term, callBack } = manualTerm();
+    const writer = createReplaySizedWriter(term, () => null);
+    const done: string[] = [];
+    writer.write("a", () => {
+      done.push("a");
+      writer.write("", () => done.push("empty"));
+    });
+    callBack();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(done).toEqual(["a", "empty"]);
+  });
+
+  it("does not hold back later output behind a chunk holding no output", async () => {
+    const { term, written, callBack } = manualTerm();
+    const writer = createReplaySizedWriter(term, () => null);
+    const done: number[] = [];
+    writer.write("a", () => done.push(1));
+    writer.write("", () => done.push(2));
+    writer.write("b", () => done.push(3));
+    expect(written).toEqual(["a", "b"]);
+    callBack();
+    callBack();
+    await Promise.resolve();
+    expect(done).toEqual([1, 2, 3]);
+  });
+
   it("writes output without markers straight through, in order", () => {
     const written: string[] = [];
     const term = {
@@ -192,6 +365,6 @@ describe("createReplaySizedWriter", () => {
     writer.dispose();
     writer.write("c", () => undefined);
     await Promise.resolve();
-    expect(calls).toEqual([`write:${RESTORE}`, "write:a", "write:"]);
+    expect(calls).toEqual([`write:${RESTORE}`, "write:a"]);
   });
 });
