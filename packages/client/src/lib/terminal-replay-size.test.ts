@@ -301,6 +301,20 @@ describe("createReplaySizedWriter", () => {
     expect(done).toEqual(["a", "empty"]);
   });
 
+  it("does not hold back later output behind a chunk holding no output", async () => {
+    const { term, written, callBack } = manualTerm();
+    const writer = createReplaySizedWriter(term, () => null);
+    const done: number[] = [];
+    writer.write("a", () => done.push(1));
+    writer.write("", () => done.push(2));
+    writer.write("b", () => done.push(3));
+    expect(written).toEqual(["a", "b"]);
+    callBack();
+    callBack();
+    await Promise.resolve();
+    expect(done).toEqual([1, 2, 3]);
+  });
+
   it("writes output without markers straight through, in order", () => {
     const written: string[] = [];
     const term = {

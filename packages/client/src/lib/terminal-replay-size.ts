@@ -144,6 +144,7 @@ export function createReplaySizedWriter(
   const split = createReplayMarkerSplitter();
   const pending: Step[] = [];
   let unwritten = 0;
+  let lastWrite: Write | null = null;
   let waiting: Barrier | null = null;
   let disposed = false;
 
@@ -173,6 +174,7 @@ export function createReplaySizedWriter(
       const step = pending.shift() as Step;
       if ("text" in step) {
         unwritten++;
+        lastWrite = step;
         term.write(
           step.text,
           once(() => {
@@ -183,6 +185,16 @@ export function createReplaySizedWriter(
             );
           }),
         );
+        continue;
+      }
+      if (!step.marker && unwritten > 0 && lastWrite) {
+        const before = lastWrite.done;
+        const after = step.done;
+        lastWrite.done = () =>
+          runAll(
+            () => before?.(),
+            () => after?.(),
+          );
         continue;
       }
       waiting = step;
