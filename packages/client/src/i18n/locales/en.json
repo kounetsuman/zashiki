@@ -116,7 +116,7 @@
     "openFilesTitle": "Couldn't open the selected files",
     "openFilesAdvice": "Try opening them again.",
     "updateTitle": "Update failed",
-    "updateAdvice": "Check the connection and try again. If it keeps failing, download the latest version from the releases page."
+    "updateAdvice": "Try again later. If it keeps failing, download the latest version from the releases page."
   },
   "toast": {
     "sessionIdCopied": "Copied the session ID",
