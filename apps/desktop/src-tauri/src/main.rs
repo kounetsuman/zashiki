@@ -330,8 +330,8 @@ async fn read_picked_media(
 #[derive(Default)]
 struct QuitBridge {
     next_request: AtomicU64,
-    dirty: Mutex<Option<PendingReply>>,
-    saved: Mutex<Option<PendingReply>>,
+    dirty: Mutex<Option<PendingReply<bool>>>,
+    saved: Mutex<Option<PendingReply<MemoSaveReport>>>,
     /// Whether the app has been pointed at the window yet. Until it has, the window still shows the
     /// startup or error page, which has no Memo and no listener, so a quit would wait out both
     /// timeouts and then ask about unsaved edits that cannot exist. Set when the navigation is
@@ -341,9 +341,9 @@ struct QuitBridge {
 }
 
 /// The request the quit thread is currently waiting on, and where to deliver its answer.
-struct PendingReply {
+struct PendingReply<T> {
     request: u64,
-    tx: mpsc::Sender<bool>,
+    tx: mpsc::Sender<T>,
 }
 
 /// The request number travels with the event so an answer can be matched to its question.
@@ -359,7 +359,7 @@ struct MemoRequest {
 /// The number orders answers; it does not authenticate them. The capability grants these commands to
 /// the local server origin, so whatever the WebView loads from there is already trusted to speak for
 /// the Memo — the same boundary every other app command sits behind.
-fn deliver(slot: &Mutex<Option<PendingReply>>, request: u64, answer: bool) {
+fn deliver<T>(slot: &Mutex<Option<PendingReply<T>>>, request: u64, answer: T) {
     if let Some(pending) = slot.lock().unwrap().as_ref() {
         if pending.request == request {
             let _ = pending.tx.send(answer);
@@ -373,10 +373,37 @@ fn report_memo_status(bridge: tauri::State<'_, QuitBridge>, request: u64, dirty:
     deliver(&bridge.dirty, request, dirty);
 }
 
-/// The WebView's answer to `zashiki:memo-save`: whether the flush actually landed (`ok`).
+/// The WebView's answer to `zashiki:memo-save`: whether the flush actually landed (`ok`), and when
+/// it was refused for length, how long the Memo is.
 #[tauri::command]
-fn report_memo_saved(bridge: tauri::State<'_, QuitBridge>, request: u64, ok: bool) {
-    deliver(&bridge.saved, request, ok);
+fn report_memo_saved(
+    bridge: tauri::State<'_, QuitBridge>,
+    request: u64,
+    ok: bool,
+    too_long: Option<MemoTooLong>,
+) {
+    deliver(&bridge.saved, request, memo_save_report(ok, too_long));
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
+struct MemoTooLong {
+    length: usize,
+    limit: usize,
+}
+
+#[derive(Debug, PartialEq)]
+enum MemoSaveReport {
+    Saved,
+    Failed,
+    TooLong(MemoTooLong),
+}
+
+fn memo_save_report(ok: bool, too_long: Option<MemoTooLong>) -> MemoSaveReport {
+    match (ok, too_long) {
+        (true, _) => MemoSaveReport::Saved,
+        (false, Some(too_long)) => MemoSaveReport::TooLong(too_long),
+        (false, None) => MemoSaveReport::Failed,
+    }
 }
 
 fn main() {
@@ -839,20 +866,20 @@ const MEMO_CHECK_TIMEOUT: Duration = Duration::from_secs(2);
 const MEMO_FLUSH_WAIT: Duration = Duration::from_secs(5);
 
 /// What the WebView said, or that it didn't.
-enum Answer {
-    Said(bool),
+enum Answer<T> {
+    Said(T),
     NoReply,
 }
 
 /// Emits one tagged request to the WebView and waits (bounded) for the answer carrying that tag.
 /// The slot is cleared on the way out, so a later answer is dropped rather than mistaken for the
 /// next request's.
-fn ask_webview(
+fn ask_webview<T>(
     app: &tauri::AppHandle,
-    slot: fn(&QuitBridge) -> &Mutex<Option<PendingReply>>,
+    slot: fn(&QuitBridge) -> &Mutex<Option<PendingReply<T>>>,
     event: &str,
     timeout: Duration,
-) -> Answer {
+) -> Answer<T> {
     let bridge = app.state::<QuitBridge>();
     let request = bridge.next_request.fetch_add(1, Ordering::SeqCst);
     let (tx, rx) = mpsc::channel();
@@ -914,6 +941,7 @@ fn memo_is_clean(app: &tauri::AppHandle) -> bool {
 /// failure instead of always blaming an unresponsive window.
 enum MemoFlushFailure {
     Rejected,
+    TooLong(MemoTooLong),
     NoReply,
 }
 
@@ -928,13 +956,20 @@ fn flush_memo(app: &tauri::AppHandle) -> Result<(), MemoFlushFailure> {
         "zashiki:memo-save",
         MEMO_FLUSH_WAIT,
     ) {
-        Answer::Said(true) => {
+        Answer::Said(MemoSaveReport::Saved) => {
             quit_log::log("Memo saved");
             return Ok(());
         }
-        Answer::Said(false) => {
+        Answer::Said(MemoSaveReport::Failed) => {
             quit_log::log("Memo save reported as failed by the window");
             MemoFlushFailure::Rejected
+        }
+        Answer::Said(MemoSaveReport::TooLong(too_long)) => {
+            quit_log::log(&format!(
+                "Memo save refused: {} characters, over the {} limit",
+                too_long.length, too_long.limit
+            ));
+            MemoFlushFailure::TooLong(too_long)
         }
         Answer::NoReply => {
             quit_log::log(&format!(
@@ -1013,6 +1048,10 @@ fn memo_flush_failure_message(failure: &MemoFlushFailure) -> String {
         MemoFlushFailure::Rejected => {
             "The Memo couldn't be written. The Zashiki server may have stopped.".to_string()
         }
+        MemoFlushFailure::TooLong(MemoTooLong { length, limit }) => format!(
+            "The Memo is too long to save: {length} characters, over the {limit} limit. Choose Cancel, delete {} characters, and quit again.",
+            length.saturating_sub(*limit)
+        ),
         MemoFlushFailure::NoReply => {
             "Zashiki asked the window to save the Memo but heard nothing back.".to_string()
         }
@@ -1335,6 +1374,33 @@ mod tests {
         for message in [rejected, no_reply] {
             assert!(message.contains("shell.log"), "got {message}");
         }
+    }
+
+    #[test]
+    fn memo_flush_failure_message_says_a_too_long_memo_is_too_long() {
+        let message = memo_flush_failure_message(&MemoFlushFailure::TooLong(MemoTooLong {
+            length: 101_234,
+            limit: 100_000,
+        }));
+
+        assert!(message.contains("too long"), "got {message}");
+        assert!(message.contains("101234"), "got {message}");
+        assert!(message.contains("delete 1234 characters"), "got {message}");
+        assert!(!message.contains("server"), "got {message}");
+    }
+
+    #[test]
+    fn memo_save_report_keeps_the_too_long_reason() {
+        let too_long = MemoTooLong {
+            length: 100_001,
+            limit: 100_000,
+        };
+        assert_eq!(memo_save_report(true, None), MemoSaveReport::Saved);
+        assert_eq!(memo_save_report(false, None), MemoSaveReport::Failed);
+        assert_eq!(
+            memo_save_report(false, Some(too_long)),
+            MemoSaveReport::TooLong(too_long)
+        );
     }
 
     #[test]

@@ -2,6 +2,8 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useRef, useState } from "react";
 
+import { MemoTooLongError } from "../memo/memo-saver.js";
+
 /** Every shell request carries a number its answer has to echo back. */
 interface MemoRequest {
   readonly request: number;
@@ -79,10 +81,13 @@ export function useQuitGuard(
         savesAwaited.current += 1;
         if (mounted) setSaving(true);
         let ok = true;
+        let tooLong: { length: number; limit: number } | undefined;
         try {
           await flushOnce();
-        } catch {
+        } catch (error) {
           ok = false;
+          if (error instanceof MemoTooLongError)
+            tooLong = { length: error.length, limit: error.limit };
         }
         // Clamped because the shell may already have stopped waiting and released the block; the
         // write itself is left to finish either way.
@@ -91,6 +96,7 @@ export function useQuitGuard(
         void invoke("report_memo_saved", {
           request: event.payload.request,
           ok,
+          ...(tooLong && { tooLong }),
         });
       }),
       listen("zashiki:memo-save-abandoned", stopBlocking),

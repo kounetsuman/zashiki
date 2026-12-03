@@ -95,11 +95,16 @@
     "title": "タブが開かれていません",
     "hint": "右の SESSION LIST でセッションをダブルクリックすると タブとして開きます。"
   },
+  "memoSaveError": {
+    "title": "メモを保存できません",
+    "updateCanceled": "メモを保存できないため、アップデートを中止しました",
+    "tooLong": "長すぎます（{{length}} 文字。上限は {{limit}} 文字）。{{over}} 文字減らしてから保存してください。",
+    "connection": "接続を確認して再試行してください。"
+  },
   "toast": {
     "sessionIdCopied": "セッションIDをコピーしました",
     "pathCopied": "パスをコピーしました",
     "notificationsDeleted": "{{count}} 件の通知を削除しました",
-    "memoSaveFailed": "メモを保存できませんでした。接続を確認して再試行してください",
     "linkCopied": "リンクをコピーしました",
     "copied": "コピーしました"
   },
@@ -359,8 +364,7 @@
     "tooltip": "バージョン {{version}} にアップデート",
     "opened": "リリースページを開きました",
     "failed": "アップデートに失敗しました",
-    "failedWithDetail": "アップデートに失敗しました: {{detail}}",
-    "saveFailed": "メモを保存できなかったため、アップデートを中止しました: {{error}}"
+    "failedWithDetail": "アップデートに失敗しました: {{detail}}"
   },
   "nav": {
     "ariaLabel": "ナビゲーション"

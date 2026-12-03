@@ -1,4 +1,16 @@
+import { MEMO_MAX_CHARS, memoLength } from "@zashiki/shared";
+
 import { type MemoBuffer, memoDirty } from "./memo-model.js";
+
+/** A save refused before sending because the server would reject it as too long. */
+export class MemoTooLongError extends Error {
+  readonly limit = MEMO_MAX_CHARS;
+
+  constructor(readonly length: number) {
+    super(`memo is ${length} characters, over the ${MEMO_MAX_CHARS} limit`);
+    this.name = "MemoTooLongError";
+  }
+}
 
 /**
  * Cap on a single save's round-trip. Past it the POST is aborted so a stalled request can't wedge the
@@ -34,6 +46,8 @@ export function createMemoSaver(
   }
 
   async function postWithTimeout(text: string): Promise<void> {
+    const length = memoLength(text);
+    if (length > MEMO_MAX_CHARS) throw new MemoTooLongError(length);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {

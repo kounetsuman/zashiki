@@ -28,8 +28,9 @@ export function visibleToasts(
 
 /**
  * Toast display stacked in a screen corner. Every toast can be closed with × (hides it in place);
- * non-sticky ones also auto-dismiss after a while. Closing only hides the toast — the notification
- * stays in the NOTIFICATION view list (toast visibility != presence in the list).
+ * non-sticky ones also auto-dismiss after a while. Closing only hides the toast — a server
+ * notification stays in the NOTIFICATION view list (toast visibility != presence in the list); a
+ * window-local one (`useLocalNotices`) exists only as a toast.
  */
 export function Toaster({ notifications, autoHideMs = 6000 }: ToasterProps) {
   const { t } = useTranslation();
