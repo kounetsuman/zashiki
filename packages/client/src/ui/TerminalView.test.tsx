@@ -635,6 +635,26 @@ describe("TerminalView", () => {
       expect(term.scrollToLineArg).toBe(400);
     });
 
+    it("remembers where the viewer scrolled to right after being brought back", async () => {
+      const { f, term, switchTo } = renderTerminal("a");
+      leaveAt(term, 120, 400);
+      switchTo("b");
+      switchTo("a");
+      leaveAt(term, 0, 400);
+      f.emitData(REPLAY);
+      expect(term.scrollToLineArg).toBe(120);
+      await endReplay(f, "a");
+      act(() => term.emitData("x"));
+
+      leaveAt(term, 400, 400);
+      switchTo("b");
+      switchTo("a");
+      term.scrollToLineArg = null;
+      leaveAt(term, 0, 400);
+      f.emitData(REPLAY);
+      expect(term.scrollToLineArg).not.toBe(120);
+    });
+
     it("keeps following the latest output for a terminal left at the bottom", () => {
       const { f, term, switchTo } = renderTerminal("a");
       leaveAt(term, 400, 400);

@@ -144,6 +144,7 @@ export function useXtermTerminal({
     line: number;
     since: number;
     replaying: boolean;
+    scrolledBack: boolean;
   } | null>(null);
   const shownCockpitTerminalId = useRef(cockpitTerminalId);
   /** Whose history the shared xterm holds: the one shown when its replay was written. */
@@ -424,7 +425,11 @@ export function useXtermTerminal({
           if (step === "give-up") restoreRef.current = null;
           if (step === "scroll") {
             // Kept armed through the window: a replay arriving late scrolls back again.
-            restoreRef.current = { ...restore, replaying: false };
+            restoreRef.current = {
+              ...restore,
+              replaying: false,
+              scrolledBack: true,
+            };
             scrollInstantly(term, () => term.scrollToLine(line));
             followLatest = false;
             return;
@@ -519,6 +524,7 @@ export function useXtermTerminal({
     const restore = restoreRef.current;
     const stillRestoring =
       restore?.cockpitTerminalId === left &&
+      !restore.scrolledBack &&
       Date.now() - restore.since < SCROLL_RESTORE_WINDOW_MS;
     // Only a terminal shown live is remembered: a cached screen still on top says nothing new.
     const showsLeftLive =
@@ -542,7 +548,13 @@ export function useXtermTerminal({
     restoreRef.current =
       line === undefined
         ? null
-        : { cockpitTerminalId, line, since: Date.now(), replaying: false };
+        : {
+            cockpitTerminalId,
+            line,
+            since: Date.now(),
+            replaying: false,
+            scrolledBack: false,
+          };
   }, [cockpitTerminalId, termRef, switchPreview]);
 
   // When focusNonce increments on new session creation, return focus to the terminal.
