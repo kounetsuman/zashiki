@@ -90,6 +90,12 @@
       "label": "最新へ",
       "jumpHint": "最新の出力へ移動"
     },
+    "programWidth": {
+      "label": "表示が端末の幅とずれています",
+      "fix": "直す",
+      "fixHint": "この表示の幅を送り直して、画面を描き直す",
+      "dismiss": "閉じる"
+    },
     "switchLoad": {
       "earlier": "以前の出力を読み込み中…",
       "newer": "新しい出力を読み込み中…",

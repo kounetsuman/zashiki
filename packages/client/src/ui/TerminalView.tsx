@@ -1,17 +1,23 @@
 import type { SearchAddon } from "@xterm/addon-search";
 import type { Terminal } from "@xterm/xterm";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ClipboardApi } from "../api/clipboard.js";
 import {
   CLAUDE_EXIT_REPLAY_GAP_MS,
   type ExitKey,
 } from "../lib/claude-exit-guard.js";
+import {
+  NO_PROGRAM_WIDTH_NOTICE,
+  nextProgramWidthNotice,
+  showsProgramWidthNotice,
+} from "../lib/program-width-notice.js";
 import type { TerminalSize } from "../lib/terminal-fit.js";
 import { ClipboardEditModal } from "./ClipboardEditModal.js";
 import { ConfirmDialog } from "./ConfirmDialog.js";
 import { PastePreviewPopover } from "./PastePreviewPopover.js";
 import { PastScreenIndicator } from "./PastScreenIndicator.js";
+import { ProgramWidthNotice } from "./ProgramWidthNotice.js";
 import { SwitchLoadIndicator } from "./SwitchLoadIndicator.js";
 import { TerminalFindBar } from "./TerminalFindBar.js";
 import { DEFAULT_TERMINAL_FONT_SIZE } from "./terminal-font-size.js";
@@ -190,12 +196,26 @@ export function TerminalView({
     }, CLAUDE_EXIT_REPLAY_GAP_MS);
   };
 
+  const [widthNotice, noteWidth] = useReducer(
+    nextProgramWidthNotice,
+    NO_PROGRAM_WIDTH_NOTICE,
+  );
+  const onProgramWiderThanView = useCallback(
+    (mismatch: boolean): void => noteWidth({ kind: "checked", mismatch }),
+    [],
+  );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: switching terminals is what starts the notice over.
+  useEffect(
+    () => noteWidth({ kind: "terminalSwitched" }),
+    [cockpitTerminalId, session],
+  );
+
   const exitConfirm =
     pendingExit !== null && pendingExit.claudeTerminalId === claudeTerminalId
       ? pendingExit
       : null;
 
-  useXtermTerminal({
+  const { fixProgramWidth } = useXtermTerminal({
     session,
     containerRef,
     termRef,
@@ -221,6 +241,7 @@ export function TerminalView({
     onCells,
     onSize,
     loadFullHistory,
+    onProgramWiderThanView,
   });
 
   return (
@@ -259,6 +280,11 @@ export function TerminalView({
           onWheel={pastScreen.scrollByWheel}
         />
         <SwitchLoadIndicator wait={switchPreview.wait} />
+        <ProgramWidthNotice
+          shown={showsProgramWidthNotice(widthNotice)}
+          onFix={fixProgramWidth}
+          onDismiss={() => noteWidth({ kind: "dismissed" })}
+        />
       </div>
       {pastePreview.preview !== null && (
         <PastePreviewPopover

@@ -309,6 +309,10 @@ const { MockSearchAddon } = vi.hoisted(() => {
   return { MockSearchAddon };
 });
 
+const programWidth = vi.hoisted(() => ({ wider: false }));
+vi.mock("../lib/terminal-wrap-mismatch.js", () => ({
+  showsProgramWiderThanView: () => programWidth.wider,
+}));
 vi.mock("@xterm/xterm", () => ({ Terminal: MockTerminal }));
 vi.mock("@xterm/addon-webgl", () => ({ WebglAddon: MockWebglAddon }));
 vi.mock("@xterm/addon-search", () => ({ SearchAddon: MockSearchAddon }));
@@ -368,6 +372,7 @@ describe("TerminalView", () => {
     MockWebglAddon.last = null;
     MockSearchAddon.instances.length = 0;
     fitTarget = null;
+    programWidth.wider = false;
   });
   afterEach(() => {
     cleanup();
@@ -2518,6 +2523,125 @@ describe("TerminalView", () => {
       if (!tag) throw new Error("tag not shown");
       fireEvent.wheel(tag, { deltaY: -3, deltaMode: 1 });
       expect(term.scrolledLines).toEqual([-3]);
+    });
+  });
+
+  describe("the notice for a program drawing wider than the view", () => {
+    const notice = (): Element | null =>
+      document.querySelector(".program-width-notice");
+    const fixButton = (): HTMLButtonElement => {
+      const button = document.querySelector<HTMLButtonElement>(
+        ".program-width-notice-fix",
+      );
+      if (!button) throw new Error("no fix button");
+      return button;
+    };
+
+    function renderWider(props: { active?: boolean } = {}) {
+      vi.useFakeTimers();
+      programWidth.wider = true;
+      const f = fakeSession();
+      const resize = vi.spyOn(f.session, "resize");
+      const input = vi.spyOn(f.session, "input");
+      fitTarget = { cols: 80, rows: 24 };
+      const view = render(
+        <TerminalView
+          session={f.session}
+          cockpitTerminalId="a"
+          active={props.active ?? true}
+        />,
+      );
+      const settle = (): void => {
+        f.emitData("output\r\n");
+        act(() => vi.advanceTimersByTime(500));
+      };
+      return { f, resize, input, view, settle };
+    }
+
+    it("appears once output settles on a screen showing the mismatch", () => {
+      const { settle } = renderWider();
+      expect(notice()).toBeNull();
+      settle();
+      expect(notice()).not.toBeNull();
+    });
+
+    it("still appears while output keeps arriving, as a working Claude Code's spinner does", () => {
+      const { f } = renderWider();
+      for (let i = 0; i < 20; i++) {
+        f.emitData("spinner\r");
+        act(() => vi.advanceTimersByTime(100));
+      }
+      expect(notice()).not.toBeNull();
+    });
+
+    it("stays away for a terminal kept in the background", () => {
+      const { settle } = renderWider({ active: false });
+      settle();
+      expect(notice()).toBeNull();
+    });
+
+    it("Fix re-sends the view's size, then asks the program to redraw", () => {
+      const { settle, resize, input } = renderWider();
+      settle();
+      resize.mockClear();
+      act(() => fixButton().click());
+      expect(resize).toHaveBeenCalledWith(80, 24);
+      expect(notice()).toBeNull();
+      expect(input).not.toHaveBeenCalledWith("\x0c");
+      act(() => vi.advanceTimersByTime(200));
+      expect(input).toHaveBeenCalledWith("\x0c");
+      expect(resize.mock.invocationCallOrder[0]).toBeLessThan(
+        input.mock.invocationCallOrder.at(-1) ?? 0,
+      );
+    });
+
+    it("does not come straight back from a check made before the redraw", () => {
+      const { settle, f } = renderWider();
+      settle();
+      f.emitData("spinner\r");
+      act(() => fixButton().click());
+      act(() => vi.advanceTimersByTime(500));
+      expect(notice()).toBeNull();
+    });
+
+    it("does not send the redraw to a terminal switched to in the meantime", () => {
+      const { settle, input, view, f } = renderWider();
+      settle();
+      act(() => fixButton().click());
+      view.rerender(
+        <TerminalView session={f.session} cockpitTerminalId="b" active />,
+      );
+      act(() => vi.advanceTimersByTime(200));
+      expect(input).not.toHaveBeenCalledWith("\x0c");
+    });
+
+    it("starts over for the terminal switched to", () => {
+      const { settle, view, f } = renderWider();
+      settle();
+      view.rerender(
+        <TerminalView session={f.session} cockpitTerminalId="b" active />,
+      );
+      expect(notice()).toBeNull();
+    });
+
+    it("stays closed after × while the mismatch lasts", () => {
+      const { settle } = renderWider();
+      settle();
+      const close = document.querySelector<HTMLButtonElement>(
+        ".program-width-notice-close",
+      );
+      act(() => close?.click());
+      settle();
+      expect(notice()).toBeNull();
+    });
+
+    it("sends nothing once unmounted", () => {
+      const { settle, input, view } = renderWider();
+      settle();
+      act(() => fixButton().click());
+      view.unmount();
+      act(() => vi.advanceTimersByTime(200));
+      expect(input).not.toHaveBeenCalledWith("\x0c");
     });
   });
 });

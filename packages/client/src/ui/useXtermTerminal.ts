@@ -9,6 +9,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
 } from "react";
 import {
@@ -44,6 +45,7 @@ import {
 import { clearsScrollback } from "../lib/terminal-scrollback-clear.js";
 import type { SearchResults } from "../lib/terminal-search.js";
 import { wheelDeltaToLines } from "../lib/terminal-wheel.js";
+import { showsProgramWiderThanView } from "../lib/terminal-wrap-mismatch.js";
 import type { TerminalViewSession } from "./TerminalView.js";
 import { handleTerminalKey } from "./terminal-key-handler.js";
 import {
@@ -123,9 +125,15 @@ export interface XtermTerminalDeps {
    * history while in the background and calls this once scrolled up to the top of it.
    */
   loadFullHistory?(): void;
+  /** Whether the screen shows the program drawing wider than this view, checked once output settles. */
+  onProgramWiderThanView?(shown: boolean): void;
 }
 
 const CELLS_REPORT_INTERVAL_MS = 1000;
+const WIDTH_CHECK_SETTLE_MS = 500;
+/** term.resize and input travel on separate sockets; the wait keeps the redraw behind the resize. */
+const REDRAW_AFTER_RESIZE_MS = 200;
+const REDRAW_KEY = "\x0c";
 
 /**
  * Owns the xterm.js instance lifecycle: construction, measured start/resize, data wiring, and disposal.
@@ -158,7 +166,8 @@ export function useXtermTerminal({
   onCells,
   onSize,
   loadFullHistory,
-}: XtermTerminalDeps): void {
+  onProgramWiderThanView,
+}: XtermTerminalDeps): { fixProgramWidth(): void } {
   const activeRef = useRef(active);
   activeRef.current = active;
   const loadFullHistoryRef = useRef(loadFullHistory);
@@ -175,6 +184,9 @@ export function useXtermTerminal({
   onCellsRef.current = onCells;
   const onSizeRef = useRef(onSize);
   onSizeRef.current = onSize;
+  const onProgramWiderThanViewRef = useRef(onProgramWiderThanView);
+  onProgramWiderThanViewRef.current = onProgramWiderThanView;
+  const fixProgramWidthRef = useRef<() => void>(() => undefined);
   const fontSizeRef = useRef(fontSize);
   fontSizeRef.current = fontSize;
   const rendererRef = useRef(renderer);
@@ -315,18 +327,46 @@ export function useXtermTerminal({
     // the shared window is taken by another window/client, the current view's size hasn't changed,
     // so we can't reclaim it without firing on the same value. Don't fire before start or when
     // unmeasured (avoid crushing the shared window with a tiny/unsettled size; reuses the lower-bound check).
-    const reassertSize = (): void => {
-      if (!started) return;
+    const reassertSize = (): boolean => {
+      if (!started) return false;
       const size = measure();
-      if (!size) return;
+      if (!size) return false;
       reportSize(size);
       lastCols = size.cols;
       lastRows = size.rows;
       term.resize(size.cols, size.rows);
       session.resize(size.cols, size.rows);
+      return true;
     };
     reassertSizeRef.current = reassertSize;
     applySizeRef.current = applySize;
+
+    let widthCheckTimer: ReturnType<typeof setTimeout> | null = null;
+    let redrawKeyTimer: ReturnType<typeof setTimeout> | null = null;
+    const checkProgramWidth = (): void => {
+      widthCheckTimer = null;
+      if (!activeRef.current || replaysInFlight.current > 0) return;
+      onProgramWiderThanViewRef.current?.(showsProgramWiderThanView(term));
+    };
+    // Not pushed back by later output: a working Claude Code redraws its spinner without pause.
+    const scheduleWidthCheck = (): void => {
+      if (widthCheckTimer !== null) return;
+      widthCheckTimer = setTimeout(checkProgramWidth, WIDTH_CHECK_SETTLE_MS);
+    };
+    fixProgramWidthRef.current = (): void => {
+      // A check already pending would read the screen before the redraw and bring the notice back.
+      if (widthCheckTimer !== null) clearTimeout(widthCheckTimer);
+      widthCheckTimer = null;
+      onProgramWiderThanViewRef.current?.(false);
+      term.focus();
+      if (!reassertSize()) return;
+      const fixing = shownCockpitTerminalId.current;
+      if (redrawKeyTimer !== null) clearTimeout(redrawKeyTimer);
+      redrawKeyTimer = setTimeout(() => {
+        redrawKeyTimer = null;
+        if (shownCockpitTerminalId.current === fixing) sendInput(REDRAW_KEY);
+      }, REDRAW_AFTER_RESIZE_MS);
+    };
     // Opened hidden, xterm measures its cells only once it is shown and draws, so fit after that.
     activateRef.current = (): void => {
       const fitOnDraw = term.onRender(() => {
@@ -335,6 +375,7 @@ export function useXtermTerminal({
       });
       if (started) reassertSize();
       else applySize();
+      scheduleWidthCheck();
       term.focus();
     };
 
@@ -518,6 +559,7 @@ export function useXtermTerminal({
       const rebuilt = clearsScrollback(chunk);
       writeOutput.write(chunk, () => {
         session.notifyWritten(chunk.length);
+        scheduleWidthCheck();
         if (rebuilt) historyTrimmed = false;
         noteTrimmedHistory();
         if (Date.now() - cellsReportedAt >= CELLS_REPORT_INTERVAL_MS)
@@ -594,6 +636,8 @@ export function useXtermTerminal({
     return () => {
       if (copyTimer !== null) clearTimeout(copyTimer);
       if (redrawTimer !== null) clearTimeout(redrawTimer);
+      if (widthCheckTimer !== null) clearTimeout(widthCheckTimer);
+      if (redrawKeyTimer !== null) clearTimeout(redrawKeyTimer);
       firstRenderRefit?.dispose();
       observer?.disconnect();
       window.removeEventListener("resize", applySize);
@@ -614,6 +658,7 @@ export function useXtermTerminal({
       activateRef.current = () => undefined;
       applySizeRef.current = () => undefined;
       historyCapRef.current = () => undefined;
+      fixProgramWidthRef.current = () => undefined;
     };
   }, [
     session,
@@ -732,4 +777,9 @@ export function useXtermTerminal({
     term.options.fontSize = fontSize;
     reassertSizeRef.current();
   }, [fontSize, termRef]);
+
+  return useMemo(
+    () => ({ fixProgramWidth: () => fixProgramWidthRef.current() }),
+    [],
+  );
 }
