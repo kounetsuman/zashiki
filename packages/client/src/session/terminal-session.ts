@@ -68,7 +68,7 @@ export class TerminalSession {
   private started = false;
   /** State where no terminal is attached because there are 0 cockpit terminals (suppresses respawn). */
   private suspended = false;
-  /** Control went down while a term was held, or refused a send, so a select or resize may never have reached the server. */
+  /** Control went down while a term was held, or refused a send, so a resize may never have reached the server. */
   private viewStateUnsynced = false;
   private readonly dataListeners = new Set<(data: string) => void>();
   private readonly statusListeners = new Set<(s: TermAttachStatus) => void>();
@@ -188,7 +188,11 @@ export class TerminalSession {
     }
   }
 
-  /** Window switch. Carried over via cockpitTerminalId across reconnects too. */
+  /**
+   * Window switch. Carried over via cockpitTerminalId across reconnects too. Sent on the term socket so
+   * that keys typed after it reach the switched-to terminal; a socket that cannot take it is closing,
+   * and its reopen carries the selection in term.open.
+   */
   select(cockpitTerminalId: string): void {
     const switched = cockpitTerminalId !== this.cockpitTerminalId;
     this.cockpitTerminalId = cockpitTerminalId;
@@ -197,7 +201,7 @@ export class TerminalSession {
       return;
     }
     if (this.termId && this.status === "attached") {
-      this.sendViewState({
+      this.socket?.select({
         t: "term.select",
         termId: this.termId,
         cockpitTerminalId,
@@ -206,11 +210,11 @@ export class TerminalSession {
   }
 
   /**
-   * Sends a select or resize. One that control drops is not retried on its own; it is flagged so the
-   * whole view state is sent again once control reopens, since the server keeps the last one it saw.
+   * Sends a resize. One that control drops is not retried on its own; it is flagged so it is sent again
+   * once control reopens, since the server keeps the last one it saw.
    */
   private sendViewState(
-    msg: Extract<ClientMessage, { t: "term.select" | "term.resize" }>,
+    msg: Extract<ClientMessage, { t: "term.resize" }>,
   ): void {
     if (!this.options.control.send(msg)) this.viewStateUnsynced = true;
   }
@@ -225,13 +229,6 @@ export class TerminalSession {
       cols: this.cols,
       rows: this.rows,
     });
-    if (this.cockpitTerminalId !== null) {
-      this.sendViewState({
-        t: "term.select",
-        termId,
-        cockpitTerminalId: this.cockpitTerminalId,
-      });
-    }
   }
 
   /** Called from xterm.js's write-completion callback (chars = number of chars written). */
@@ -351,7 +348,7 @@ export class TerminalSession {
         // Reflect the window selected before attach (during opening)
         // (select-window is idempotent even if it was included in term.open)
         if (this.cockpitTerminalId !== null) {
-          this.sendViewState({
+          this.socket?.select({
             t: "term.select",
             termId,
             cockpitTerminalId: this.cockpitTerminalId,

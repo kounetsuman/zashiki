@@ -2,7 +2,11 @@ import type { ClientMessage } from "@zashiki/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ControlLike, ControlStatus } from "../ws/control.js";
-import type { TermSocketHandle, TermSocketHandlers } from "../ws/term.js";
+import type {
+  TermSelectMessage,
+  TermSocketHandle,
+  TermSocketHandlers,
+} from "../ws/term.js";
 import { TerminalSession } from "./terminal-session.js";
 
 class FakeControl implements ControlLike {
@@ -35,7 +39,12 @@ class FakeControl implements ControlLike {
 interface FakeTermSocket {
   termId: string;
   handlers: TermSocketHandlers;
-  handle: TermSocketHandle & { sent: string[]; closed: boolean };
+  handle: TermSocketHandle & {
+    sent: string[];
+    /** Keys and selects in the order they were sent. */
+    frames: (string | TermSelectMessage)[];
+    closed: boolean;
+  };
 }
 
 function setup(opts: { ackThresholdChars?: number } = {}) {
@@ -46,11 +55,18 @@ function setup(opts: { ackThresholdChars?: number } = {}) {
     control,
     openTermSocket: (termId, handlers) => {
       const sent: string[] = [];
+      const frames: (string | TermSelectMessage)[] = [];
       const handle = {
         sent,
+        frames,
         closed: false,
         send: (data: string) => {
           sent.push(data);
+          frames.push(data);
+          return true;
+        },
+        select: (msg: TermSelectMessage) => {
+          frames.push(msg);
           return true;
         },
         close(): void {
@@ -157,38 +173,39 @@ describe("TerminalSession", () => {
     ]);
   });
 
-  it("resends a select that control could not send once control reopens", () => {
+  it("sends a select on the term socket, in order with the keys typed around it", () => {
     const { control, sockets, session } = setup();
     session.start(80, 24);
     sockets[0]?.handlers.onOpen?.();
-    session.select("@1");
+
+    session.input("n");
+    session.select("@2");
+    session.input("y\r");
+    expect(sockets[0]?.handle.frames).toEqual([
+      "n",
+      { t: "term.select", termId: "term-1", cockpitTerminalId: "@2" },
+      "y\r",
+    ]);
+    expect(sentOfType(control, "term.select")).toHaveLength(0);
+  });
+
+  it("switches while control is down, and does not resend the selection when control reopens", () => {
+    const { control, sockets, session } = setup();
+    session.start(80, 24);
+    sockets[0]?.handlers.onOpen?.();
     control.sent.length = 0;
 
     control.sendResult = false;
     control.setStatus("closed");
     session.select("@2");
-    session.select("@3");
-    expect(sentOfType(control, "term.select")).toHaveLength(0);
+    expect(sockets[0]?.handle.frames).toEqual([
+      { t: "term.select", termId: "term-1", cockpitTerminalId: "@2" },
+    ]);
 
     control.sendResult = true;
     control.setStatus("open");
-    expect(sentOfType(control, "term.select")).toEqual([
-      { t: "term.select", termId: "term-1", cockpitTerminalId: "@3" },
-    ]);
-  });
-
-  it("resends the selection after control drops, even when the last send looked delivered", () => {
-    const { control, sockets, session } = setup();
-    session.start(80, 24);
-    sockets[0]?.handlers.onOpen?.();
-    session.select("@2");
-    control.sent.length = 0;
-
-    control.setStatus("closed");
-    control.setStatus("open");
-    expect(sentOfType(control, "term.select")).toEqual([
-      { t: "term.select", termId: "term-1", cockpitTerminalId: "@2" },
-    ]);
+    expect(sentOfType(control, "term.select")).toHaveLength(0);
+    expect(sockets[0]?.handle.frames).toHaveLength(1);
   });
 
   it("resends a resize that control could not send once control reopens", () => {
@@ -208,7 +225,7 @@ describe("TerminalSession", () => {
     ]);
   });
 
-  it("resends a select chosen before attach that control refused when the term socket opened", () => {
+  it("sends a select chosen before attach once the term socket opens, even while control is down", () => {
     const { control, sockets, session } = setup();
     session.start(80, 24);
     session.select("@3");
@@ -216,11 +233,7 @@ describe("TerminalSession", () => {
     control.sendResult = false;
     control.setStatus("closed");
     sockets[0]?.handlers.onOpen?.();
-    expect(sentOfType(control, "term.select")).toHaveLength(0);
-
-    control.sendResult = true;
-    control.setStatus("open");
-    expect(sentOfType(control, "term.select")).toEqual([
+    expect(sockets[0]?.handle.frames).toEqual([
       { t: "term.select", termId: "term-1", cockpitTerminalId: "@3" },
     ]);
   });
@@ -241,7 +254,7 @@ describe("TerminalSession", () => {
     session.start(80, 24);
     sockets[0]?.handlers.onOpen?.();
     session.select("@5");
-    expect(sentOfType(control, "term.select")).toEqual([
+    expect(sockets[0]?.handle.frames).toEqual([
       { t: "term.select", termId: "term-1", cockpitTerminalId: "@5" },
     ]);
 
@@ -349,13 +362,13 @@ describe("TerminalSession", () => {
   });
 
   it("a window selected before attach is sent via term.select on attach completion", () => {
-    const { control, sockets, session } = setup();
+    const { sockets, session } = setup();
     session.start(80, 24);
     session.select("@7"); // still opening (before socket open)
-    expect(sentOfType(control, "term.select")).toHaveLength(0);
+    expect(sockets[0]?.handle.frames).toHaveLength(0);
 
     sockets[0]?.handlers.onOpen?.();
-    expect(sentOfType(control, "term.select")).toEqual([
+    expect(sockets[0]?.handle.frames).toEqual([
       { t: "term.select", termId: "term-1", cockpitTerminalId: "@7" },
     ]);
   });

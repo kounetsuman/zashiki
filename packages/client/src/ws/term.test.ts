@@ -75,4 +75,41 @@ describe("openTermSocket", () => {
     instances[0]?.emitClose(1000);
     expect(codes).toHaveLength(0);
   });
+
+  it("sends keys as text frames and a select as a binary term.select frame, in call order", () => {
+    const { create, instances } = fakeWebSocketFactory();
+    const handle = openTermSocket("ws://test", {}, create);
+    instances[0]?.emitOpen();
+    const order: string[] = [];
+    const ws = instances[0];
+    if (!ws) throw new Error("no socket");
+    const send = ws.send.bind(ws);
+    ws.send = (data) => {
+      order.push(typeof data === "string" ? "text" : "binary");
+      send(data);
+    };
+
+    handle.send("y");
+    handle.select({ t: "term.select", termId: "t1", cockpitTerminalId: "@2" });
+    handle.send("\r");
+
+    expect(order).toEqual(["text", "binary", "text"]);
+    expect(ws.sent).toEqual(["y", "\r"]);
+    expect(
+      ws.sentBinary.map((b) => JSON.parse(new TextDecoder().decode(b))),
+    ).toEqual([{ t: "term.select", termId: "t1", cockpitTerminalId: "@2" }]);
+  });
+
+  it("does not send a select before the socket is open", () => {
+    const { create, instances } = fakeWebSocketFactory();
+    const handle = openTermSocket("ws://test", {}, create);
+    expect(
+      handle.select({
+        t: "term.select",
+        termId: "t1",
+        cockpitTerminalId: "@2",
+      }),
+    ).toBe(false);
+    expect(instances[0]?.sentBinary).toEqual([]);
+  });
 });

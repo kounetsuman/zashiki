@@ -34,8 +34,9 @@ use std::sync::Arc;
 use axum::extract::ws::{CloseFrame, Message, WebSocket};
 use tokio::sync::broadcast::error::RecvError;
 
-use crate::control::ControlServices;
-use crate::pty_host::PtySession;
+use crate::control::{trigger_refresh, ControlServices};
+use crate::protocol::ClientMessage;
+use crate::pty_host::{PtySession, Subscription};
 use crate::term_registry::AttachOutcome;
 
 /// UTF-16 code-unit count of an outgoing binary frame (the unit matches the client's term.ack on both
@@ -110,7 +111,7 @@ pub async fn attach_owned_term(mut socket: WebSocket, term_id: String, services:
 
     // If unbound (term.open had no cockpitTerminalId), wait for a term.select bind. Once bound, session_id
     // becomes a real sid and `resolve_bound_session` returns Some.
-    let session = match resolve_bound_session(&term_id, &services).await {
+    let session = match resolve_bound_session(&mut socket, &term_id, &services).await {
         Some(session) => session,
         None => {
             // Not bound within the deadline, or the bind target PTY is gone. Release so the termId does
@@ -126,9 +127,11 @@ pub async fn attach_owned_term(mut socket: WebSocket, term_id: String, services:
 }
 
 /// Wait until the term registry's session_id is bound (becomes non-empty) and return the bound
-/// PtySession. Returns immediately if already bound. None on deadline expiry or if the bind target PTY
-/// is absent.
+/// PtySession. Returns immediately if already bound. None on deadline expiry, when the socket closes, or
+/// if the bind target PTY is absent. The bind comes from either socket; keys sent before it have no
+/// terminal to go to and are dropped.
 async fn resolve_bound_session(
+    socket: &mut WebSocket,
     term_id: &str,
     services: &ControlServices,
 ) -> Option<Arc<PtySession>> {
@@ -142,9 +145,39 @@ async fn resolve_bound_session(
         if !session_id.is_empty() {
             return services.sessions.get(&session_id).await;
         }
-        if tokio::time::timeout_at(deadline, notified).await.is_err() {
-            return None;
+        tokio::select! {
+            _ = tokio::time::sleep_until(deadline) => return None,
+            _ = notified => {}
+            incoming = socket.recv() => match incoming {
+                Some(Ok(Message::Binary(frame))) => {
+                    if let Some(sid) = selection_in(&frame, term_id) {
+                        record_selection(services, term_id, &sid);
+                    }
+                }
+                Some(Ok(Message::Close(_))) | Some(Err(_)) | None => return None,
+                Some(Ok(_)) => {}
+            },
         }
+    }
+}
+
+/// The terminal a binary frame on the term socket selects, when it is a `term.select` for this term.
+/// The client sends it here rather than on the control socket so that it is ordered against the keys
+/// typed around it.
+fn selection_in(frame: &[u8], term_id: &str) -> Option<String> {
+    match serde_json::from_slice(frame).ok()? {
+        ClientMessage::TermSelect {
+            term_id: target,
+            cockpit_terminal_id,
+        } if target == term_id => Some(cockpit_terminal_id),
+        _ => None,
+    }
+}
+
+/// Records a select that arrived on the term socket the way the control socket's `term.select` does.
+fn record_selection(services: &ControlServices, term_id: &str, sid: &str) {
+    if services.terms.lock().unwrap().rebind_session(term_id, sid) {
+        trigger_refresh(services);
     }
 }
 
@@ -218,6 +251,88 @@ fn arm_release(at: &mut Option<tokio::time::Instant>, grace: std::time::Duration
     }
 }
 
+/// The session a bridge forwards keys to and output from.
+struct Bound {
+    sid: String,
+    session: Arc<PtySession>,
+    sub: Subscription,
+    /// Set once the session's output stream closes; see the `RecvError::Closed` arm of `run_bridge`.
+    ended: bool,
+}
+
+impl Bound {
+    /// Subscribes to `session` at the term's size and restores its screen and history on the client.
+    /// Err on send failure; on success also returns the pause state after the restore.
+    async fn attach(
+        socket: &mut WebSocket,
+        services: &ControlServices,
+        term_id: &str,
+        sid: String,
+        session: Arc<PtySession>,
+    ) -> Result<(Self, bool), ()> {
+        apply_term_size(&session, services, term_id);
+        let mut sub = session.subscribe();
+        let replay = std::mem::take(&mut sub.replay);
+        let formatted = session.screen_formatted();
+        let paused = send_restore(socket, services, term_id, replay, formatted).await?;
+        Ok((
+            Self {
+                sid,
+                session,
+                sub,
+                ended: false,
+            },
+            paused,
+        ))
+    }
+}
+
+/// Whether keys may be written to the bound session after following the client's selection.
+enum Followed {
+    Bound,
+    /// The selected terminal has no session, so there is nothing to type into.
+    Missing,
+}
+
+/// Moves the bridge onto the terminal the client selected last, if it is not there yet. A select on
+/// the control socket lands in the term registry before the bridge wakes for it, so keys must not be
+/// written until this has run. `even_if_same_id` also rebinds when a restart has replaced the session
+/// behind an unchanged id. Err on send failure.
+async fn follow_selection(
+    socket: &mut WebSocket,
+    services: &ControlServices,
+    term_id: &str,
+    bound: &mut Bound,
+    paused: &mut bool,
+    release_at: &mut Option<tokio::time::Instant>,
+    even_if_same_id: bool,
+) -> Result<Followed, ()> {
+    let sid = services
+        .terms
+        .lock()
+        .unwrap()
+        .session_id(term_id)
+        .unwrap_or_default();
+    if sid == bound.sid && !even_if_same_id {
+        return Ok(Followed::Bound);
+    }
+    if sid.is_empty() {
+        return Ok(Followed::Missing);
+    }
+    let Some(next) = services.sessions.get(&sid).await else {
+        return Ok(Followed::Missing);
+    };
+    if sid == bound.sid && Arc::ptr_eq(&next, &bound.session) {
+        return Ok(Followed::Bound);
+    }
+    let (next_bound, next_paused) = Bound::attach(socket, services, term_id, sid, next).await?;
+    *bound = next_bound;
+    *paused = next_paused;
+    // The term has a session again, so nothing is waiting to be released.
+    *release_at = None;
+    Ok(Followed::Bound)
+}
+
 /// The main loop: subscribe -> initial restore (raw ring replay + redraw sequence) -> then run
 /// live/input/backpressure/heartbeat. Because an owned PTY's attach target can be swapped on a tab switch
 /// (term.select), watch for session_id changes via `bind_notify`; on change, re-subscribe to the new PTY
@@ -225,22 +340,20 @@ fn arm_release(at: &mut Option<tokio::time::Instant>, grace: std::time::Duration
 async fn run_bridge(
     socket: &mut WebSocket,
     term_id: &str,
-    mut session: Arc<PtySession>,
+    session: Arc<PtySession>,
     services: &ControlServices,
 ) {
-    // On attach, align the PTY to the TermEntry's real size (independent of any resize message).
-    apply_term_size(&session, services, term_id);
-    let mut sub = session.subscribe();
-    // Restore the initial screen and history in order: raw ring replay (rebuilds scrollback), then the
-    // current screen's redraw sequence.
-    let replay = std::mem::take(&mut sub.replay);
-    let formatted = session.screen_formatted();
-    if send_restore(socket, services, term_id, replay, formatted)
-        .await
-        .is_err()
+    let sid = services
+        .terms
+        .lock()
+        .unwrap()
+        .session_id(term_id)
+        .unwrap_or_default();
+    let (mut bound, mut paused) = match Bound::attach(socket, services, term_id, sid, session).await
     {
-        return;
-    }
+        Ok(attached) => attached,
+        Err(()) => return,
+    };
 
     let mut heartbeat = tokio::time::interval_at(
         tokio::time::Instant::now() + services.heartbeat,
@@ -248,8 +361,6 @@ async fn run_bridge(
     );
     heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut alive = true;
-    // Set once the session's output stream closes; see the `RecvError::Closed` arm below.
-    let mut ended = false;
     // When to let go of a term whose session is gone; see `arm_release`.
     let mut release_at: Option<tokio::time::Instant> = None;
     let release_grace = RELEASE_GRACE.min(services.heartbeat);
@@ -260,20 +371,12 @@ async fn run_bridge(
         .unwrap()
         .resume_notify(term_id)
         .unwrap_or_else(|| Arc::new(tokio::sync::Notify::new()));
-    // The sid currently subscribed to. Re-subscribe if term.select swaps in a different sid.
-    let mut bound_sid = services
-        .terms
-        .lock()
-        .unwrap()
-        .session_id(term_id)
-        .unwrap_or_default();
     let bind_notify = services
         .terms
         .lock()
         .unwrap()
         .bind_notify(term_id)
         .unwrap_or_else(|| Arc::new(tokio::sync::Notify::new()));
-    let mut paused = false;
 
     loop {
         let release_deadline = release_at;
@@ -312,17 +415,13 @@ async fn run_bridge(
                         // socket in that gap is the reconnect-and-replay this bridge stays open to
                         // avoid.
                         None => arm_release(&mut release_at, release_grace),
-                        Some(current) if !Arc::ptr_eq(&current, &session) => {
+                        Some(current) if !Arc::ptr_eq(&current, &bound.session) => {
                             release_at = None;
-                            bound_sid = current_sid;
-                            session = current;
-                            apply_term_size(&session, services, term_id);
-                            sub = session.subscribe();
-                            ended = false;
-                            let replay = std::mem::take(&mut sub.replay);
-                            let formatted = session.screen_formatted();
-                            match send_restore(socket, services, term_id, replay, formatted).await {
-                                Ok(p) => paused = p,
+                            match Bound::attach(socket, services, term_id, current_sid, current).await {
+                                Ok((next_bound, next_paused)) => {
+                                    bound = next_bound;
+                                    paused = next_paused;
+                                }
                                 Err(()) => break,
                             }
                         }
@@ -338,7 +437,7 @@ async fn run_bridge(
                 }
             }
             // Always drain live output (even while paused, drain and discard = never stall the PTY itself).
-            live = sub.receiver.recv(), if !ended => match live {
+            live = bound.sub.receiver.recv(), if !bound.ended => match live {
                 Ok(chunk) => {
                     if paused {
                         // Discard while paused. On resume, resend the current screen to reconcile (the
@@ -356,9 +455,9 @@ async fn run_bridge(
                 // replay is not resent here (it would duplicate scrollback the client holds), so cloning
                 // the full unbounded history via subscribe() would be pure waste under the lock.
                 Err(RecvError::Lagged(_)) => {
-                    sub.receiver = session.resubscribe();
+                    bound.sub.receiver = bound.session.resubscribe();
                     if !paused {
-                        let formatted = session.screen_formatted();
+                        let formatted = bound.session.screen_formatted();
                         if !formatted.is_empty() {
                             let units = utf16_units(&formatted);
                             if socket.send(Message::Binary(formatted)).await.is_err() {
@@ -377,7 +476,7 @@ async fn run_bridge(
                 // A terminal whose process ended on its own closes its stream too and stays registered,
                 // so the stream closing cannot be the signal on its own.
                 Err(RecvError::Closed) => {
-                    ended = true;
+                    bound.ended = true;
                     let current_sid = services
                         .terms
                         .lock()
@@ -395,7 +494,7 @@ async fn run_bridge(
             _ = resume_notify.notified() => {
                 let now_paused = services.terms.lock().unwrap().is_paused(term_id);
                 if paused && !now_paused {
-                    let formatted = session.screen_formatted();
+                    let formatted = bound.session.screen_formatted();
                     if !formatted.is_empty() {
                         let units = utf16_units(&formatted);
                         if socket.send(Message::Binary(formatted)).await.is_err() {
@@ -407,79 +506,64 @@ async fn run_bridge(
                 }
                 paused = now_paused;
             }
-            // If a tab switch (term.select) swaps the attach-target sid, re-subscribe to the new PTY and
-            // resend the current screen (redraw sequence) to switch the display. Ignore notifications for
-            // the same sid (no swap).
+            // A tab switch (term.select) swapped the attach-target sid. Re-selecting the same id after a
+            // restart is the user asking for the new session back, so that rebinds too instead of
+            // waiting out the heartbeat.
             _ = bind_notify.notified() => {
-                let next_sid = services
-                    .terms
-                    .lock()
-                    .unwrap()
-                    .session_id(term_id)
-                    .unwrap_or_default();
-                if next_sid.is_empty() {
-                    continue;
-                }
-                let Some(next_session) = services.sessions.get(&next_sid).await else {
-                    // The swap-target PTY is gone (already closed, etc.). Do not switch; keep the current
-                    // state.
-                    continue;
-                };
-                // Same id is not the same session after a restart: re-selecting the tab is the user
-                // asking for it back, so take the chance to rebind instead of making them wait out the
-                // heartbeat.
-                if next_sid == bound_sid && Arc::ptr_eq(&next_session, &session) {
-                    continue;
-                }
-                bound_sid = next_sid;
-                session = next_session;
-                // The term has a session again, so nothing is waiting to be released.
-                release_at = None;
-                // Align the swap-target PTY to the TermEntry's real size too (so size stays consistent
-                // after a tab switch).
-                apply_term_size(&session, services, term_id);
-                sub = session.subscribe();
-                // The client reuses one term slot for every Cockpit Terminal, so this arm also runs
-                // after switching away from one that ended. Without clearing the flag, the live-output
-                // branch would stay disabled and the newly bound terminal would never echo.
-                ended = false;
-                // On tab reopen/switch too, rebuild the new PTY's scrollback: raw ring replay -> current
-                // screen.
-                let replay = std::mem::take(&mut sub.replay);
-                let formatted = session.screen_formatted();
-                match send_restore(socket, services, term_id, replay, formatted).await {
-                    Ok(p) => paused = p,
-                    Err(()) => break,
+                if follow_selection(socket, services, term_id, &mut bound, &mut paused, &mut release_at, true)
+                    .await
+                    .is_err()
+                {
+                    break;
                 }
             }
-            incoming = socket.recv() => match incoming {
-                // Route input through the sole writer owner PtySession::write_input (never create a
-                // second writer).
-                Some(Ok(Message::Binary(data))) => {
-                    alive = true;
+            incoming = socket.recv() => {
+                let keys = match incoming {
+                    Some(Ok(Message::Binary(frame))) => {
+                        alive = true;
+                        if let Some(sid) = selection_in(&frame, term_id) {
+                            record_selection(services, term_id, &sid);
+                            if follow_selection(socket, services, term_id, &mut bound, &mut paused, &mut release_at, true)
+                                .await
+                                .is_err()
+                            {
+                                break;
+                            }
+                            continue;
+                        }
+                        frame
+                    }
+                    // The frame type the client actually sends for keystrokes.
+                    Some(Ok(Message::Text(text))) => {
+                        alive = true;
+                        text.into_bytes()
+                    }
+                    Some(Ok(Message::Pong(_))) => {
+                        alive = true;
+                        continue;
+                    }
+                    Some(Ok(Message::Close(_))) | None => break,
+                    Some(Ok(_)) => continue,
+                    Some(Err(_)) => break,
+                };
+                match follow_selection(socket, services, term_id, &mut bound, &mut paused, &mut release_at, false).await {
+                    Err(()) => break,
+                    Ok(Followed::Missing) => {
+                        tracing::debug!("zashiki-server: {term_id} の選択先が無いため入力を破棄しました");
+                    }
                     // Nothing to type into once the session has ended, and a pty master whose child is
                     // gone answers a write with EIO. Dropping the keystroke keeps the bridge alive:
                     // ending it here is what put the client in a reconnect loop, and latching `ended`
                     // on a write error would be a state whose exit condition is stricter than its
                     // entry. The stream closing is what marks a session ended — which can lag the
                     // child's death by a poll, so a failure here is logged rather than lost.
-                    if !ended {
-                        note_dead_pty(term_id, &session, &data);
+                    Ok(Followed::Bound) => {
+                        if !bound.ended {
+                            note_dead_pty(term_id, &bound.session, &keys);
+                        }
                     }
                 }
-                Some(Ok(Message::Text(text))) => {
-                    alive = true;
-                    // The frame type the client actually sends for keystrokes; same reasoning as the
-                    // binary arm above.
-                    if !ended {
-                        note_dead_pty(term_id, &session, text.as_bytes());
-                    }
-                }
-                Some(Ok(Message::Pong(_))) => alive = true,
-                Some(Ok(Message::Close(_))) | None => break,
-                Some(Ok(_)) => {}
-                Some(Err(_)) => break,
-            },
+            }
         }
     }
     // The PTY itself is shared with other subscribers/the poller, so we do not kill it here.
@@ -1259,6 +1343,158 @@ mod tests {
             session2.screen_size(),
             (40, 120),
             "張り替え先 PTY が TermEntry サイズ(120x40)へ resize されない"
+        );
+    }
+
+    fn select_frame(term_id: &str, sid: &str) -> tokio_tungstenite::tungstenite::Message {
+        let json =
+            serde_json::json!({"t": "term.select", "termId": term_id, "cockpitTerminalId": sid});
+        tokio_tungstenite::tungstenite::Message::Binary(json.to_string().into_bytes())
+    }
+
+    fn history(session: &PtySession) -> String {
+        String::from_utf8_lossy(&session.subscribe().replay).into_owned()
+    }
+
+    /// Waits until `marker` shows up in `to`'s output, then checks it never reached `not_to`.
+    async fn assert_routed(marker: &str, to: &PtySession, not_to: &PtySession) {
+        for _ in 0..100 {
+            if history(to).contains(marker) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(
+            history(to).contains(marker),
+            "{marker} did not reach the selected terminal"
+        );
+        assert!(
+            !history(not_to).contains(marker),
+            "{marker} reached the terminal being left"
+        );
+    }
+
+    /// A select sent on the term socket orders against the keys around it, so keys typed right after
+    /// switching cannot overtake the switch the way they can across two sockets.
+    #[tokio::test]
+    async fn keys_sent_right_after_a_select_on_the_term_socket_reach_the_selected_terminal() {
+        use futures_util::SinkExt;
+        use tokio_tungstenite::tungstenite::Message as TMsg;
+        let services = services_with_pty("t1", "sess-1", cat_cfg()).await;
+        services
+            .sessions
+            .create("sess-2".to_string(), cat_cfg())
+            .await
+            .unwrap();
+        let one = services.sessions.get("sess-1").await.unwrap();
+        let two = services.sessions.get("sess-2").await.unwrap();
+        let terms = services.terms.clone();
+        let port = serve(services).await;
+        let mut ws = connect_term(port, "t1").await;
+
+        ws.send(select_frame("t1", "sess-2")).await.unwrap();
+        ws.send(TMsg::Text("to-two\n".into())).await.unwrap();
+        assert_routed("to-two", &two, &one).await;
+        assert!(
+            !history(&two).contains("term.select"),
+            "the select must not be typed"
+        );
+        assert_eq!(
+            terms.lock().unwrap().session_id("t1").as_deref(),
+            Some("sess-2")
+        );
+
+        ws.send(select_frame("t1", "sess-1")).await.unwrap();
+        ws.send(TMsg::Text("back-to-one\n".into())).await.unwrap();
+        assert_routed("back-to-one", &one, &two).await;
+    }
+
+    /// The select on the control socket has landed and the key is already waiting when the bridge next
+    /// looks: the key still goes to the selected terminal. The bridge is held on the term registry while
+    /// output it is forwarding is being accounted, so both are pending at once; which one it then
+    /// takes first is up to `select!`, hence the repetition.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[allow(clippy::await_holding_lock)]
+    async fn keys_arriving_while_the_bridge_rebinds_reach_the_selected_terminal() {
+        use futures_util::SinkExt;
+        use tokio_tungstenite::tungstenite::Message as TMsg;
+        let services = services_with_pty("t1", "sess-1", cat_cfg()).await;
+        services
+            .sessions
+            .create("sess-2".to_string(), cat_cfg())
+            .await
+            .unwrap();
+        let one = services.sessions.get("sess-1").await.unwrap();
+        let two = services.sessions.get("sess-2").await.unwrap();
+        let terms = services.terms.clone();
+        let port = serve(services).await;
+        let mut ws = connect_term(port, "t1").await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+
+        for i in 0..20 {
+            let (sid, from, to) = if i % 2 == 0 {
+                ("sess-2", &one, &two)
+            } else {
+                ("sess-1", &two, &one)
+            };
+            let held = terms.lock().unwrap();
+            from.write_input(format!("busy-{i}\n").as_bytes()).unwrap();
+            std::thread::sleep(Duration::from_millis(100));
+            let mut held = held;
+            assert!(held.rebind_session("t1", sid));
+            let marker = format!("key-{i}-");
+            ws.send(TMsg::Text(format!("{marker}\n"))).await.unwrap();
+            std::thread::sleep(Duration::from_millis(100));
+            drop(held);
+            assert_routed(&marker, to, from).await;
+        }
+    }
+
+    /// Keys selected for a terminal that no longer exists are dropped rather than typed into the one
+    /// being left.
+    #[tokio::test]
+    async fn keys_for_a_selected_terminal_that_is_gone_are_dropped() {
+        use futures_util::SinkExt;
+        use tokio_tungstenite::tungstenite::Message as TMsg;
+        let services = services_with_pty("t1", "sess-1", cat_cfg()).await;
+        let one = services.sessions.get("sess-1").await.unwrap();
+        let port = serve(services).await;
+        let mut ws = connect_term(port, "t1").await;
+
+        ws.send(select_frame("t1", "sess-gone")).await.unwrap();
+        ws.send(TMsg::Text("lost-key\n".into())).await.unwrap();
+        ws.send(select_frame("t1", "sess-1")).await.unwrap();
+        ws.send(TMsg::Text("kept-key\n".into())).await.unwrap();
+        for _ in 0..100 {
+            if history(&one).contains("kept-key") {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(history(&one).contains("kept-key"));
+        assert!(!history(&one).contains("lost-key"));
+    }
+
+    /// A term opened before any terminal was selected is bound by a select on its own socket, too.
+    #[tokio::test]
+    async fn attach_unbound_then_select_on_the_term_socket_streams_pty() {
+        use futures_util::SinkExt;
+        use tokio_tungstenite::tungstenite::Message as TMsg;
+        let services = services_with_pty("t1", "", cat_cfg()).await;
+        services
+            .sessions
+            .create("sess-1".to_string(), cat_cfg())
+            .await
+            .unwrap();
+        let port = serve(services).await;
+        let mut ws = connect_term(port, "t1").await;
+
+        ws.send(select_frame("t1", "sess-1")).await.unwrap();
+        ws.send(TMsg::Text("bound-echo\n".into())).await.unwrap();
+        let seen = recv_until(&mut ws, "bound-echo", 3000).await;
+        assert!(
+            seen.contains("bound-echo"),
+            "a select on the term socket should bind it: {seen:?}"
         );
     }
 }
