@@ -219,7 +219,10 @@ export function TerminalView({
             switchPreview.wait === null &&
             (switchPreview.shown ? switchPreview.past : pastScreen.past)
           }
-          onJumpToLatest={pastScreen.jumpToLatest}
+          onJumpToLatest={() => {
+            pastScreen.jumpToLatest();
+            switchPreview.handOver();
+          }}
           onWheel={pastScreen.scrollByWheel}
         />
         <SwitchLoadIndicator wait={switchPreview.wait} />

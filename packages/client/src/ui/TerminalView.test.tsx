@@ -609,6 +609,8 @@ describe("TerminalView", () => {
       switchTo("a");
       const tag = document.querySelector<HTMLButtonElement>(".past-screen-tag");
       if (!tag) throw new Error("tag not shown");
+      fireEvent.pointerDown(tag);
+      fireEvent.mouseDown(tag);
       fireEvent.click(tag);
       leaveAt(term, 0, 400);
       f.emitData(REPLAY);
@@ -999,6 +1001,23 @@ describe("TerminalView", () => {
       });
       expect(t.preview().written.at(-1)).toBe(cached);
       expect(document.querySelector(".past-screen")).not.toBeNull();
+    });
+
+    it("hands a screen left scrolled back over to the latest output when its tag is pressed", async () => {
+      const t = renderSwitching();
+      await t.replay("a", ["a$ ls", "notes.md"]);
+      t.term.buffer.active.viewportY = 0;
+      t.term.buffer.active.baseY = 1;
+      t.switchTo("b");
+      await t.replay("b", ["b$ make"]);
+      t.term.buffer.active.viewportY = t.term.buffer.active.baseY;
+      t.switchTo("a");
+      const tag = document.querySelector<HTMLButtonElement>(".past-screen-tag");
+      if (!tag) throw new Error("tag not shown");
+      fireEvent.pointerDown(tag);
+      fireEvent.click(tag);
+      await t.replay("a", ["a$ ls", "notes.md"]);
+      expect(t.shown()).toBe(false);
     });
 
     it("does not mark a cached screen left at the latest output", async () => {

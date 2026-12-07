@@ -86,6 +86,8 @@ const GIVE_UP_MS = SCROLL_RESTORE_WINDOW_MS;
 
 const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock"]);
 
+const PAST_SCREEN_TAG = ".past-screen-tag";
+
 /**
  * Shows each Cockpit Terminal's last screen the moment it is switched to, in a second terminal laid
  * over the shared one while the server rebuilds the switched-to history behind it. Scrolling or typing
@@ -113,6 +115,8 @@ export function useSwitchPreview({
   wait: LoadWait | null;
   /** The cached screen shown is one left scrolled back into its history. */
   past: boolean;
+  /** Hands over to the live terminal as soon as its history is rebuilt. */
+  handOver(): void;
 } {
   const [shown, setShown] = useState(false);
   const [scrolledBack, setScrolledBack] = useState(false);
@@ -317,7 +321,12 @@ export function useSwitchPreview({
       if (e.metaKey || MODIFIER_KEYS.has(e.key)) return;
       interact("live");
     };
-    const onPointerDown = (): void => interact("live");
+    // The past-screen tag hands over on its click; taking the press would hide it before the click.
+    const onPointerDown = (e: PointerEvent): void => {
+      if (e.target instanceof Element && e.target.closest(PAST_SCREEN_TAG))
+        return;
+      interact("live");
+    };
     stack.addEventListener("wheel", onWheel, { capture: true, passive: false });
     stack.addEventListener("keydown", onKeyDown, { capture: true });
     stack.addEventListener("pointerdown", onPointerDown, { capture: true });
@@ -341,5 +350,7 @@ export function useSwitchPreview({
     [],
   );
 
-  return { wiring, shown, wait, past: shown && scrolledBack };
+  const handOver = useCallback((): void => interact("live"), [interact]);
+
+  return { wiring, shown, wait, past: shown && scrolledBack, handOver };
 }
