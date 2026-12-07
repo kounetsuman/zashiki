@@ -15,6 +15,7 @@ function shownAfter(...events: ProgramWidthNoticeEvent[]): boolean {
 const MISMATCH = { kind: "checked", mismatch: true } as const;
 const FINE = { kind: "checked", mismatch: false } as const;
 const DISMISSED = { kind: "dismissed" } as const;
+const SWITCHED = { kind: "terminalSwitched" } as const;
 
 describe("program width notice", () => {
   it("shows while the screen shows the mismatch", () => {
@@ -32,5 +33,10 @@ describe("program width notice", () => {
 
   it("shows again for a mismatch that comes back after the screen was fine", () => {
     expect(shownAfter(MISMATCH, DISMISSED, FINE, MISMATCH)).toBe(true);
+  });
+
+  it("starts over for the terminal switched to", () => {
+    expect(shownAfter(MISMATCH, SWITCHED)).toBe(false);
+    expect(shownAfter(MISMATCH, DISMISSED, SWITCHED, MISMATCH)).toBe(true);
   });
 });

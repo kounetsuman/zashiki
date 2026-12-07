@@ -203,6 +203,11 @@ export function TerminalView({
     (mismatch: boolean): void => noteWidth({ kind: "checked", mismatch }),
     [],
   );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: switching terminals is what starts the notice over.
+  useEffect(
+    () => noteWidth({ kind: "terminalSwitched" }),
+    [cockpitTerminalId, session],
+  );
 
   const exitConfirm =
     pendingExit !== null && pendingExit.claudeTerminalId === claudeTerminalId

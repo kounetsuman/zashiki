@@ -327,15 +327,16 @@ export function useXtermTerminal({
     // the shared window is taken by another window/client, the current view's size hasn't changed,
     // so we can't reclaim it without firing on the same value. Don't fire before start or when
     // unmeasured (avoid crushing the shared window with a tiny/unsettled size; reuses the lower-bound check).
-    const reassertSize = (): void => {
-      if (!started) return;
+    const reassertSize = (): boolean => {
+      if (!started) return false;
       const size = measure();
-      if (!size) return;
+      if (!size) return false;
       reportSize(size);
       lastCols = size.cols;
       lastRows = size.rows;
       term.resize(size.cols, size.rows);
       session.resize(size.cols, size.rows);
+      return true;
     };
     reassertSizeRef.current = reassertSize;
     applySizeRef.current = applySize;
@@ -347,19 +348,21 @@ export function useXtermTerminal({
       if (!activeRef.current || replaysInFlight.current > 0) return;
       onProgramWiderThanViewRef.current?.(showsProgramWiderThanView(term));
     };
+    // Not pushed back by later output: a working Claude Code redraws its spinner without pause.
     const scheduleWidthCheck = (): void => {
-      if (widthCheckTimer !== null) clearTimeout(widthCheckTimer);
+      if (widthCheckTimer !== null) return;
       widthCheckTimer = setTimeout(checkProgramWidth, WIDTH_CHECK_SETTLE_MS);
     };
     fixProgramWidthRef.current = (): void => {
-      reassertSize();
       onProgramWiderThanViewRef.current?.(false);
+      term.focus();
+      if (!reassertSize()) return;
+      const fixing = shownCockpitTerminalId.current;
       if (redrawKeyTimer !== null) clearTimeout(redrawKeyTimer);
       redrawKeyTimer = setTimeout(() => {
         redrawKeyTimer = null;
-        session.input(REDRAW_KEY);
+        if (shownCockpitTerminalId.current === fixing) sendInput(REDRAW_KEY);
       }, REDRAW_AFTER_RESIZE_MS);
-      term.focus();
     };
     // Opened hidden, xterm measures its cells only once it is shown and draws, so fit after that.
     activateRef.current = (): void => {

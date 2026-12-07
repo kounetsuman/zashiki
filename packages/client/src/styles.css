@@ -2146,7 +2146,8 @@ textarea {
 .program-width-notice {
   position: absolute;
   top: 12px;
-  right: 24px;
+  left: 50%;
+  transform: translateX(-50%);
   display: flex;
   align-items: center;
   gap: 8px;
