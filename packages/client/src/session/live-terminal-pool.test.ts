@@ -4,10 +4,22 @@ import {
   LiveTerminalPool,
   type LiveTerminalSession,
 } from "./live-terminal-pool.js";
+import type { TermAttachStatus } from "./terminal-session.js";
 
-function fakeSession(): LiveTerminalSession & { selected: string | null } {
+function fakeSession(): LiveTerminalSession & {
+  selected: string | null;
+  setStatus(s: TermAttachStatus): void;
+} {
+  const statusListeners = new Set<(s: TermAttachStatus) => void>();
   return {
     selected: null,
+    setStatus(s) {
+      for (const fn of statusListeners) fn(s);
+    },
+    onStatus(fn) {
+      statusListeners.add(fn);
+      return () => statusListeners.delete(fn);
+    },
     select(id) {
       this.selected = id;
     },
@@ -110,5 +122,15 @@ describe("LiveTerminalPool", () => {
     pool.markLive("a");
     pool.show("a");
     expect(listener).toHaveBeenCalledTimes(2);
+  });
+
+  it("is no longer live once its connection drops, until its history is written again", () => {
+    const { pool, sessions } = setup();
+    pool.show("a");
+    pool.markLive("a");
+    sessions[0]?.setStatus("reconnecting");
+    expect(pool.isLive("a")).toBe(false);
+    pool.markLive("a");
+    expect(pool.isLive("a")).toBe(true);
   });
 });

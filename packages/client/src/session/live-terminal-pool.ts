@@ -2,11 +2,13 @@ import type { ServerMessage } from "@zashiki/shared";
 import { terminalsToRelease } from "../lib/live-terminals.js";
 import type { TerminalViewSession } from "../ui/TerminalView.js";
 import { type RecoverableTerm, recoverTerm } from "./term-recovery.js";
+import type { TermAttachStatus } from "./terminal-session.js";
 
 export interface LiveTerminalSession
   extends TerminalViewSession,
     RecoverableTerm {
   select(cockpitTerminalId: string): void;
+  onStatus(fn: (s: TermAttachStatus) => void): () => void;
   dispose(): void;
 }
 
@@ -21,6 +23,7 @@ interface Entry {
   terminal: LiveTerminal;
   lastShown: number;
   cells: number;
+  offStatus: () => void;
 }
 
 /**
@@ -69,6 +72,9 @@ export class LiveTerminalPool {
       terminal: { cockpitTerminalId, session, live: false },
       lastShown: now,
       cells: 0,
+      offStatus: session.onStatus((status) => {
+        if (status !== "attached") this.markNotLive(cockpitTerminalId);
+      }),
     });
     this.releaseOverBudget(true);
   }
@@ -77,6 +83,13 @@ export class LiveTerminalPool {
     const entry = this.entries.get(cockpitTerminalId);
     if (!entry || entry.terminal.live) return;
     entry.terminal = { ...entry.terminal, live: true };
+    this.publish();
+  }
+
+  private markNotLive(cockpitTerminalId: string): void {
+    const entry = this.entries.get(cockpitTerminalId);
+    if (!entry?.terminal.live) return;
+    entry.terminal = { ...entry.terminal, live: false };
     this.publish();
   }
 
@@ -114,7 +127,9 @@ export class LiveTerminalPool {
   }
 
   private release(cockpitTerminalId: string): void {
-    this.entries.get(cockpitTerminalId)?.terminal.session.dispose();
+    const entry = this.entries.get(cockpitTerminalId);
+    entry?.offStatus();
+    entry?.terminal.session.dispose();
     this.entries.delete(cockpitTerminalId);
   }
 
