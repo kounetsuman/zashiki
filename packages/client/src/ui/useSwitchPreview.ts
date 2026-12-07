@@ -248,12 +248,18 @@ export function useSwitchPreview({
     ): void => {
       preview.resize(cols, rows);
       const asked = ++paintRef.current.asked;
+      const typedBefore = echoRef.current.length;
+      const isLatest = (): boolean => paintRef.current.asked === asked;
       const drawn = (): void => {
+        if (!isLatest()) return;
+        const typedMeanwhile = echoRef.current.slice(typedBefore);
+        if (typedMeanwhile) preview.write(typedMeanwhile);
         paintRef.current.drawn = asked;
         onDrawn?.();
         publish();
       };
       preview.write(text, () => {
+        if (!isLatest()) return;
         if (
           !shownSize ||
           (shownSize.cols === cols && shownSize.rows === rows)
@@ -264,12 +270,16 @@ export function useSwitchPreview({
         // Resized with its cursor on the last row, the screen keeps its bottom row at the bottom.
         const { cursorX, cursorY } = preview.buffer.active;
         preview.write(`\x1b[${rows};1H`, () => {
-          preview.resize(shownSize.cols, shownSize.rows);
-          const y = Math.min(
-            Math.max(cursorY + shownSize.rows - rows, 0),
-            shownSize.rows - 1,
-          );
-          preview.write(`\x1b[${y + 1};${cursorX + 1}H`, drawn);
+          // xterm re-parses the chunk it is in the middle of when resized inside a write callback.
+          queueMicrotask(() => {
+            if (!isLatest()) return;
+            preview.resize(shownSize.cols, shownSize.rows);
+            const y = Math.min(
+              Math.max(cursorY + shownSize.rows - rows, 0),
+              shownSize.rows - 1,
+            );
+            preview.write(`\x1b[${y + 1};${cursorX + 1}H`, drawn);
+          });
         });
       });
     },
@@ -318,7 +328,8 @@ export function useSwitchPreview({
         if (stateRef.current.phase === "live") return;
         const echo = dimmedEcho(data);
         echoRef.current += echo;
-        if (echo) previewTermRef.current?.write(echo);
+        const painting = paintRef.current.drawn !== paintRef.current.asked;
+        if (echo && !painting) previewTermRef.current?.write(echo);
         interact("live");
       },
       currentScreen({ cockpitTerminalId, size, contents }) {

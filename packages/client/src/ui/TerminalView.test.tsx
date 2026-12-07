@@ -1007,6 +1007,43 @@ describe("TerminalView", () => {
       },
     );
 
+    const tallerScreen = (id: string, text: string): string =>
+      `${RESTORE}\x1b]7790;screen;80;30;${id};${btoa(text)}\x07`;
+
+    it("does not finish an older paint of the cover over a newer one", async () => {
+      const { f, switchTo, preview } = await leaveAForB();
+      switchTo("a");
+      preview().deferWrites = true;
+      await act(async () => {
+        f.emitData(tallerScreen("a", "a$ now"));
+      });
+      switchTo("b");
+      const paintedB = preview().written.length;
+      await act(async () => {
+        preview().flushWrites();
+      });
+      await act(async () => {
+        preview().flushWrites();
+      });
+      expect(preview().written.slice(paintedB)).not.toContain("\x1b[30;1H");
+    });
+
+    it("shows keys typed while the current screen is being fitted after it, where the cursor ends", async () => {
+      const { f, term, switchTo, preview } = await leaveAForB();
+      switchTo("a");
+      preview().deferWrites = true;
+      await act(async () => {
+        f.emitData(tallerScreen("a", "a$ "));
+      });
+      act(() => term.emitData("x"));
+      for (let i = 0; i < 3; i++) {
+        await act(async () => {
+          preview().flushWrites();
+        });
+      }
+      expect(preview().written.at(-1)).toBe("\x1b[2mx\x1b[22m");
+    });
+
     it("does not take the current screen of another terminal", async () => {
       const { f, switchTo, replay, preview, shown } = await leaveAForB();
       switchTo("a");
