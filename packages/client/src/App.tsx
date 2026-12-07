@@ -193,6 +193,11 @@ import type { ControlStatus } from "./ws/control.js";
 
 type ViewStorage = Pick<Storage, "getItem" | "setItem">;
 
+function LetGo({ letGo }: { letGo(): void }): null {
+  useEffect(() => letGo(), [letGo]);
+  return null;
+}
+
 function defaultViewStorage(): ViewStorage | null {
   return typeof localStorage === "undefined" ? null : localStorage;
 }
@@ -558,7 +563,11 @@ export function App({
   // A popped-out terminal is drawn by its own window, at its size; keeping it here would resize it.
   const poppedOutKnown = popOut === undefined || poppedOut.listed;
   useEffect(() => {
-    if (!live || !poppedOutKnown) return;
+    if (!live) return;
+    live.session.setCockpitTerminals(
+      new Set(cockpitTerminals.map((c) => c.cockpitTerminalId)),
+    );
+    if (!poppedOutKnown) return;
     const keep = new Set(
       cockpitTerminals
         .map((c) => c.cockpitTerminalId)
@@ -1649,7 +1658,10 @@ export function App({
                       ? activeSession.cockpitTerminalId
                       : null
                   }
-                  active={shownKept === undefined}
+                  active={
+                    shownKept === undefined &&
+                    selectedCockpitTerminalId !== null
+                  }
                   onSize={setTerminalSize}
                 />
               </ErrorBoundary>
@@ -1660,7 +1672,13 @@ export function App({
                 className="terminal-slot"
                 hidden={kept !== shownKept}
               >
-                <ErrorBoundary fallback={() => null}>
+                <ErrorBoundary
+                  fallback={() => (
+                    <LetGo
+                      letGo={() => live?.pool.forget(kept.cockpitTerminalId)}
+                    />
+                  )}
+                >
                   <TerminalView
                     session={kept.session}
                     cockpitTerminalId={kept.cockpitTerminalId}

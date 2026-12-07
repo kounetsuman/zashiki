@@ -44,6 +44,7 @@ import type { ControlStatus } from "./ws/control.js";
 const keptViews = vi.hoisted(
   () => new Map<string, { onLive(): void; onCells(cells: number): void }>(),
 );
+const crashingKeptViews = vi.hoisted(() => new Set<string>());
 vi.mock("./ui/TerminalView.js", () => ({
   TerminalView: ({
     focusNonce,
@@ -58,8 +59,11 @@ vi.mock("./ui/TerminalView.js", () => ({
     onLive?(): void;
     onCells?(cells: number): void;
   }) => {
-    if (onLive && onCells && cockpitTerminalId)
+    if (onLive && onCells && cockpitTerminalId) {
+      if (crashingKeptViews.has(cockpitTerminalId))
+        throw new Error("kept view crashed");
       keptViews.set(cockpitTerminalId, { onLive, onCells });
+    }
     return (
       <div
         data-testid="terminal-view"
@@ -2164,6 +2168,16 @@ describe("App terminals kept live", () => {
     expect(t.shownView()?.dataset.kept).toBe("@1");
   });
 
+  it("leaves every terminal inactive once no terminal is selected", () => {
+    const t = renderKeeping();
+    t.switchTo(ROW_TANGO);
+    act(() => keptViews.get("@1")?.onLive());
+    t.switchTo(ROW_ZASHIKI);
+    pressCmdW();
+    pressCmdW();
+    expect(t.shownView()).toBeUndefined();
+  });
+
   it("shows the main terminal for one not yet live", () => {
     const t = renderKeeping();
     t.switchTo(ROW_TANGO);
@@ -2211,6 +2225,21 @@ describe("App terminals kept live", () => {
     act(() => keptViews.get("@2")?.onCells((60 * MB) / 12));
     expect(t.liveSessions[0]?.dispose).toHaveBeenCalled();
     expect(t.liveSessions[1]?.dispose).not.toHaveBeenCalled();
+  });
+
+  it("lets go of a kept terminal whose view crashed", () => {
+    const quiet = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    const t = renderKeeping();
+    crashingKeptViews.add("@1");
+    try {
+      t.switchTo(ROW_TANGO);
+    } finally {
+      crashingKeptViews.clear();
+      quiet.mockRestore();
+    }
+    expect(t.liveSessions[0]?.dispose).toHaveBeenCalled();
   });
 
   it("lets go of a terminal once it is closed", () => {

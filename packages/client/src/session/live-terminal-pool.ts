@@ -2,11 +2,13 @@ import type { ServerMessage } from "@zashiki/shared";
 import { terminalsToRelease } from "../lib/live-terminals.js";
 import type { TerminalViewSession } from "../ui/TerminalView.js";
 import { type RecoverableTerm, recoverTerm } from "./term-recovery.js";
+import type { TermAttachStatus } from "./terminal-session.js";
 
 export interface LiveTerminalSession
   extends TerminalViewSession,
     RecoverableTerm {
   select(cockpitTerminalId: string): void;
+  onStatus(fn: (s: TermAttachStatus) => void): () => void;
   dispose(): void;
 }
 
@@ -21,6 +23,7 @@ interface Entry {
   terminal: LiveTerminal;
   lastShown: number;
   cells: number;
+  offStatus: () => void;
 }
 
 /**
@@ -30,6 +33,7 @@ interface Entry {
  */
 export class LiveTerminalPool {
   private readonly entries = new Map<string, Entry>();
+  private readonly forgotten = new Set<string>();
   private snapshot: readonly LiveTerminal[] = [];
   private shown: string | null = null;
   private budgetBytes = Number.POSITIVE_INFINITY;
@@ -63,12 +67,16 @@ export class LiveTerminalPool {
       this.releaseOverBudget(false);
       return;
     }
+    if (this.forgotten.has(cockpitTerminalId)) return;
     const session = this.options.createSession();
     session.select(cockpitTerminalId);
     this.entries.set(cockpitTerminalId, {
       terminal: { cockpitTerminalId, session, live: false },
       lastShown: now,
       cells: 0,
+      offStatus: session.onStatus((status) => {
+        if (status !== "attached") this.markNotLive(cockpitTerminalId);
+      }),
     });
     this.releaseOverBudget(true);
   }
@@ -77,6 +85,13 @@ export class LiveTerminalPool {
     const entry = this.entries.get(cockpitTerminalId);
     if (!entry || entry.terminal.live) return;
     entry.terminal = { ...entry.terminal, live: true };
+    this.publish();
+  }
+
+  private markNotLive(cockpitTerminalId: string): void {
+    const entry = this.entries.get(cockpitTerminalId);
+    if (!entry?.terminal.live) return;
+    entry.terminal = { ...entry.terminal, live: false };
     this.publish();
   }
 
@@ -94,11 +109,22 @@ export class LiveTerminalPool {
 
   /** Lets go of every kept terminal not in `cockpitTerminalIds`. */
   keepOnly(cockpitTerminalIds: ReadonlySet<string>): void {
+    for (const id of [...this.forgotten]) {
+      if (!cockpitTerminalIds.has(id)) this.forgotten.delete(id);
+    }
     const gone = [...this.entries.keys()].filter(
       (id) => !cockpitTerminalIds.has(id),
     );
     for (const id of gone) this.release(id);
     if (gone.length > 0) this.publish();
+  }
+
+  /** Lets go of `cockpitTerminalId` for as long as it exists, as when its view can no longer draw it. */
+  forget(cockpitTerminalId: string): void {
+    this.forgotten.add(cockpitTerminalId);
+    if (!this.entries.has(cockpitTerminalId)) return;
+    this.release(cockpitTerminalId);
+    this.publish();
   }
 
   /** Re-attaches the kept terminal a term.reconnect or unknown_term is about. */
@@ -114,7 +140,9 @@ export class LiveTerminalPool {
   }
 
   private release(cockpitTerminalId: string): void {
-    this.entries.get(cockpitTerminalId)?.terminal.session.dispose();
+    const entry = this.entries.get(cockpitTerminalId);
+    entry?.offStatus();
+    entry?.terminal.session.dispose();
     this.entries.delete(cockpitTerminalId);
   }
 

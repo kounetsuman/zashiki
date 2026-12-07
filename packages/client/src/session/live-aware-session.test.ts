@@ -60,4 +60,25 @@ describe("LiveAwareSession", () => {
     expect(session.getHeld()).toBe("b");
     expect(held).toHaveBeenCalledTimes(1);
   });
+
+  it("moves off a terminal once it is closed, onto the selected one", () => {
+    const { session, inner } = setup(new Set(["b"]));
+    session.select("a");
+    session.select("b");
+    session.setCockpitTerminals(new Set(["b"]));
+    expect(inner.select).toHaveBeenLastCalledWith("b");
+    expect(session.getHeld()).toBe("b");
+  });
+
+  it("takes over no terminal that is closed", () => {
+    const live = new Set(["b"]);
+    const { session, inner, poolChanged } = setup(live);
+    session.select("a");
+    session.select("b");
+    session.setCockpitTerminals(new Set(["a"]));
+    live.delete("b");
+    poolChanged();
+    expect(inner.select).toHaveBeenCalledTimes(1);
+    expect(session.getHeld()).toBe("a");
+  });
 });

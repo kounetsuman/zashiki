@@ -9,6 +9,7 @@ import type { LiveTerminalPool } from "./live-terminal-pool.js";
 export class LiveAwareSession implements AppSession {
   private selected: string | null = null;
   private held: string | null = null;
+  private existing: ReadonlySet<string> | null = null;
   private readonly listeners = new Set<() => void>();
   private readonly offPool: () => void;
 
@@ -34,6 +35,14 @@ export class LiveAwareSession implements AppSession {
     this.hold(cockpitTerminalId);
   }
 
+  /** The Cockpit Terminals that exist; the main terminal moves off one once it is closed. */
+  setCockpitTerminals(ids: ReadonlySet<string>): void {
+    this.existing = ids;
+    const { held, selected } = this;
+    if (held === null || ids.has(held)) return;
+    if (selected !== null && ids.has(selected)) this.hold(selected);
+  }
+
   dispose(): void {
     this.offPool();
   }
@@ -41,6 +50,7 @@ export class LiveAwareSession implements AppSession {
   private takeOverIfLetGo(): void {
     const selected = this.selected;
     if (selected === null || selected === this.held) return;
+    if (this.existing !== null && !this.existing.has(selected)) return;
     if (!this.pool.isLive(selected)) this.hold(selected);
   }
 
