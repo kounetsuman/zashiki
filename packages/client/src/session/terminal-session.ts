@@ -1,3 +1,4 @@
+import type { ClientMessage } from "@zashiki/shared";
 import { tallyWrittenBytes } from "@zashiki/shared";
 
 import { reconnectDelayMs } from "../lib/backoff.js";
@@ -67,18 +68,25 @@ export class TerminalSession {
   private started = false;
   /** State where no terminal is attached because there are 0 cockpit terminals (suppresses respawn). */
   private suspended = false;
+  /** Control went down while a term was held, or refused a send, so a select or resize may never have reached the server. */
+  private viewStateUnsynced = false;
   private readonly dataListeners = new Set<(data: string) => void>();
   private readonly statusListeners = new Set<(s: TermAttachStatus) => void>();
 
   constructor(options: TerminalSessionOptions) {
     this.options = options;
     this.offControlStatus = options.control.onStatus((s) => {
-      if (s !== "open" || this.status === "disposed") return;
+      if (this.status === "disposed") return;
+      if (s !== "open") {
+        if (this.termId !== null) this.viewStateUnsynced = true;
+        return;
+      }
       if (this.status === "waiting-control") {
         this.tryOpen();
-      } else if (this.status === "attached" && this.pendingAck > 0) {
+      } else if (this.status === "attached") {
+        if (this.viewStateUnsynced) this.resyncViewState();
         // Flush ACKs accumulated while control was down (releases the server-side pause)
-        this.flushAck(0);
+        if (this.pendingAck > 0) this.flushAck(0);
       }
     });
   }
@@ -171,7 +179,7 @@ export class TerminalSession {
     this.cols = cols;
     this.rows = rows;
     if (this.termId && this.status === "attached") {
-      this.options.control.send({
+      this.sendViewState({
         t: "term.resize",
         termId: this.termId,
         cols,
@@ -189,10 +197,39 @@ export class TerminalSession {
       return;
     }
     if (this.termId && this.status === "attached") {
-      this.options.control.send({
+      this.sendViewState({
         t: "term.select",
         termId: this.termId,
         cockpitTerminalId,
+      });
+    }
+  }
+
+  /**
+   * Sends a select or resize. One that control drops is not retried on its own; it is flagged so the
+   * whole view state is sent again once control reopens, since the server keeps the last one it saw.
+   */
+  private sendViewState(
+    msg: Extract<ClientMessage, { t: "term.select" | "term.resize" }>,
+  ): void {
+    if (!this.options.control.send(msg)) this.viewStateUnsynced = true;
+  }
+
+  private resyncViewState(): void {
+    const termId = this.termId;
+    if (termId === null) return;
+    this.viewStateUnsynced = false;
+    this.sendViewState({
+      t: "term.resize",
+      termId,
+      cols: this.cols,
+      rows: this.rows,
+    });
+    if (this.cockpitTerminalId !== null) {
+      this.sendViewState({
+        t: "term.select",
+        termId,
+        cockpitTerminalId: this.cockpitTerminalId,
       });
     }
   }
@@ -266,6 +303,7 @@ export class TerminalSession {
       this.options.generateTermId ?? (() => crypto.randomUUID())
     )();
     this.termId = termId;
+    this.viewStateUnsynced = false;
     this.sameTermReattaches = 0;
     this.pendingAck = 0;
     this.openedCols = this.cols;
@@ -303,7 +341,7 @@ export class TerminalSession {
         // owned PTY to the actual render width). Skip the send if it equals
         // what term.open already carried.
         if (this.cols !== this.openedCols || this.rows !== this.openedRows) {
-          this.options.control.send({
+          this.sendViewState({
             t: "term.resize",
             termId,
             cols: this.cols,
@@ -313,7 +351,7 @@ export class TerminalSession {
         // Reflect the window selected before attach (during opening)
         // (select-window is idempotent even if it was included in term.open)
         if (this.cockpitTerminalId !== null) {
-          this.options.control.send({
+          this.sendViewState({
             t: "term.select",
             termId,
             cockpitTerminalId: this.cockpitTerminalId,

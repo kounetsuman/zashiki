@@ -275,7 +275,7 @@ pub(crate) async fn handle_client_message(
         // remove aggregates killpg + reap + deregistration and is idempotent even when absent (the bool is discarded).
         ClientMessage::CockpitTerminalClose { cockpit_terminal_id } => {
             services.sessions.remove(&cockpit_terminal_id).await;
-            trigger_refresh(services).await;
+            trigger_refresh(services);
             true
         }
         ClientMessage::CockpitTerminalRestart { cockpit_terminal_id } => {
@@ -283,7 +283,7 @@ pub(crate) async fn handle_client_message(
         }
         ClientMessage::CockpitTerminalReorder { order } => {
             services.sessions.set_order(order).await;
-            trigger_refresh(services).await;
+            trigger_refresh(services);
             true
         }
         ClientMessage::TermOpen {
@@ -328,7 +328,7 @@ pub(crate) async fn handle_client_message(
                 .unwrap()
                 .rebind_session(&term_id, &cockpit_terminal_id)
             {
-                trigger_refresh(services).await;
+                trigger_refresh(services);
                 true
             } else {
                 send_unknown_term(socket, &term_id).await
@@ -380,8 +380,10 @@ async fn apply_hooks_change(socket: &mut WebSocket, services: &ControlServices, 
 }
 
 /// An immediate re-evaluation after a mutation (fire-and-forget; reflected to all connections via broadcast).
-pub(crate) async fn trigger_refresh(services: &ControlServices) {
-    let _ = services.refresh.send(RefreshRequest { reply: None }).await;
+/// Never waits for room in the queue, so a busy poller cannot stall the control socket: a full queue
+/// already holds evaluations that start after this mutation and will reflect it.
+pub(crate) fn trigger_refresh(services: &ControlServices) {
+    let _ = services.refresh.try_send(RefreshRequest { reply: None });
 }
 
 /// Returns `{t:"error"}` (for the ErrorDialog) to the requester while also enqueuing the error

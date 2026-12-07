@@ -71,7 +71,7 @@ async fn new_owned_session(
         .await
     {
         Ok(_) => {
-            trigger_refresh(services).await;
+            trigger_refresh(services);
             true
         }
         Err(err) => fail_session_create(socket, services, &err).await,
@@ -155,7 +155,7 @@ pub(crate) async fn handle_session_restart(
     .await;
     match outcome {
         RestartOutcome::Restarted => {
-            trigger_refresh(services).await;
+            trigger_refresh(services);
             true
         }
         RestartOutcome::Skipped => {
@@ -188,7 +188,7 @@ pub(crate) async fn handle_session_restart(
         }
         // The row is gone, so the list the client is holding is out of date either way.
         RestartOutcome::Gone => {
-            trigger_refresh(services).await;
+            trigger_refresh(services);
             true
         }
         // The terminal is stopped rather than unchanged, so the list has to catch up either way.
@@ -207,7 +207,7 @@ pub(crate) async fn handle_session_restart(
             );
             let ok =
                 crate::control_dispatch::reply_refusal(socket, "restart_failed", &message).await;
-            trigger_refresh(services).await;
+            trigger_refresh(services);
             ok
         }
     }

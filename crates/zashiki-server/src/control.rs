@@ -595,6 +595,55 @@ mod tests {
             assert_eq!(terms.lock().unwrap().session_id("t1").as_deref(), Some("sess-2"));
         }
 
+        /// A poller still busy with earlier evaluations must not stall the control socket: switches
+        /// sent while its queue is full are each read and rebind the term, in order.
+        #[tokio::test]
+        async fn selects_rebind_while_the_refresh_queue_is_full() {
+            let mut services = owned_services_with_pty("sess-1").await;
+            for sid in ["sess-2", "sess-3"] {
+                let mut cmd = portable_pty::CommandBuilder::new("sh");
+                cmd.arg("-c");
+                cmd.arg("cat");
+                services
+                    .sessions
+                    .create(sid.to_string(), crate::pty_host::PtyConfig::new(cmd))
+                    .await
+                    .unwrap();
+            }
+            let (refresh, _busy_poller) = mpsc::channel(1);
+            refresh.try_send(RefreshRequest { reply: None }).unwrap();
+            services.refresh = refresh;
+            services.terms.lock().unwrap().commit(crate::term_registry::TermEntry::new(
+                "t1".to_string(),
+                "sess-1".to_string(),
+                80,
+                24,
+            ));
+            let terms = services.terms.clone();
+            let port = serve(services).await;
+            let mut ws = connect(port).await;
+
+            send(
+                &mut ws,
+                serde_json::json!({"t":"term.select","termId":"t1","cockpitTerminalId":"sess-2"}),
+            )
+            .await;
+            send(
+                &mut ws,
+                serde_json::json!({"t":"term.select","termId":"t1","cockpitTerminalId":"sess-3"}),
+            )
+            .await;
+
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+            while terms.lock().unwrap().session_id("t1").as_deref() != Some("sess-3") {
+                assert!(
+                    tokio::time::Instant::now() < deadline,
+                    "the second select was never read while the refresh queue was full"
+                );
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        }
+
         /// The owned term.close only tears down the registry (it does not kill the PTY itself).
         #[tokio::test]
         async fn term_close_only_tears_down_registry() {
