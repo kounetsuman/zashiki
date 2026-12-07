@@ -41,21 +41,25 @@ import type { ControlStatus } from "./ws/control.js";
 
 // To guard the focusNonce wiring (store -> App -> TerminalView.props) at the App level,
 // the mock mirrors the received nonce into a data attribute.
-const keptViews = vi.hoisted(() => new Map<string, { onLive(): void }>());
+const keptViews = vi.hoisted(
+  () => new Map<string, { onLive(): void; onCells(cells: number): void }>(),
+);
 vi.mock("./ui/TerminalView.js", () => ({
   TerminalView: ({
     focusNonce,
     active,
     cockpitTerminalId,
     onLive,
+    onCells,
   }: {
     focusNonce?: number;
     active?: boolean;
     cockpitTerminalId?: string | null;
     onLive?(): void;
+    onCells?(cells: number): void;
   }) => {
-    if (onLive && cockpitTerminalId)
-      keptViews.set(cockpitTerminalId, { onLive });
+    if (onLive && onCells && cockpitTerminalId)
+      keptViews.set(cockpitTerminalId, { onLive, onCells });
     return (
       <div
         data-testid="terminal-view"
@@ -2179,6 +2183,34 @@ describe("App terminals kept live", () => {
     await act(async () => {});
     t.switchTo(ROW_TANGO);
     expect(t.liveSessions.map((s) => s.selected)).toEqual(["@1"]);
+  });
+
+  it("lets the least recently shown go over the share of memory set in SETTINGS", () => {
+    const t = renderKeeping();
+    const MB = 1024 ** 2;
+    act(() =>
+      t.control.emit({
+        t: "config.sync",
+        notifySound: true,
+        updateCheck: true,
+        language: null,
+        accountUsage: false,
+        editor: null,
+        footerThresholds: DEFAULT_FOOTER_THRESHOLDS,
+        notifications: DEFAULT_NOTIFICATION_SETTINGS,
+        memoEnabled: false,
+        dashboard: DEFAULT_DASHBOARD_SETTINGS,
+        fileSizeLimits: DEFAULT_FILE_SIZE_LIMITS,
+        liveTerminalMemoryPercent: 10,
+        machineMemoryBytes: 1000 * MB,
+      }),
+    );
+    t.switchTo(ROW_TANGO);
+    act(() => keptViews.get("@1")?.onCells((60 * MB) / 12));
+    expect(t.liveSessions[0]?.dispose).not.toHaveBeenCalled();
+    act(() => keptViews.get("@2")?.onCells((60 * MB) / 12));
+    expect(t.liveSessions[0]?.dispose).toHaveBeenCalled();
+    expect(t.liveSessions[1]?.dispose).not.toHaveBeenCalled();
   });
 
   it("lets go of a terminal once it is closed", () => {

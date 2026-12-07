@@ -551,8 +551,10 @@ export function App({
     };
   }, [live, control]);
   useEffect(() => {
-    live?.pool.setBudget(liveTerminalBudgetBytes(null, 5));
-  }, [live]);
+    live?.pool.setBudget(
+      liveTerminalBudgetBytes(machineMemoryBytes, liveTerminalMemoryPercent),
+    );
+  }, [live, machineMemoryBytes, liveTerminalMemoryPercent]);
   // A popped-out terminal is drawn by its own window, at its size; keeping it here would resize it.
   const poppedOutKnown = popOut === undefined || poppedOut.listed;
   useEffect(() => {
