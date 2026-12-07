@@ -10,10 +10,12 @@ import {
 import { ClipboardEditModal } from "./ClipboardEditModal.js";
 import { ConfirmDialog } from "./ConfirmDialog.js";
 import { PastePreviewPopover } from "./PastePreviewPopover.js";
+import { PastScreenIndicator } from "./PastScreenIndicator.js";
 import { SwitchLoadIndicator } from "./SwitchLoadIndicator.js";
 import { TerminalFindBar } from "./TerminalFindBar.js";
 import { DEFAULT_TERMINAL_FONT_SIZE } from "./terminal-font-size.js";
 import { usePastePreview } from "./usePastePreview.js";
+import { usePastScreen } from "./usePastScreen.js";
 import { useSwitchPreview } from "./useSwitchPreview.js";
 import { useTerminalFind } from "./useTerminalFind.js";
 import { useXtermTerminal } from "./useXtermTerminal.js";
@@ -115,6 +117,7 @@ export function TerminalView({
     clipboardApi,
   });
 
+  const pastScreen = usePastScreen();
   const switchPreview = useSwitchPreview({
     termRef,
     previewRef,
@@ -188,6 +191,7 @@ export function TerminalView({
     setFindResults: find.setResults,
     pastePreview: pastePreview.wiring,
     switchPreview: switchPreview.wiring,
+    pastScreen: pastScreen.wiring,
   });
 
   return (
@@ -204,6 +208,15 @@ export function TerminalView({
       )}
       <div ref={stackRef} className="terminal-stack">
         <div ref={containerRef} className="terminal-view" />
+        <PastScreenIndicator
+          past={
+            pastScreen.past &&
+            !switchPreview.shown &&
+            switchPreview.wait === null
+          }
+          onJumpToLatest={pastScreen.jumpToLatest}
+          onWheel={pastScreen.scrollByWheel}
+        />
         <div
           ref={previewRef}
           className="terminal-preview"

@@ -37,6 +37,7 @@ const { MockTerminal } = vi.hoisted(() => {
     lines: string[] = [];
     linkProviders: ILinkProvider[] = [];
     buffer = {
+      onBufferChange: () => ({ dispose: () => undefined }),
       active: {
         baseY: 0,
         viewportY: 0,
@@ -110,7 +111,18 @@ const { MockTerminal } = vi.hoisted(() => {
       }
       return found;
     }
-    onScroll(): { dispose(): void } {
+    private scrollHandlers = new Set<() => void>();
+    onScroll(fn: () => void): { dispose(): void } {
+      this.scrollHandlers.add(fn);
+      return { dispose: () => this.scrollHandlers.delete(fn) };
+    }
+    emitScroll(): void {
+      for (const fn of this.scrollHandlers) fn();
+    }
+    onWriteParsed(): { dispose(): void } {
+      return { dispose: () => undefined };
+    }
+    onResize(): { dispose(): void } {
       return { dispose: () => undefined };
     }
     resizeCount = 0;
@@ -1936,6 +1948,69 @@ describe("TerminalView", () => {
       expect(screen.getByRole("tooltip")).toBeTruthy();
       act(() => vi.advanceTimersByTime(200));
       expect(screen.queryByRole("tooltip")).toBeNull();
+    });
+  });
+
+  describe("past screen", () => {
+    function scrolledTo(viewportY: number, baseY: number) {
+      const f = fakeSession();
+      const view = render(<TerminalView session={f.session} />);
+      const term = MockTerminal.instances[0];
+      if (!term) throw new Error("terminal not created");
+      term.buffer.active.viewportY = viewportY;
+      term.buffer.active.baseY = baseY;
+      act(() => term.emitScroll());
+      return { term, container: view.container };
+    }
+
+    it("marks the screen as past once the view is scrolled up from the latest output", () => {
+      const { container } = scrolledTo(390, 400);
+      expect(container.querySelector(".past-screen")).not.toBeNull();
+    });
+
+    it("shows nothing at the latest output", () => {
+      const { container } = scrolledTo(400, 400);
+      expect(container.querySelector(".past-screen")).toBeNull();
+    });
+
+    it("shows nothing for a full-screen program", () => {
+      const f = fakeSession();
+      const view = render(<TerminalView session={f.session} />);
+      const term = MockTerminal.instances[0];
+      if (!term) throw new Error("terminal not created");
+      term.buffer.active.type = "alternate";
+      term.buffer.active.baseY = 400;
+      act(() => term.emitScroll());
+      expect(view.container.querySelector(".past-screen")).toBeNull();
+    });
+
+    it("jumps to the latest output from the tag and clears the mark once there", () => {
+      const { term, container } = scrolledTo(120, 400);
+      const tag =
+        container.querySelector<HTMLButtonElement>(".past-screen-tag");
+      if (!tag) throw new Error("tag not shown");
+      fireEvent.click(tag);
+      expect(term.scrollToBottomSmoothness).toEqual([0]);
+
+      term.buffer.active.viewportY = 400;
+      act(() => term.emitScroll());
+      expect(container.querySelector(".past-screen")).toBeNull();
+    });
+
+    it("clears the mark once typing brings the view back to the latest output", () => {
+      const { term, container } = scrolledTo(120, 400);
+      act(() => term.emitData("y"));
+      term.buffer.active.viewportY = 400;
+      act(() => term.emitScroll());
+      expect(container.querySelector(".past-screen")).toBeNull();
+    });
+
+    it("scrolls the terminal when the wheel turns over the tag", () => {
+      const { term, container } = scrolledTo(120, 400);
+      const tag = container.querySelector(".past-screen-tag");
+      if (!tag) throw new Error("tag not shown");
+      fireEvent.wheel(tag, { deltaY: -3, deltaMode: 1 });
+      expect(term.scrolledLines).toEqual([-3]);
     });
   });
 });

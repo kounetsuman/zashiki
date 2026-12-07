@@ -48,6 +48,7 @@ import type { TerminalViewSession } from "./TerminalView.js";
 import { handleTerminalKey } from "./terminal-key-handler.js";
 import { buildTerminalOptions } from "./terminal-options.js";
 import type { PastePreviewWiring } from "./usePastePreview.js";
+import type { PastScreenWiring } from "./usePastScreen.js";
 import type { SwitchPreviewWiring } from "./useSwitchPreview.js";
 import type { XtermRenderer } from "./xterm-renderer.js";
 import { loadWebglRenderer } from "./xterm-webgl.js";
@@ -74,7 +75,7 @@ const COPY_DEBOUNCE_MS = 200;
 const REDRAW_SETTLE_MS = 150;
 
 /** Scroll without the smooth scroll, which would still be under way as the next output arrives. */
-function scrollInstantly(term: Terminal, scroll: () => void): void {
+export function scrollInstantly(term: Terminal, scroll: () => void): void {
   const smoothScrollDuration = term.options.smoothScrollDuration;
   term.options.smoothScrollDuration = 0;
   scroll();
@@ -102,6 +103,7 @@ export interface XtermTerminalDeps {
   setFindResults(results: SearchResults): void;
   pastePreview: PastePreviewWiring;
   switchPreview: SwitchPreviewWiring;
+  pastScreen: PastScreenWiring;
 }
 
 /**
@@ -128,6 +130,7 @@ export function useXtermTerminal({
   setFindResults,
   pastePreview,
   switchPreview,
+  pastScreen,
 }: XtermTerminalDeps): void {
   const reassertSizeRef = useRef<() => void>(() => undefined);
   const fontSizeRef = useRef(fontSize);
@@ -190,6 +193,7 @@ export function useXtermTerminal({
 
     if (rendererRef.current === "webgl") enableWebgl(term);
     const detachPastePreview = pastePreview.attach(term);
+    const detachPastScreen = pastScreen.attach(term);
     window.zkImeInputLog = () => imeInputLog.entries();
     const imeInputRecorder =
       term.element && term.textarea
@@ -466,6 +470,7 @@ export function useXtermTerminal({
       offData();
       offResults.dispose();
       detachPastePreview();
+      detachPastScreen();
       imeInputRecorder?.detach();
       detachStrayCompositionEnd();
       textareaEmptier?.detach();
@@ -490,6 +495,7 @@ export function useXtermTerminal({
     setFindResults,
     pastePreview,
     switchPreview,
+    pastScreen,
   ]);
 
   // Switch renderer without rebuilding the terminal so scrollback and decorations survive: disposing
