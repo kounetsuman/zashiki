@@ -155,6 +155,6 @@ pub(crate) async fn restart_all_for_account(services: &ControlServices) {
     }
 
     if restarted {
-        trigger_refresh(services).await;
+        trigger_refresh(services);
     }
 }
