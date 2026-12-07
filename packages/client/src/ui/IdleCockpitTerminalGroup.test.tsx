@@ -20,7 +20,7 @@ const row = (id: string, days: number): IdleCockpitTerminalRow => ({
   terminal: {
     cockpitTerminalId: id,
     name: id,
-    org: "wonder",
+    org: "acme",
     repo: "repo",
     state: "idle",
     title: null,
@@ -40,7 +40,7 @@ function renderGroup(
     <IdleCockpitTerminalGroup
       rows={rows}
       api={{ tail }}
-      orgColors={{ wonder: "#123456" }}
+      orgColors={{ acme: "#123456" }}
       onOpenCockpitTerminal={onOpenCockpitTerminal}
       onCloseCockpitTerminal={onCloseCockpitTerminal}
     />,

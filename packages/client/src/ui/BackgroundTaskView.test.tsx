@@ -29,9 +29,9 @@ afterEach(() => {
 function task(over: Partial<BackgroundTask>): BackgroundTask {
   return {
     cockpitTerminalId: "t1",
-    org: "wonder",
-    repo: "wonder-api",
-    cwd: "/w/wonder-api",
+    org: "acme",
+    repo: "api",
+    cwd: "/w/api",
     sid: "s1",
     taskId: "b",
     description: "Run CI",
@@ -74,8 +74,8 @@ describe("BackgroundTaskView", () => {
           terminal: {
             cockpitTerminalId: "idle1",
             name: "idle1",
-            org: "wonder",
-            repo: "wonder-api",
+            org: "acme",
+            repo: "api",
             state: "idle",
             title: null,
             active: false,
@@ -107,8 +107,8 @@ describe("BackgroundTaskView", () => {
           terminal: {
             cockpitTerminalId: "idle1",
             name: "idle1",
-            org: "wonder",
-            repo: "wonder-api",
+            org: "acme",
+            repo: "api",
             state: "idle",
             title: null,
             active: false,
@@ -146,9 +146,7 @@ describe("BackgroundTaskView", () => {
     expect(row.textContent).toContain("Run CI");
     expect(row.textContent).toContain("34:12");
     expect(row.textContent).toContain("$ make ci");
-    expect(row.textContent).toContain(
-      "wonder / wonder-api · CI を直す · 出力 31m 前",
-    );
+    expect(row.textContent).toContain("acme / api · CI を直す · 出力 31m 前");
     expect(row.textContent).toContain(
       "起動 34m (>20m) · 無出力 31m (>5m) · 末尾の同じ行が 42 回続く: 完了を待機します",
     );
