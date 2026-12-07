@@ -141,6 +141,13 @@ if (token === null) {
               clipboardApi={clipboardApi}
               cockpitTerminalsApi={cockpitTerminalsApi}
               popOut={popOut}
+              createLiveTerminalSession={() =>
+                new TerminalSession({
+                  control,
+                  openTermSocket: (termId, handlers) =>
+                    openTermSocket(termWsUrl(base, termId, token), handlers),
+                })
+              }
             />
           )}
         </ErrorBoundary>

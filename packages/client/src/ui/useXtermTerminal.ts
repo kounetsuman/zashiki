@@ -104,7 +104,19 @@ export interface XtermTerminalDeps {
   pastePreview: PastePreviewWiring;
   switchPreview: SwitchPreviewWiring;
   pastScreen: PastScreenWiring;
+  /** Shown to the viewer; a terminal kept live in the background is not. */
+  active: boolean;
+  /** The size to start at while it cannot be measured (laid out hidden). */
+  startSize: TerminalSize | null;
+  /** Its history has been written once since it attached. */
+  onLive?(): void;
+  /** The cells its buffer holds, reported as output arrives. */
+  onCells?(cells: number): void;
+  /** The size it measured to. */
+  onSize?(size: TerminalSize): void;
 }
+
+const CELLS_REPORT_INTERVAL_MS = 1000;
 
 /**
  * Owns the xterm.js instance lifecycle: construction, measured start/resize, data wiring, and disposal.
@@ -131,8 +143,23 @@ export function useXtermTerminal({
   pastePreview,
   switchPreview,
   pastScreen,
+  active,
+  startSize,
+  onLive,
+  onCells,
+  onSize,
 }: XtermTerminalDeps): void {
   const reassertSizeRef = useRef<() => void>(() => undefined);
+  const activateRef = useRef<() => void>(() => undefined);
+  const applySizeRef = useRef<() => void>(() => undefined);
+  const startSizeRef = useRef(startSize);
+  startSizeRef.current = startSize;
+  const onLiveRef = useRef(onLive);
+  onLiveRef.current = onLive;
+  const onCellsRef = useRef(onCells);
+  onCellsRef.current = onCells;
+  const onSizeRef = useRef(onSize);
+  onSizeRef.current = onSize;
   const fontSizeRef = useRef(fontSize);
   fontSizeRef.current = fontSize;
   const rendererRef = useRef(renderer);
@@ -236,12 +263,20 @@ export function useXtermTerminal({
     let started = false;
     let lastCols = 0;
     let lastRows = 0;
+    let reportedSize: TerminalSize | null = null;
+    const reportSize = (size: TerminalSize): void => {
+      if (reportedSize && !shouldSendResize(reportedSize, size)) return;
+      reportedSize = size;
+      onSizeRef.current?.(size);
+    };
 
     // Unify start / resize on the measured actual size. If term.open runs at 80x24 while cells
     // are still unsettled, the owned PTY gets pinned to 80x24, causing Claude to flap on
     // re-render (endless footer repetition). So we don't start until an actual size is available.
     const applySize = (): void => {
-      const size = measure();
+      const measured = measure();
+      if (measured) reportSize(measured);
+      const size = measured ?? (started ? null : startSizeRef.current);
       if (!size) return;
       if (!started) {
         started = true;
@@ -269,12 +304,24 @@ export function useXtermTerminal({
       if (!started) return;
       const size = measure();
       if (!size) return;
+      reportSize(size);
       lastCols = size.cols;
       lastRows = size.rows;
       term.resize(size.cols, size.rows);
       session.resize(size.cols, size.rows);
     };
     reassertSizeRef.current = reassertSize;
+    applySizeRef.current = applySize;
+    // Opened hidden, xterm measures its cells only once it is shown and draws, so fit after that.
+    activateRef.current = (): void => {
+      const fitOnDraw = term.onRender(() => {
+        fitOnDraw.dispose();
+        applySize();
+      });
+      if (started) reassertSize();
+      else applySize();
+      term.focus();
+    };
 
     // Start immediately if measurable. If not yet (right after term.open, cells unsettled), defer to the first onRender.
     applySize();
@@ -365,6 +412,11 @@ export function useXtermTerminal({
         switchPreview.replayReady();
       }
     };
+    let cellsReportedAt = Number.NEGATIVE_INFINITY;
+    const reportCells = (): void => {
+      cellsReportedAt = Date.now();
+      onCellsRef.current?.(term.buffer.normal.length * term.cols);
+    };
     const onReplayEnd = (replayedId?: string): void => {
       replaysInFlight.current = Math.max(0, replaysInFlight.current - 1);
       if (replayedId !== undefined) {
@@ -381,6 +433,8 @@ export function useXtermTerminal({
       if (restore && term.buffer.active.baseY <= restore.line) {
         restoreRef.current = null;
       }
+      onLiveRef.current?.();
+      reportCells();
       redraw = "ended";
       redrawFor = shownCockpitTerminalId.current;
       if (redrawTimer !== null) clearTimeout(redrawTimer);
@@ -403,6 +457,8 @@ export function useXtermTerminal({
       const rebuilt = clearsScrollback(chunk);
       writeOutput.write(chunk, () => {
         session.notifyWritten(chunk.length);
+        if (Date.now() - cellsReportedAt >= CELLS_REPORT_INTERVAL_MS)
+          reportCells();
         if (redraw === "awaited") settleRedraw();
         else if (redraw === "ended") redraw = "awaited";
         pastePreview.written(rebuilt);
@@ -485,6 +541,8 @@ export function useXtermTerminal({
       termRef.current = null;
       searchRef.current = null;
       reassertSizeRef.current = () => undefined;
+      activateRef.current = () => undefined;
+      applySizeRef.current = () => undefined;
     };
   }, [
     session,
@@ -577,6 +635,18 @@ export function useXtermTerminal({
     prevResizeNonce.current = resizeNonce;
     reassertSizeRef.current();
   }, [resizeNonce]);
+
+  const wasActive = useRef(active);
+  useEffect(() => {
+    if (active === wasActive.current) return;
+    wasActive.current = active;
+    if (active) activateRef.current();
+  }, [active]);
+
+  // A terminal started hidden waits for a size to start at.
+  useEffect(() => {
+    if (startSize !== null && !active) applySizeRef.current();
+  }, [startSize, active]);
 
   // Apply a font-size change to the live terminal. Not on initial mount (already built with it):
   // the construction effect reads fontSizeRef, so we only handle later changes here. After updating

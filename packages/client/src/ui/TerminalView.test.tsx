@@ -37,6 +37,9 @@ const { MockTerminal } = vi.hoisted(() => {
     lines: string[] = [];
     linkProviders: ILinkProvider[] = [];
     buffer = {
+      get normal() {
+        return this.active;
+      },
       onBufferChange: () => ({ dispose: () => undefined }),
       active: {
         baseY: 0,
@@ -1566,6 +1569,89 @@ describe("TerminalView", () => {
     const f = fakeSession();
     render(<TerminalView session={f.session} />);
     expect(MockTerminal.instances[0]?.focusCount).toBe(1);
+  });
+
+  describe("kept live in the background", () => {
+    const RESTORE = "\x1b[?1049l\x1b[H\x1b[2J\x1b[3J";
+
+    it("starts at the size it is given while hidden and unable to measure itself", () => {
+      const f = fakeSession();
+      const start = vi.spyOn(f.session, "start");
+      fitTarget = null;
+      const view = render(
+        <TerminalView session={f.session} active={false} startSize={null} />,
+      );
+      expect(start).not.toHaveBeenCalled();
+      view.rerender(
+        <TerminalView
+          session={f.session}
+          active={false}
+          startSize={{ cols: 120, rows: 30 }}
+        />,
+      );
+      expect(start).toHaveBeenCalledWith(120, 30);
+    });
+
+    it("reports when its history is written, and the cells its buffer holds", async () => {
+      const f = fakeSession();
+      const onLive = vi.fn();
+      const onCells = vi.fn();
+      render(
+        <TerminalView
+          session={f.session}
+          cockpitTerminalId="a"
+          active={false}
+          onLive={onLive}
+          onCells={onCells}
+        />,
+      );
+      const term = MockTerminal.instances[0];
+      if (!term) throw new Error("terminal not created");
+      term.buffer.active.length = 300;
+      await act(async () => {
+        f.emitData(`${RESTORE}a$ ls\x1b]7790;end;a\x07`);
+      });
+      expect(onLive).toHaveBeenCalledTimes(1);
+      expect(onCells).toHaveBeenLastCalledWith(300 * term.cols);
+    });
+
+    it("takes focus and fits once shown", () => {
+      const f = fakeSession();
+      const resize = vi.spyOn(f.session, "resize");
+      fitTarget = null;
+      const view = render(
+        <TerminalView
+          session={f.session}
+          active={false}
+          startSize={{ cols: 120, rows: 30 }}
+        />,
+      );
+      const term = MockTerminal.instances[0];
+      if (!term) throw new Error("terminal not created");
+      const focused = term.focusCount;
+      fitTarget = { cols: 100, rows: 28 };
+      view.rerender(
+        <TerminalView
+          session={f.session}
+          active={true}
+          startSize={{ cols: 120, rows: 30 }}
+        />,
+      );
+      expect(term.focusCount).toBeGreaterThan(focused);
+      expect(resize).toHaveBeenLastCalledWith(100, 28);
+    });
+
+    it("reports the size it measured to, once per change", () => {
+      const f = fakeSession();
+      const onSize = vi.fn();
+      fitTarget = { cols: 143, rows: 40 };
+      render(<TerminalView session={f.session} onSize={onSize} />);
+      const term = MockTerminal.instances[0];
+      if (!term) throw new Error("terminal not created");
+      term.emitRender();
+      expect(onSize).toHaveBeenCalledTimes(1);
+      expect(onSize).toHaveBeenCalledWith({ cols: 143, rows: 40 });
+    });
   });
 
   it("does not start while cells are unsettled (unmeasurable), avoiding term.open at 80x24", () => {
