@@ -87,7 +87,7 @@
       "noMatches": "一致なし"
     },
     "pastScreen": {
-      "label": "過去の画面を表示中 — 最新は下",
+      "label": "最新へ",
       "jumpHint": "最新の出力へ移動"
     },
     "switchLoad": {

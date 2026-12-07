@@ -1,6 +1,6 @@
 import type { Terminal } from "@xterm/xterm";
 import { useCallback, useMemo, useRef, useState } from "react";
-import { showsPastScreen } from "../lib/past-screen.js";
+import { hasHistoryAbove, showsPastScreen } from "../lib/past-screen.js";
 import { wheelDeltaToLines } from "../lib/terminal-wheel.js";
 import { scrollInstantly } from "./useXtermTerminal.js";
 
@@ -12,11 +12,13 @@ export interface PastScreenWiring {
 /** Re-read on every scroll, write, resize, and entry into or exit from a full-screen program. */
 export function usePastScreen(): {
   past: boolean;
+  historyAbove: boolean;
   jumpToLatest(): void;
   scrollByWheel(event: Pick<WheelEvent, "deltaY" | "deltaMode">): void;
   wiring: PastScreenWiring;
 } {
   const [past, setPast] = useState(false);
+  const [historyAbove, setHistoryAbove] = useState(false);
   const termRef = useRef<Terminal | null>(null);
   const onJumpRef = useRef<(() => void) | undefined>(undefined);
 
@@ -24,7 +26,10 @@ export function usePastScreen(): {
     (term: Terminal, onJumpToLatest?: () => void): (() => void) => {
       termRef.current = term;
       onJumpRef.current = onJumpToLatest;
-      const update = (): void => setPast(showsPastScreen(term.buffer.active));
+      const update = (): void => {
+        setPast(showsPastScreen(term.buffer.active));
+        setHistoryAbove(hasHistoryAbove(term.buffer.active));
+      };
       update();
       const subscriptions = [
         term.onScroll(update),
@@ -36,6 +41,7 @@ export function usePastScreen(): {
         for (const s of subscriptions) s.dispose();
         if (termRef.current === term) termRef.current = null;
         setPast(false);
+        setHistoryAbove(false);
       };
     },
     [],
@@ -63,5 +69,5 @@ export function usePastScreen(): {
   );
 
   const wiring = useMemo(() => ({ attach }), [attach]);
-  return { past, jumpToLatest, scrollByWheel, wiring };
+  return { past, historyAbove, jumpToLatest, scrollByWheel, wiring };
 }

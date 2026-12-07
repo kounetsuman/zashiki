@@ -1009,6 +1009,7 @@ describe("TerminalView", () => {
       t.switchTo("a");
       const cached = t.preview().written.at(-1);
       expect(document.querySelector(".past-screen")).not.toBeNull();
+      expect(document.querySelector(".terminal-edge-fade")).toBeNull();
 
       await act(async () => {
         t.f.emitData(currentScreen("a", "a$ now"));
@@ -2338,7 +2339,7 @@ describe("TerminalView", () => {
     function scrolledTo(viewportY: number, baseY: number) {
       const f = fakeSession();
       const view = render(<TerminalView session={f.session} />);
-      const term = MockTerminal.instances[0];
+      const term = MockTerminal.instances.at(-1);
       if (!term) throw new Error("terminal not created");
       term.buffer.active.viewportY = viewportY;
       term.buffer.active.baseY = baseY;
@@ -2349,6 +2350,28 @@ describe("TerminalView", () => {
     it("marks the screen as past once the view is scrolled up from the latest output", () => {
       const { container } = scrolledTo(390, 400);
       expect(container.querySelector(".past-screen")).not.toBeNull();
+    });
+
+    it("fades the edges that have more history beyond them", () => {
+      const fadedEdges = (container: HTMLElement) =>
+        [...container.querySelectorAll<HTMLElement>(".terminal-edge-fade")].map(
+          (e) => e.dataset.edge,
+        );
+      expect(fadedEdges(scrolledTo(120, 400).container)).toEqual([
+        "top",
+        "bottom",
+      ]);
+      cleanup();
+      expect(fadedEdges(scrolledTo(0, 400).container)).toEqual(["bottom"]);
+      cleanup();
+      expect(fadedEdges(scrolledTo(400, 400).container)).toEqual(["top"]);
+    });
+
+    it("labels the tag with where it goes", () => {
+      const { container } = scrolledTo(120, 400);
+      const tag = container.querySelector(".past-screen-tag");
+      expect(tag?.textContent).toBe("↓ 最新へ");
+      expect(tag?.getAttribute("aria-label")).toBe("最新の出力へ移動");
     });
 
     it("shows nothing at the latest output", () => {
