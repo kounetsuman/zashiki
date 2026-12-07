@@ -145,4 +145,14 @@ describe("splitFrontmatter", () => {
       ],
     });
   });
+
+  it("reads a flow list whose quoted item holds a colon", () => {
+    const { frontmatter } = splitFrontmatter(
+      '---\naliases: ["Project: X", Y]\n---\n',
+    );
+    expect(frontmatter).toEqual({
+      kind: "properties",
+      properties: [{ key: "aliases", value: ["Project: X", "Y"] }],
+    });
+  });
 });

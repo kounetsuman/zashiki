@@ -57,7 +57,7 @@ function withoutComment(raw: string): string {
 
 function readValue(raw: string): string | string[] | null {
   const trimmed = withoutComment(raw.trim()).trim();
-  if (trimmed.startsWith("{") || /^[^"'].*?:(?:\s|$)/.test(trimmed))
+  if (trimmed.startsWith("{") || /^[^"'[].*?:(?:\s|$)/.test(trimmed))
     return null;
   if (trimmed.startsWith("[") && trimmed.endsWith("]"))
     return flowListItems(trimmed.slice(1, -1));
