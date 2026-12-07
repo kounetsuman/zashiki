@@ -840,6 +840,28 @@ describe("TerminalView", () => {
       expect(previewWebgl?.disposed).toBe(true);
     });
 
+    it("does not let a replay that ended before a quick switch back count for the one arriving after it", async () => {
+      const { f, term, switchTo, shown } = await leaveAForB();
+      vi.useFakeTimers();
+      switchTo("a");
+      await act(async () => {
+        f.emitData(`${RESTORE}a$ ls${end("a")}`);
+      });
+      switchTo("b");
+      switchTo("a");
+      await act(async () => {
+        f.emitData(`${RESTORE}b$ make`);
+      });
+      await act(async () => {
+        f.emitData("more of b");
+      });
+      act(() => term.emitData("x"));
+      await act(async () => {
+        vi.advanceTimersByTime(150);
+      });
+      expect(shown()).toBe(true);
+    });
+
     it("keeps one cached screen up until the next one switched to is drawn", async () => {
       const { switchTo, preview, shown } = await leaveAForB();
       switchTo("a");

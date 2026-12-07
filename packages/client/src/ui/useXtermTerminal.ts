@@ -389,7 +389,12 @@ export function useXtermTerminal({
       onReplayEnd,
     );
     const offData = session.onData((chunk) => {
-      if (chunk.includes(RESTORE_START)) switchPreview.replayStarted();
+      if (chunk.includes(RESTORE_START)) {
+        if (redrawTimer !== null) clearTimeout(redrawTimer);
+        redrawTimer = null;
+        redraw = "none";
+        switchPreview.replayStarted();
+      }
       const rebuilt = clearsScrollback(chunk);
       writeOutput.write(chunk, () => {
         session.notifyWritten(chunk.length);
