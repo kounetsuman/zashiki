@@ -111,8 +111,8 @@ pub async fn attach_owned_term(mut socket: WebSocket, term_id: String, services:
 
     // If unbound (term.open had no cockpitTerminalId), wait for a term.select bind. Once bound, session_id
     // becomes a real sid and `resolve_bound_session` returns Some.
-    let session = match resolve_bound_session(&mut socket, &term_id, &services).await {
-        Some(session) => session,
+    let (sid, session) = match resolve_bound_session(&mut socket, &term_id, &services).await {
+        Some(bound) => bound,
         None => {
             // Not bound within the deadline, or the bind target PTY is gone. Release so the termId does
             // not stay stuck, and close.
@@ -122,19 +122,19 @@ pub async fn attach_owned_term(mut socket: WebSocket, term_id: String, services:
         }
     };
 
-    run_bridge(&mut socket, &term_id, session, &services).await;
+    run_bridge(&mut socket, &term_id, sid, session, &services).await;
     services.terms.lock().unwrap().take_for_teardown(&term_id);
 }
 
-/// Wait until the term registry's session_id is bound (becomes non-empty) and return the bound
-/// PtySession. Returns immediately if already bound. None on deadline expiry, when the socket closes, or
-/// if the bind target PTY is absent. The bind comes from either socket; keys sent before it have no
+/// Wait until the term registry's session_id is bound (becomes non-empty) and return it with its
+/// PtySession. Returns immediately if already bound. None on deadline expiry, when the socket closes, when
+/// the term is gone, or if the bind target PTY is absent. The bind comes from either socket; keys sent before it have no
 /// terminal to go to and are dropped.
 async fn resolve_bound_session(
     socket: &mut WebSocket,
     term_id: &str,
     services: &ControlServices,
-) -> Option<Arc<PtySession>> {
+) -> Option<(String, Arc<PtySession>)> {
     let deadline = tokio::time::Instant::now() + BIND_WAIT;
     let bind_notify = services.terms.lock().unwrap().bind_notify(term_id)?;
     loop {
@@ -143,7 +143,8 @@ async fn resolve_bound_session(
         let notified = bind_notify.notified();
         let session_id = services.terms.lock().unwrap().session_id(term_id)?;
         if !session_id.is_empty() {
-            return services.sessions.get(&session_id).await;
+            let session = services.sessions.get(&session_id).await?;
+            return Some((session_id, session));
         }
         tokio::select! {
             _ = tokio::time::sleep_until(deadline) => return None,
@@ -151,7 +152,9 @@ async fn resolve_bound_session(
             incoming = socket.recv() => match incoming {
                 Some(Ok(Message::Binary(frame))) => {
                     if let Some(sid) = selection_in(&frame, term_id) {
-                        record_selection(services, term_id, &sid);
+                        if !record_selection(services, term_id, &sid) {
+                            return None;
+                        }
                     }
                 }
                 Some(Ok(Message::Close(_))) | Some(Err(_)) | None => return None,
@@ -175,10 +178,14 @@ fn selection_in(frame: &[u8], term_id: &str) -> Option<String> {
 }
 
 /// Records a select that arrived on the term socket the way the control socket's `term.select` does.
-fn record_selection(services: &ControlServices, term_id: &str, sid: &str) {
-    if services.terms.lock().unwrap().rebind_session(term_id, sid) {
+/// False when the term is no longer registered; the bridge then lets go of the socket so the client
+/// reopens, as it does on the control socket's `unknown_term`.
+fn record_selection(services: &ControlServices, term_id: &str, sid: &str) -> bool {
+    let recorded = services.terms.lock().unwrap().rebind_session(term_id, sid);
+    if recorded {
         trigger_refresh(services);
     }
+    recorded
 }
 
 /// Send one binary frame and charge it against the ack budget. Sends nothing if empty (suppresses
@@ -340,15 +347,10 @@ async fn follow_selection(
 async fn run_bridge(
     socket: &mut WebSocket,
     term_id: &str,
+    sid: String,
     session: Arc<PtySession>,
     services: &ControlServices,
 ) {
-    let sid = services
-        .terms
-        .lock()
-        .unwrap()
-        .session_id(term_id)
-        .unwrap_or_default();
     let (mut bound, mut paused) = match Bound::attach(socket, services, term_id, sid, session).await
     {
         Ok(attached) => attached,
@@ -522,7 +524,9 @@ async fn run_bridge(
                     Some(Ok(Message::Binary(frame))) => {
                         alive = true;
                         if let Some(sid) = selection_in(&frame, term_id) {
-                            record_selection(services, term_id, &sid);
+                            if !record_selection(services, term_id, &sid) {
+                                break;
+                            }
                             if follow_selection(socket, services, term_id, &mut bound, &mut paused, &mut release_at, true)
                                 .await
                                 .is_err()
@@ -1496,5 +1500,32 @@ mod tests {
             seen.contains("bound-echo"),
             "a select on the term socket should bind it: {seen:?}"
         );
+    }
+
+    /// A select for a term that is no longer registered lets go of the socket, so the client reopens
+    /// instead of typing into a term that has nowhere to send keys.
+    #[tokio::test]
+    async fn a_select_for_a_term_that_is_gone_releases_the_socket() {
+        use futures_util::{SinkExt, StreamExt};
+        let services = services_with_pty("t1", "sess-1", cat_cfg()).await;
+        services.sessions.create("sess-2".to_string(), cat_cfg()).await.unwrap();
+        let terms = services.terms.clone();
+        let port = serve(services).await;
+        let mut ws = connect_term(port, "t1").await;
+        let _ = recv_until(&mut ws, "\u{1b}]7790;end\u{7}", 3000).await;
+
+        terms.lock().unwrap().take_for_teardown("t1");
+        ws.send(select_frame("t1", "sess-2")).await.unwrap();
+
+        let closed = tokio::time::timeout(Duration::from_millis(3000), async {
+            loop {
+                match ws.next().await {
+                    Some(Ok(_)) => continue,
+                    _ => return true,
+                }
+            }
+        })
+        .await;
+        assert_eq!(closed, Ok(true), "the bridge should let go of a term that is gone");
     }
 }
