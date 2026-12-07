@@ -265,6 +265,14 @@ describe("renderMarkdown", () => {
       );
     });
 
+    it("keeps a web link whose text holds a wiki link one link, with the brackets as its text", () => {
+      const html = renderMarkdown("[see [[a]]](https://x.com)", options);
+      expect(html).toContain(
+        '<a href="https://x.com" target="_blank" rel="noopener noreferrer">see [[a]]</a>',
+      );
+      expect(html).not.toContain("viewer-wikilink");
+    });
+
     it("leaves an empty or unclosed pair of brackets as text", () => {
       expect(renderMarkdown("[[]] and [[open", options)).toContain(
         "[[]] and [[open",

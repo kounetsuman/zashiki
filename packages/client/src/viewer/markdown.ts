@@ -129,13 +129,13 @@ const wikiLinks = (md: Markdown) => {
   md.inline.ruler.before("link", "wiki_link", (state, silent) => {
     const start = state.src.charCodeAt(state.pos);
     if (start !== 0x5b /* [ */ && start !== 0x21 /* ! */) return false;
+    // Inside a link's text a wiki link would nest one link in another.
+    if (silent || state.linkLevel > 0) return false;
     const match = WIKI_LINK.exec(state.src.slice(state.pos));
     const link = match === null ? null : parseWikiLink(match[1] ?? "");
     if (match === null || link === null) return false;
-    if (!silent) {
-      const token = state.push("wiki_link", "", 0);
-      token.meta = { link };
-    }
+    const token = state.push("wiki_link", "", 0);
+    token.meta = { link };
     state.pos += match[0].length;
     return true;
   });
