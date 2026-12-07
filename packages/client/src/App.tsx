@@ -193,6 +193,11 @@ import type { ControlStatus } from "./ws/control.js";
 
 type ViewStorage = Pick<Storage, "getItem" | "setItem">;
 
+function LetGo({ letGo }: { letGo(): void }): null {
+  useEffect(() => letGo(), [letGo]);
+  return null;
+}
+
 function defaultViewStorage(): ViewStorage | null {
   return typeof localStorage === "undefined" ? null : localStorage;
 }
@@ -1667,7 +1672,13 @@ export function App({
                 className="terminal-slot"
                 hidden={kept !== shownKept}
               >
-                <ErrorBoundary fallback={() => null}>
+                <ErrorBoundary
+                  fallback={() => (
+                    <LetGo
+                      letGo={() => live?.pool.forget(kept.cockpitTerminalId)}
+                    />
+                  )}
+                >
                   <TerminalView
                     session={kept.session}
                     cockpitTerminalId={kept.cockpitTerminalId}

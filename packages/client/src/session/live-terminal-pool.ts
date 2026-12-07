@@ -114,6 +114,13 @@ export class LiveTerminalPool {
     if (gone.length > 0) this.publish();
   }
 
+  /** Lets go of `cockpitTerminalId`, as when its view can no longer draw it. */
+  forget(cockpitTerminalId: string): void {
+    if (!this.entries.has(cockpitTerminalId)) return;
+    this.release(cockpitTerminalId);
+    this.publish();
+  }
+
   /** Re-attaches the kept terminal a term.reconnect or unknown_term is about. */
   handleMessage(m: ServerMessage): void {
     for (const { terminal } of this.entries.values()) {
