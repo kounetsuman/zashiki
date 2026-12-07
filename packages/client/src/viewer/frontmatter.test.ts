@@ -106,4 +106,19 @@ describe("splitFrontmatter", () => {
       properties: [{ key: "tags", value: ["a", "b"] }],
     });
   });
+
+  it("keeps a comma inside a quoted flow list item", () => {
+    const { frontmatter } = splitFrontmatter(
+      "---\ntags: [a, \"b, c\", 'd']\n---\n",
+    );
+    expect(frontmatter).toEqual({
+      kind: "properties",
+      properties: [{ key: "tags", value: ["a", "b, c", "d"] }],
+    });
+  });
+
+  it("shows a flow list it cannot split as raw text", () => {
+    const { frontmatter } = splitFrontmatter('---\ntags: [a, "b]\n---\n');
+    expect(frontmatter?.kind).toBe("raw");
+  });
 });

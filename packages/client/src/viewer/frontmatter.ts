@@ -29,11 +29,28 @@ function unquote(text: string): string {
   return trimmed;
 }
 
-function flowList(text: string): string[] | null {
-  const trimmed = text.trim();
-  if (!trimmed.startsWith("[") || !trimmed.endsWith("]")) return null;
-  const inner = trimmed.slice(1, -1).trim();
-  return inner === "" ? [] : inner.split(",").map(unquote);
+const FLOW_ITEM = /\s*(?:"([^"]*)"|'([^']*)'|([^,"']*?))\s*(,|$)/y;
+
+/** The items of a `[a, "b, c"]` list, or null when it cannot be split. */
+function flowListItems(inner: string): string[] | null {
+  if (inner.trim() === "") return [];
+  const items: string[] = [];
+  FLOW_ITEM.lastIndex = 0;
+  while (FLOW_ITEM.lastIndex < inner.length) {
+    const match = FLOW_ITEM.exec(inner);
+    if (match === null) return null;
+    items.push(match[1] ?? match[2] ?? match[3] ?? "");
+    if (match[4] === "") break;
+  }
+  return FLOW_ITEM.lastIndex >= inner.length ? items : null;
+}
+
+/** A value read as a string or a flow list, or null when it uses YAML this reader does not. */
+function readValue(raw: string): string | string[] | null {
+  const trimmed = raw.trim();
+  if (trimmed.startsWith("[") && trimmed.endsWith("]"))
+    return flowListItems(trimmed.slice(1, -1));
+  return unquote(trimmed);
 }
 
 function readProperties(
@@ -59,10 +76,9 @@ function readProperties(
     const pair = KEY_LINE.exec(line);
     if (pair === null) return null;
     const raw = pair[2] ?? "";
-    properties.push({
-      key: (pair[1] ?? "").trim(),
-      value: flowList(raw) ?? unquote(raw),
-    });
+    const value = readValue(raw);
+    if (value === null) return null;
+    properties.push({ key: (pair[1] ?? "").trim(), value });
   }
   return properties;
 }
