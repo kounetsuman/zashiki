@@ -121,4 +121,13 @@ describe("splitFrontmatter", () => {
     const { frontmatter } = splitFrontmatter('---\ntags: [a, "b]\n---\n');
     expect(frontmatter?.kind).toBe("raw");
   });
+
+  it("shows an inline map or a list of maps as raw text", () => {
+    expect(splitFrontmatter("---\nmeta: {a: 1}\n---\n").frontmatter?.kind).toBe(
+      "raw",
+    );
+    expect(
+      splitFrontmatter("---\nlist:\n  - name: x\n---\n").frontmatter?.kind,
+    ).toBe("raw");
+  });
 });

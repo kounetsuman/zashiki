@@ -48,6 +48,8 @@ function flowListItems(inner: string): string[] | null {
 /** A value read as a string or a flow list, or null when it uses YAML this reader does not. */
 function readValue(raw: string): string | string[] | null {
   const trimmed = raw.trim();
+  if (trimmed.startsWith("{") || /^[^"'].*?:(?:\s|$)/.test(trimmed))
+    return null;
   if (trimmed.startsWith("[") && trimmed.endsWith("]"))
     return flowListItems(trimmed.slice(1, -1));
   return unquote(trimmed);
@@ -67,10 +69,9 @@ function readProperties(
         (last.value !== "" && !Array.isArray(last.value))
       )
         return null;
-      last.value = [
-        ...(Array.isArray(last.value) ? last.value : []),
-        unquote(item[1] ?? ""),
-      ];
+      const value = readValue(item[1] ?? "");
+      if (typeof value !== "string") return null;
+      last.value = [...(Array.isArray(last.value) ? last.value : []), value];
       continue;
     }
     const pair = KEY_LINE.exec(line);
