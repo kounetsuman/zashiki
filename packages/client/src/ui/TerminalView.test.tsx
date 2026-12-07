@@ -862,6 +862,22 @@ describe("TerminalView", () => {
       expect(shown()).toBe(true);
     });
 
+    it("waits when switched back while the other terminal's replay has arrived but is not yet written", async () => {
+      const { f, term, switchTo, replay, shown } = await leaveAForB();
+      term.deferWrites = true;
+      switchTo("a");
+      act(() => f.emitData(`${RESTORE}a$ ls`));
+      switchTo("b");
+      act(() => term.emitData("x"));
+      expect(shown()).toBe(true);
+      term.deferWrites = false;
+      await act(async () => {
+        term.flushWrites();
+      });
+      await replay("b", ["b$ make"]);
+      expect(shown()).toBe(false);
+    });
+
     it("keeps one cached screen up until the next one switched to is drawn", async () => {
       const { switchTo, preview, shown } = await leaveAForB();
       switchTo("a");

@@ -148,6 +148,8 @@ export function useXtermTerminal({
   const shownCockpitTerminalId = useRef(cockpitTerminalId);
   /** Whose history the shared xterm holds: the one shown when its replay was written. */
   const replayedCockpitTerminalId = useRef<string | null>(null);
+  /** Replays received but not yet written to their end: the shared xterm is about to hold another history. */
+  const replaysInFlight = useRef(0);
 
   // Under WKWebView the DOM renderer intermittently drops the first paint on attach (rows exist but
   // stay empty while the buffer holds the content, and a later resize does not reliably repaint); the
@@ -364,6 +366,7 @@ export function useXtermTerminal({
       }
     };
     const onReplayEnd = (replayedId?: string): void => {
+      replaysInFlight.current = Math.max(0, replaysInFlight.current - 1);
       if (replayedId !== undefined) {
         replayedCockpitTerminalId.current = replayedId;
       }
@@ -390,6 +393,7 @@ export function useXtermTerminal({
     );
     const offData = session.onData((chunk) => {
       if (chunk.includes(RESTORE_START)) {
+        replaysInFlight.current += 1;
         if (redrawTimer !== null) clearTimeout(redrawTimer);
         redrawTimer = null;
         redraw = "none";
@@ -531,7 +535,8 @@ export function useXtermTerminal({
       left,
       cockpitTerminalId,
       showsLeftLive,
-      replayedCockpitTerminalId.current === cockpitTerminalId,
+      replaysInFlight.current === 0 &&
+        replayedCockpitTerminalId.current === cockpitTerminalId,
     );
     const line = lines.get(cockpitTerminalId);
     restoreRef.current =
