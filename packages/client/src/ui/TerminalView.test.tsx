@@ -840,6 +840,16 @@ describe("TerminalView", () => {
       expect(previewWebgl?.disposed).toBe(true);
     });
 
+    it("keeps one cached screen up until the next one switched to is drawn", async () => {
+      const { switchTo, preview, shown } = await leaveAForB();
+      switchTo("a");
+      preview().deferWrites = true;
+      switchTo("c");
+      expect(shown()).toBe(true);
+      act(() => preview().flushWrites());
+      expect(shown()).toBe(true);
+    });
+
     it("covers the left terminal with a blank screen for one never shown before, until it is live", async () => {
       const { switchTo, replay, shown, preview } = await leaveAForB();
       switchTo("c");

@@ -163,7 +163,14 @@ export function useSwitchPreview({
     if (slowTimerRef.current !== null) clearTimeout(slowTimerRef.current);
     slowTimerRef.current = null;
     const paint = paintRef.current;
-    setShown(state.phase === "cached" && paint.drawn === paint.asked);
+    // A cover already up stays while the next screen is drawn, rather than showing what is under it.
+    setShown((was) =>
+      state.phase !== "cached"
+        ? false
+        : paint.drawn === paint.asked
+          ? true
+          : was,
+    );
     const waiting =
       state.phase === "cached" && !state.ready ? state.request : null;
     setWait(waiting);
