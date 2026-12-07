@@ -106,7 +106,7 @@ export function TerminalView({
   onSlowLoad?(cockpitTerminalId: string | null): void;
   /** Shown to the viewer; a terminal kept live in the background is not, and draws nothing. */
   active?: boolean;
-  /** The size to start at while it is hidden and cannot measure itself. */
+  /** The size to keep to while it is hidden and cannot measure itself: the size of the one shown. */
   startSize?: TerminalSize | null;
   /** Its history has been written once since it attached. */
   onLive?(): void;

@@ -1592,6 +1592,28 @@ describe("TerminalView", () => {
       expect(start).toHaveBeenCalledWith(120, 30);
     });
 
+    it("follows the size of the terminal shown while hidden, so it is not drawn at a stale width once shown", () => {
+      const f = fakeSession();
+      const resize = vi.spyOn(f.session, "resize");
+      fitTarget = null;
+      const view = render(
+        <TerminalView
+          session={f.session}
+          active={false}
+          startSize={{ cols: 120, rows: 30 }}
+        />,
+      );
+      view.rerender(
+        <TerminalView
+          session={f.session}
+          active={false}
+          startSize={{ cols: 100, rows: 28 }}
+        />,
+      );
+      expect(resize).toHaveBeenLastCalledWith(100, 28);
+      expect(MockTerminal.instances[0]?.cols).toBe(100);
+    });
+
     it("reports when its history is written, and the cells its buffer holds", async () => {
       const f = fakeSession();
       const onLive = vi.fn();

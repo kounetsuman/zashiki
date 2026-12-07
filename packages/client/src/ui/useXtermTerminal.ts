@@ -106,7 +106,7 @@ export interface XtermTerminalDeps {
   pastScreen: PastScreenWiring;
   /** Shown to the viewer; a terminal kept live in the background is not. */
   active: boolean;
-  /** The size to start at while it cannot be measured (laid out hidden). */
+  /** The size to keep to while it cannot be measured (laid out hidden): the size of the one shown. */
   startSize: TerminalSize | null;
   /** Its history has been written once since it attached. */
   onLive?(): void;
@@ -276,7 +276,7 @@ export function useXtermTerminal({
     const applySize = (): void => {
       const measured = measure();
       if (measured) reportSize(measured);
-      const size = measured ?? (started ? null : startSizeRef.current);
+      const size = measured ?? startSizeRef.current;
       if (!size) return;
       if (!started) {
         started = true;
@@ -643,7 +643,6 @@ export function useXtermTerminal({
     if (active) activateRef.current();
   }, [active]);
 
-  // A terminal started hidden waits for a size to start at.
   useEffect(() => {
     if (startSize !== null && !active) applySizeRef.current();
   }, [startSize, active]);
