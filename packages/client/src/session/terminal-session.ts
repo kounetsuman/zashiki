@@ -78,7 +78,7 @@ export class TerminalSession {
     this.offControlStatus = options.control.onStatus((s) => {
       if (this.status === "disposed") return;
       if (s !== "open") {
-        if (this.status === "attached") this.viewStateUnsynced = true;
+        if (this.termId !== null) this.viewStateUnsynced = true;
         return;
       }
       if (this.status === "waiting-control") {
@@ -341,7 +341,7 @@ export class TerminalSession {
         // owned PTY to the actual render width). Skip the send if it equals
         // what term.open already carried.
         if (this.cols !== this.openedCols || this.rows !== this.openedRows) {
-          this.options.control.send({
+          this.sendViewState({
             t: "term.resize",
             termId,
             cols: this.cols,
@@ -351,7 +351,7 @@ export class TerminalSession {
         // Reflect the window selected before attach (during opening)
         // (select-window is idempotent even if it was included in term.open)
         if (this.cockpitTerminalId !== null) {
-          this.options.control.send({
+          this.sendViewState({
             t: "term.select",
             termId,
             cockpitTerminalId: this.cockpitTerminalId,

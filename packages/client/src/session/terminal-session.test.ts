@@ -208,6 +208,23 @@ describe("TerminalSession", () => {
     ]);
   });
 
+  it("resends a select chosen before attach that control refused when the term socket opened", () => {
+    const { control, sockets, session } = setup();
+    session.start(80, 24);
+    session.select("@3");
+
+    control.sendResult = false;
+    control.setStatus("closed");
+    sockets[0]?.handlers.onOpen?.();
+    expect(sentOfType(control, "term.select")).toHaveLength(0);
+
+    control.sendResult = true;
+    control.setStatus("open");
+    expect(sentOfType(control, "term.select")).toEqual([
+      { t: "term.select", termId: "term-1", cockpitTerminalId: "@3" },
+    ]);
+  });
+
   it("sends nothing extra when control reopens without having dropped", () => {
     const { control, sockets, session } = setup();
     session.start(80, 24);
