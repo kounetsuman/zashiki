@@ -1655,6 +1655,20 @@ describe("TerminalView", () => {
       expect(t.loadFullHistory).not.toHaveBeenCalled();
     });
 
+    it("loads nothing at the top of a history rebuilt in full since it was shortened", async () => {
+      const t = keptHidden();
+      await fillShortHistory(t);
+      t.show();
+      t.term.buffer.active.length = 300;
+      await act(async () => {
+        t.f.emitData(`${RESTORE}history again\x1b]7790;end;a\x07`);
+      });
+      t.term.buffer.active.baseY = 276;
+      t.term.buffer.active.viewportY = 0;
+      act(() => t.term.emitScroll());
+      expect(t.loadFullHistory).not.toHaveBeenCalled();
+    });
+
     it("loads nothing at the top of a history that was never shortened", async () => {
       const t = keptHidden();
       t.term.buffer.active.length = 300;

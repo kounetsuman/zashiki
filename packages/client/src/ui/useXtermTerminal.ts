@@ -517,6 +517,7 @@ export function useXtermTerminal({
       const rebuilt = clearsScrollback(chunk);
       writeOutput.write(chunk, () => {
         session.notifyWritten(chunk.length);
+        if (rebuilt) historyTrimmed = false;
         noteTrimmedHistory();
         if (Date.now() - cellsReportedAt >= CELLS_REPORT_INTERVAL_MS)
           reportCells();
