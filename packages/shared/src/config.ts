@@ -213,6 +213,24 @@ export const fileSizeLimitsSchema = z
   .catch(freshCopy(DEFAULT_FILE_SIZE_LIMITS))
   .default(freshCopy(DEFAULT_FILE_SIZE_LIMITS));
 
+/** Share of the machine's memory, in percent, that terminals kept live in the background may use. */
+export const DEFAULT_LIVE_TERMINAL_MEMORY_PERCENT = 5;
+export const LIVE_TERMINAL_MEMORY_PERCENT_MIN = 1;
+export const LIVE_TERMINAL_MEMORY_PERCENT_MAX = 50;
+
+/** A whole percent is clamped into range, as the server does; anything else falls back to the default. */
+export const liveTerminalMemoryPercentSchema = z
+  .number()
+  .int()
+  .transform((percent) =>
+    Math.min(
+      LIVE_TERMINAL_MEMORY_PERCENT_MAX,
+      Math.max(LIVE_TERMINAL_MEMORY_PERCENT_MIN, percent),
+    ),
+  )
+  .catch(DEFAULT_LIVE_TERMINAL_MEMORY_PERCENT)
+  .default(DEFAULT_LIVE_TERMINAL_MEMORY_PERCENT);
+
 /**
  * Live-apply settings (`~/.zashiki/config.json`).
  * The server watches the file and pushes changes to all clients via `config.sync`.

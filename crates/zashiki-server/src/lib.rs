@@ -26,6 +26,7 @@ pub mod launchd;
 pub mod logging;
 pub mod lookup_queue;
 pub mod lsof;
+pub mod machine_memory;
 pub mod mac_notifier;
 pub mod notifications;
 pub mod notifications_store;

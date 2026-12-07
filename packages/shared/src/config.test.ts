@@ -5,11 +5,13 @@ import {
   DEFAULT_DASHBOARD_SETTINGS,
   DEFAULT_FILE_SIZE_LIMITS,
   DEFAULT_FOOTER_THRESHOLDS,
+  DEFAULT_LIVE_TERMINAL_MEMORY_PERCENT,
   DEFAULT_NOTIFICATION_SETTINGS,
   DEFAULT_STARTUP_CONFIG,
   dashboardSettingsSchema,
   fileSizeLimitsSchema,
   footerThresholdsSchema,
+  liveTerminalMemoryPercentSchema,
   notificationSettingsSchema,
   parseConfig,
   parseStartupConfig,
@@ -274,6 +276,28 @@ describe("footerThresholdsSchema", () => {
   it("returns defaults for non-object input without throwing", () => {
     expect(parse(42)).toEqual(DEFAULT_FOOTER_THRESHOLDS);
     expect(parse("nope")).toEqual(DEFAULT_FOOTER_THRESHOLDS);
+  });
+});
+
+describe("liveTerminalMemoryPercentSchema", () => {
+  const parse = (input: unknown) =>
+    liveTerminalMemoryPercentSchema.parse(input);
+
+  it("is 5 for absent or malformed input", () => {
+    expect(DEFAULT_LIVE_TERMINAL_MEMORY_PERCENT).toBe(5);
+    for (const input of [undefined, null, "10", 7.5, Number.NaN, {}]) {
+      expect(parse(input)).toBe(5);
+    }
+  });
+
+  it("keeps whole percents from 1 to 50 and clamps the rest into that range", () => {
+    expect(parse(1)).toBe(1);
+    expect(parse(12)).toBe(12);
+    expect(parse(50)).toBe(50);
+    expect(parse(0)).toBe(1);
+    expect(parse(-3)).toBe(1);
+    expect(parse(51)).toBe(50);
+    expect(parse(1000)).toBe(50);
   });
 });
 
