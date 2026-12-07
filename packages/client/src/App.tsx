@@ -558,7 +558,11 @@ export function App({
   // A popped-out terminal is drawn by its own window, at its size; keeping it here would resize it.
   const poppedOutKnown = popOut === undefined || poppedOut.listed;
   useEffect(() => {
-    if (!live || !poppedOutKnown) return;
+    if (!live) return;
+    live.session.setCockpitTerminals(
+      new Set(cockpitTerminals.map((c) => c.cockpitTerminalId)),
+    );
+    if (!poppedOutKnown) return;
     const keep = new Set(
       cockpitTerminals
         .map((c) => c.cockpitTerminalId)
