@@ -1048,6 +1048,16 @@ describe("TerminalView", () => {
       expect(shown()).toBe(false);
     });
 
+    it("keeps keys typed on the last screen when the current screen replaces it", async () => {
+      const { f, term, switchTo, preview } = await leaveAForB();
+      switchTo("a");
+      act(() => term.emitData("x"));
+      await act(async () => {
+        f.emitData(currentScreen("a", "a$ "));
+      });
+      expect(preview().written.at(-1)).toMatch(/a\$ .*\x1b\[2mx\x1b\[22m$/s);
+    });
+
     it("hands a wheel turn on the last screen over to the live terminal", async () => {
       const { term, switchTo, replay, shown, stack } = await leaveAForB();
       switchTo("a");

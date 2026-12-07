@@ -126,6 +126,8 @@ export function useSwitchPreview({
   const snapshotsRef = useRef(new Map<string, ScreenSnapshot>());
   const previewTermRef = useRef<Terminal | null>(null);
   const pendingLinesRef = useRef(0);
+  /** Keys typed on the cover since the switch, drawn again on any screen that replaces it. */
+  const echoRef = useRef("");
   /** The latest paint asked of the preview, and the latest one it has finished drawing. */
   const paintRef = useRef({ asked: 0, drawn: 0 });
   const slowTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -254,6 +256,7 @@ export function useSwitchPreview({
           );
         }
         pendingLinesRef.current = 0;
+        echoRef.current = "";
         const snapshot = snapshotsRef.current.get(target);
         scrolledBackRef.current =
           snapshot !== undefined && snapshot.cursor === null;
@@ -283,6 +286,7 @@ export function useSwitchPreview({
       input(data) {
         if (stateRef.current.phase === "live") return;
         const echo = dimmedEcho(data);
+        echoRef.current += echo;
         if (echo) previewTermRef.current?.write(echo);
         interact("live");
       },
@@ -292,7 +296,12 @@ export function useSwitchPreview({
         if (state.cockpitTerminalId !== cockpitTerminalId) return;
         const preview = previewTermRef.current;
         if (!preview) return;
-        paintPreview(preview, size.cols, size.rows, clearedScreen(contents));
+        paintPreview(
+          preview,
+          size.cols,
+          size.rows,
+          clearedScreen(contents) + echoRef.current,
+        );
         advance(currentScreenShown(state, cockpitTerminalId));
       },
     }),
