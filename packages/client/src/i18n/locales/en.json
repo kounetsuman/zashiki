@@ -90,6 +90,12 @@
       "label": "Showing an earlier screen — latest is below",
       "jumpHint": "Jump to the latest output"
     },
+    "programWidth": {
+      "label": "The display is out of step with the terminal width",
+      "fix": "Fix",
+      "fixHint": "Resend this view's size and redraw the screen",
+      "dismiss": "Close"
+    },
     "switchLoad": {
       "earlier": "loading earlier output…",
       "newer": "loading newer output…",
