@@ -825,6 +825,13 @@ describe("TerminalView", () => {
       expect(preview().written.at(-1)).toContain("notes.md");
     });
 
+    it("draws a last screen at the size it was shown at, so a resize meanwhile does not wrap its rows", async () => {
+      const { term, switchTo, preview } = await leaveAForB();
+      term.resize(60, 20);
+      switchTo("a");
+      expect([preview().cols, preview().rows]).toEqual([80, 24]);
+    });
+
     it("covers the left terminal with a blank screen for one never shown before, until it is live", async () => {
       const { switchTo, replay, shown, preview } = await leaveAForB();
       switchTo("c");

@@ -202,10 +202,15 @@ export function useSwitchPreview({
         const preview = ensurePreview();
         if (preview && term) {
           preview.options.fontSize = fontSizeRef.current;
-          preview.resize(term.cols, term.rows);
+          preview.resize(
+            snapshot?.cols ?? term.cols,
+            snapshot?.rows.length || term.rows,
+          );
           const asked = ++paintRef.current.asked;
           preview.write(
-            paintScreen(snapshot ?? { rows: [], cursor: null }),
+            paintScreen(
+              snapshot ?? { cols: term.cols, rows: [], cursor: null },
+            ),
             () => {
               paintRef.current.drawn = asked;
               publish();

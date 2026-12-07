@@ -127,13 +127,15 @@ describe("captureScreen", () => {
 
 describe("paintScreen", () => {
   it("clears the terminal, places every non-empty row, and moves the cursor back", () => {
-    expect(paintScreen({ rows: ["a", "", "c"], cursor: { x: 1, y: 2 } })).toBe(
+    expect(
+      paintScreen({ cols: 3, rows: ["a", "", "c"], cursor: { x: 1, y: 2 } }),
+    ).toBe(
       "\x1b[0m\x1b[?25l\x1b[H\x1b[2J\x1b[3J\x1b[1;1Ha\x1b[3;1Hc\x1b[0m\x1b[3;2H",
     );
   });
 
   it("leaves the cursor at the top when there was none on screen", () => {
-    expect(paintScreen({ rows: ["a"], cursor: null })).toBe(
+    expect(paintScreen({ cols: 1, rows: ["a"], cursor: null })).toBe(
       "\x1b[0m\x1b[?25l\x1b[H\x1b[2J\x1b[3J\x1b[1;1Ha\x1b[0m",
     );
   });

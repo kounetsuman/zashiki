@@ -31,6 +31,8 @@ export interface SnapshotBuffer {
 
 /** What a Cockpit Terminal's view last displayed: one SGR-styled string per visible row. */
 export interface ScreenSnapshot {
+  /** The size the screen was captured at; rows wider than another size would wrap. */
+  readonly cols: number;
   readonly rows: readonly string[];
   /** Where the cursor sat in the visible rows; null when the viewport was scrolled away from it. */
   readonly cursor: { readonly x: number; readonly y: number } | null;
@@ -117,6 +119,7 @@ export function captureScreen(
   }
   const cursorShown = buffer.viewportY === buffer.baseY;
   return {
+    cols,
     rows: lines,
     cursor: cursorShown ? { x: buffer.cursorX, y: buffer.cursorY } : null,
   };
