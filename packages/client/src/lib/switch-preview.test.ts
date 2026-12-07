@@ -1,0 +1,90 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  interacted,
+  LIVE,
+  replayReady,
+  SLOW_LOAD_MS,
+  shouldReveal,
+  slowLoad,
+  switched,
+  wheelLoadKind,
+} from "./switch-preview.js";
+
+describe("switching to a terminal with a cached screen", () => {
+  const cached = switched("b", true, 1000);
+
+  it("shows the cached screen without waiting or any loading indicator", () => {
+    expect(cached.phase).toBe("cached");
+    expect(slowLoad(cached, 1000 + 10_000)).toBeNull();
+  });
+
+  it("keeps the cached screen once the history is rebuilt, until the viewer scrolls or types", () => {
+    expect(shouldReveal(replayReady(cached))).toBe(false);
+  });
+
+  it("shows the live terminal at once when the viewer acts after the history is rebuilt", () => {
+    const ready = replayReady(cached);
+    const acted = interacted(ready, "live", 5000);
+    expect(shouldReveal(acted)).toBe(true);
+    expect(slowLoad(acted, 5000)).toBeNull();
+  });
+
+  it("shows nothing for a wait shorter than the threshold", () => {
+    const acted = interacted(cached, "earlier", 2000);
+    expect(slowLoad(acted, 2000 + SLOW_LOAD_MS - 1)).toBeNull();
+    expect(shouldReveal(replayReady(acted))).toBe(true);
+  });
+
+  it("shows how long the viewer has waited once past the threshold", () => {
+    const acted = interacted(cached, "earlier", 2000);
+    expect(slowLoad(acted, 2000 + SLOW_LOAD_MS)).toEqual({
+      cockpitTerminalId: "b",
+      kind: "earlier",
+      elapsedMs: SLOW_LOAD_MS,
+    });
+  });
+
+  it("times the wait from the first action and points it where the latest one went", () => {
+    const first = interacted(cached, "earlier", 2000);
+    const then = interacted(first, "live", 2150);
+    expect(slowLoad(then, 2300)).toEqual({
+      cockpitTerminalId: "b",
+      kind: "live",
+      elapsedMs: 300,
+    });
+  });
+
+  it("stops showing the wait once the history is rebuilt", () => {
+    const acted = interacted(cached, "newer", 2000);
+    expect(slowLoad(replayReady(acted), 9000)).toBeNull();
+  });
+});
+
+describe("switching to a terminal with no cached screen", () => {
+  const blank = switched("c", false, 1000);
+
+  it("waits for the live terminal without the viewer acting", () => {
+    expect(shouldReveal(replayReady(blank))).toBe(true);
+  });
+
+  it("shows the wait for the live terminal once past the threshold", () => {
+    expect(slowLoad(blank, 1000 + SLOW_LOAD_MS)?.kind).toBe("live");
+  });
+});
+
+describe("the live terminal", () => {
+  it("is left alone by actions and rebuilds", () => {
+    expect(interacted(LIVE, "live", 0)).toBe(LIVE);
+    expect(replayReady(LIVE)).toBe(LIVE);
+    expect(shouldReveal(LIVE)).toBe(false);
+    expect(slowLoad(LIVE, 0)).toBeNull();
+  });
+});
+
+describe("wheelLoadKind", () => {
+  it("asks for earlier history above when scrolling up, newer output below when scrolling down", () => {
+    expect(wheelLoadKind(-3)).toBe("earlier");
+    expect(wheelLoadKind(3)).toBe("newer");
+  });
+});

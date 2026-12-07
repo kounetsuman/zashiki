@@ -34,9 +34,9 @@ import {
 import { createReplaySizedWriter } from "../lib/terminal-replay-size.js";
 import { stripTerminalReplies } from "../lib/terminal-reply.js";
 import {
+  rememberedLine,
   restoreStep,
   SCROLL_RESTORE_WINDOW_MS,
-  scrolledBackLine,
 } from "../lib/terminal-scroll-memory.js";
 import { clearsScrollback } from "../lib/terminal-scrollback-clear.js";
 import type { SearchResults } from "../lib/terminal-search.js";
@@ -45,6 +45,7 @@ import type { TerminalViewSession } from "./TerminalView.js";
 import { handleTerminalKey } from "./terminal-key-handler.js";
 import { buildTerminalOptions } from "./terminal-options.js";
 import type { PastePreviewWiring } from "./usePastePreview.js";
+import type { SwitchPreviewWiring } from "./useSwitchPreview.js";
 import type { XtermRenderer } from "./xterm-renderer.js";
 
 declare global {
@@ -65,6 +66,8 @@ function readLocalStorage(): Storage | null {
 }
 
 const COPY_DEBOUNCE_MS = 200;
+/** How long after a replay ends to wait for the server's redraw of the current screen. */
+const REDRAW_SETTLE_MS = 150;
 
 /** Scroll without the smooth scroll, which would still be under way as the next output arrives. */
 function scrollInstantly(term: Terminal, scroll: () => void): void {
@@ -94,6 +97,7 @@ export interface XtermTerminalDeps {
   resetFind(): void;
   setFindResults(results: SearchResults): void;
   pastePreview: PastePreviewWiring;
+  switchPreview: SwitchPreviewWiring;
 }
 
 /**
@@ -119,6 +123,7 @@ export function useXtermTerminal({
   resetFind,
   setFindResults,
   pastePreview,
+  switchPreview,
 }: XtermTerminalDeps): void {
   const reassertSizeRef = useRef<() => void>(() => undefined);
   const fontSizeRef = useRef(fontSize);
@@ -206,6 +211,7 @@ export function useXtermTerminal({
       imeInputRecorder?.recordSent(data);
       textareaEmptier?.afterSend();
       session.input(data);
+      switchPreview.input(data);
     };
 
     // The actual render size, obtainable only once cell dimensions are settled. Right after
@@ -341,13 +347,43 @@ export function useXtermTerminal({
     // A terminal switched back to while scrolled back into its history returns to that line instead,
     // once its replay reaches past it.
     let followLatest = false;
-    const writeOutput = createReplaySizedWriter(term, () =>
-      started ? { cols: lastCols, rows: lastRows } : null,
+    // The server redraws the current screen right after a replay ends; the switched-to terminal is
+    // ready once that redraw is written, or after a short wait when none comes.
+    let redraw: "none" | "ended" | "awaited" = "none";
+    let redrawTimer: ReturnType<typeof setTimeout> | null = null;
+    const settleRedraw = (): void => {
+      if (redrawTimer !== null) clearTimeout(redrawTimer);
+      redrawTimer = null;
+      redraw = "none";
+      switchPreview.replayReady();
+    };
+    const onReplayEnd = (replayedId?: string): void => {
+      const restore = restoreRef.current;
+      // The line left at had nothing below it yet: there is no newer output to hold the view above.
+      if (restore && term.buffer.active.baseY <= restore.line) {
+        restoreRef.current = null;
+      }
+      if (
+        replayedId !== undefined &&
+        replayedId !== shownCockpitTerminalId.current
+      ) {
+        return;
+      }
+      redraw = "ended";
+      if (redrawTimer !== null) clearTimeout(redrawTimer);
+      redrawTimer = setTimeout(settleRedraw, REDRAW_SETTLE_MS);
+    };
+    const writeOutput = createReplaySizedWriter(
+      term,
+      () => (started ? { cols: lastCols, rows: lastRows } : null),
+      onReplayEnd,
     );
     const offData = session.onData((chunk) => {
       const rebuilt = clearsScrollback(chunk);
       writeOutput.write(chunk, () => {
         session.notifyWritten(chunk.length);
+        if (redraw === "awaited") settleRedraw();
+        else if (redraw === "ended") redraw = "awaited";
         pastePreview.written(rebuilt);
         if (rebuilt) {
           followLatest = true;
@@ -406,6 +442,7 @@ export function useXtermTerminal({
 
     return () => {
       if (copyTimer !== null) clearTimeout(copyTimer);
+      if (redrawTimer !== null) clearTimeout(redrawTimer);
       firstRenderRefit?.dispose();
       observer?.disconnect();
       window.removeEventListener("resize", applySize);
@@ -435,6 +472,7 @@ export function useXtermTerminal({
     resetFind,
     setFindResults,
     pastePreview,
+    switchPreview,
   ]);
 
   // Switch renderer without rebuilding the terminal so scrollback and decorations survive: disposing
@@ -462,18 +500,29 @@ export function useXtermTerminal({
     const stillRestoring =
       restore?.cockpitTerminalId === left &&
       Date.now() - restore.since < SCROLL_RESTORE_WINDOW_MS;
-    const holdsLeftHistory = replayedCockpitTerminalId.current === left;
-    if (left !== null && term && holdsLeftHistory && !stillRestoring) {
-      const line = scrolledBackLine(term.buffer.active);
+    // Only a terminal shown live is remembered: a cached screen still on top says nothing new.
+    const showsLeftLive =
+      left !== null &&
+      term !== null &&
+      replayedCockpitTerminalId.current === left &&
+      switchPreview.isLive();
+    if (showsLeftLive && !stillRestoring) {
+      const line = rememberedLine(term.buffer.active);
       if (line === null) lines.delete(left);
       else lines.set(left, line);
     }
+    switchPreview.switched(
+      left,
+      cockpitTerminalId,
+      showsLeftLive,
+      replayedCockpitTerminalId.current === cockpitTerminalId,
+    );
     const line = lines.get(cockpitTerminalId);
     restoreRef.current =
       line === undefined
         ? null
         : { cockpitTerminalId, line, since: Date.now(), replaying: false };
-  }, [cockpitTerminalId, termRef]);
+  }, [cockpitTerminalId, termRef, switchPreview]);
 
   // When focusNonce increments on new session creation, return focus to the terminal.
   // Don't fire on initial mount (initial value 0) or when unchanged. A disposed term is set to

@@ -10,9 +10,11 @@ import {
 import { ClipboardEditModal } from "./ClipboardEditModal.js";
 import { ConfirmDialog } from "./ConfirmDialog.js";
 import { PastePreviewPopover } from "./PastePreviewPopover.js";
+import { SwitchLoadIndicator } from "./SwitchLoadIndicator.js";
 import { TerminalFindBar } from "./TerminalFindBar.js";
 import { DEFAULT_TERMINAL_FONT_SIZE } from "./terminal-font-size.js";
 import { usePastePreview } from "./usePastePreview.js";
+import { useSwitchPreview } from "./useSwitchPreview.js";
 import { useTerminalFind } from "./useTerminalFind.js";
 import { useXtermTerminal } from "./useXtermTerminal.js";
 import {
@@ -53,6 +55,7 @@ export function TerminalView({
   claudeTerminalId = null,
   cockpitTerminalId = null,
   clipboardApi,
+  onSlowLoad,
 }: {
   session: TerminalViewSession;
   /**
@@ -91,9 +94,13 @@ export function TerminalView({
   cockpitTerminalId?: string | null;
   /** Reads the image a Ctrl+V or Cmd+V pastes, to preview it from its placeholder (omitted: images get none). */
   clipboardApi?: ClipboardApi;
+  /** The Cockpit Terminal switched to whose live screen is taking longer than a moment, or null. */
+  onSlowLoad?(cockpitTerminalId: string | null): void;
 }) {
   const { t } = useTranslation();
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const stackRef = useRef<HTMLDivElement | null>(null);
+  const previewRef = useRef<HTMLDivElement | null>(null);
   const termRef = useRef<Terminal | null>(null);
   const searchRef = useRef<SearchAddon | null>(null);
   const [clipEdit, setClipEdit] = useState<{ open: boolean; text: string }>({
@@ -106,6 +113,15 @@ export function TerminalView({
     cockpitTerminalId,
     claudeTerminalId,
     clipboardApi,
+  });
+
+  const switchPreview = useSwitchPreview({
+    termRef,
+    previewRef,
+    stackRef,
+    fontSize,
+    renderer,
+    onSlowLoad,
   });
 
   const openClipboardEdit = useCallback((text: string): void => {
@@ -171,6 +187,7 @@ export function TerminalView({
     resetFind: find.reset,
     setFindResults: find.setResults,
     pastePreview: pastePreview.wiring,
+    switchPreview: switchPreview.wiring,
   });
 
   return (
@@ -185,7 +202,16 @@ export function TerminalView({
           onClose={find.closeFind}
         />
       )}
-      <div ref={containerRef} className="terminal-view" />
+      <div ref={stackRef} className="terminal-stack">
+        <div ref={containerRef} className="terminal-view" />
+        <div
+          ref={previewRef}
+          className="terminal-view terminal-preview"
+          data-shown={switchPreview.shown}
+          aria-hidden="true"
+        />
+        <SwitchLoadIndicator wait={switchPreview.wait} />
+      </div>
       {pastePreview.preview !== null && (
         <PastePreviewPopover
           key={pastePreview.preview.placeholder.text}

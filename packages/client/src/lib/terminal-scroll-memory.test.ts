@@ -1,33 +1,33 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  rememberedLine,
   restoreStep,
   SCROLL_RESTORE_WINDOW_MS,
-  scrolledBackLine,
 } from "./terminal-scroll-memory.js";
 
-describe("scrolledBackLine", () => {
+describe("rememberedLine", () => {
   it("remembers the top line of a viewport scrolled back into the history", () => {
-    expect(
-      scrolledBackLine({ type: "normal", viewportY: 120, baseY: 400 }),
-    ).toBe(120);
+    expect(rememberedLine({ type: "normal", viewportY: 120, baseY: 400 })).toBe(
+      120,
+    );
   });
 
   it("remembers the very top of the history", () => {
-    expect(scrolledBackLine({ type: "normal", viewportY: 0, baseY: 400 })).toBe(
+    expect(rememberedLine({ type: "normal", viewportY: 0, baseY: 400 })).toBe(
       0,
     );
   });
 
-  it("remembers nothing for a viewport on the latest output, so it keeps following on return", () => {
-    expect(
-      scrolledBackLine({ type: "normal", viewportY: 400, baseY: 400 }),
-    ).toBeNull();
+  it("remembers the line of a viewport on the latest output, so output written while away stays below it", () => {
+    expect(rememberedLine({ type: "normal", viewportY: 400, baseY: 400 })).toBe(
+      400,
+    );
   });
 
   it("remembers nothing for a full-screen program, which scrolls by itself", () => {
     expect(
-      scrolledBackLine({ type: "alternate", viewportY: 0, baseY: 0 }),
+      rememberedLine({ type: "alternate", viewportY: 0, baseY: 0 }),
     ).toBeNull();
   });
 });
