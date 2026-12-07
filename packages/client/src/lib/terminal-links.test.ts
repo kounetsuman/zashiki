@@ -101,6 +101,16 @@ describe("wrappedLinkOf", () => {
     ["no link seen yet", wrapped, []],
     ["only whitespace", "  \n  ", [URL_A]],
     [
+      "the middle of a link whose query holds another URL",
+      "redirect_uri=https://b.exa\n  mple/x/yy",
+      ["https://a.example/cb?redirect_uri=https://b.example/x/yyyy"],
+    ],
+    [
+      "a selection starting inside the scheme",
+      "tps://example.com/pull/1/aa\n  aaaa",
+      [URL_A],
+    ],
+    [
       "a selection starting after the scheme",
       `${URL_A.slice(30, 40)}\n  ${URL_A.slice(40, 50)}`,
       [URL_A],

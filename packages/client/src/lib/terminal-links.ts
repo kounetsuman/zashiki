@@ -47,8 +47,8 @@ export function trackLinkTargets(
 /**
  * The full URL behind a selection of a link that was wrapped onto several rows with real line
  * breaks (Claude Code wraps that way, indenting each row). Null unless the selection spans rows
- * with no blank one between them, starts at or before the link's `scheme://`, and, with each row's
- * surrounding whitespace dropped, lies inside exactly one known link target.
+ * with no blank one between them and, with each row's surrounding whitespace dropped, is the start
+ * of exactly one known link target.
  */
 export function wrappedLinkOf(
   selection: string,
@@ -61,7 +61,7 @@ export function wrappedLinkOf(
   if (!joined.includes("://")) return null;
   const matches = new Set<string>();
   for (const uri of uris) {
-    if (uri.includes(joined)) matches.add(uri);
+    if (uri.startsWith(joined)) matches.add(uri);
   }
   return matches.size === 1 ? ([...matches][0] as string) : null;
 }
