@@ -98,4 +98,12 @@ describe("splitFrontmatter", () => {
       body: "body\n",
     });
   });
+
+  it("reads a block list written without indentation", () => {
+    const { frontmatter } = splitFrontmatter("---\ntags:\n- a\n- b\n---\n");
+    expect(frontmatter).toEqual({
+      kind: "properties",
+      properties: [{ key: "tags", value: ["a", "b"] }],
+    });
+  });
 });

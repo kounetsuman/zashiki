@@ -14,7 +14,7 @@ export type Frontmatter =
 const OPEN_FENCE = /^\uFEFF?---[ \t]*\r?\n/;
 const CLOSE_FENCE = /^(?:---|\.\.\.)[ \t]*$/;
 const KEY_LINE = /^([^\s#:][^:]*?):(?:[ \t]+(.*))?$/;
-const LIST_ITEM = /^[ \t]+-[ \t]+(.*)$/;
+const LIST_ITEM = /^[ \t]*-[ \t]+(.*)$/;
 
 function unquote(text: string): string {
   const trimmed = text.trim();
