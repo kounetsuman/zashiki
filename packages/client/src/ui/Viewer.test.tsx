@@ -192,6 +192,104 @@ describe("Viewer", () => {
     );
   });
 
+  describe("wiki links in the Markdown preview", () => {
+    const note: ViewerBuffer = {
+      ...base,
+      relPath: "notes/b.md",
+      content: "see [[a]] and [[missing]]\n",
+      preview: true,
+    };
+
+    it("lists the repo's files once and opens a found link's file on click", async () => {
+      const listRepoFiles = vi.fn(async () => ["notes/a.md", "notes/b.md"]);
+      const onOpenFile = vi.fn();
+      render(
+        <Viewer
+          buffer={note}
+          onTogglePreview={noop}
+          onCopyPath={noop}
+          listRepoFiles={listRepoFiles}
+          onOpenFile={onOpenFile}
+        />,
+      );
+      const link = await screen.findByTitle("notes/a.md");
+      expect(listRepoFiles).toHaveBeenCalledTimes(1);
+      expect(listRepoFiles).toHaveBeenCalledWith("/ws/repo");
+      const click = new MouseEvent("click", {
+        bubbles: true,
+        cancelable: true,
+      });
+      link.dispatchEvent(click);
+      expect(click.defaultPrevented).toBe(true);
+      expect(onOpenFile).toHaveBeenCalledWith("/ws/repo", "notes/a.md");
+    });
+
+    it("shows a link with no matching file as unresolved, and clicking it opens nothing", async () => {
+      const onOpenFile = vi.fn();
+      const { container } = render(
+        <Viewer
+          buffer={note}
+          onTogglePreview={noop}
+          onCopyPath={noop}
+          listRepoFiles={async () => ["notes/a.md"]}
+          onOpenFile={onOpenFile}
+        />,
+      );
+      await screen.findByTitle("notes/a.md");
+      const missing = container.querySelector(".viewer-wikilink-unresolved");
+      expect(missing?.textContent).toContain("missing");
+      fireEvent.click(missing as Element);
+      expect(onOpenFile).not.toHaveBeenCalled();
+    });
+
+    it("does not list files for a preview with no wiki links", () => {
+      const listRepoFiles = vi.fn(async () => []);
+      render(
+        <Viewer
+          buffer={{ ...note, content: "# plain\n" }}
+          onTogglePreview={noop}
+          onCopyPath={noop}
+          listRepoFiles={listRepoFiles}
+        />,
+      );
+      expect(listRepoFiles).not.toHaveBeenCalled();
+    });
+
+    it("does not list files for an external file, whose links stay unresolved", () => {
+      const listRepoFiles = vi.fn(async () => ["notes/a.md"]);
+      const { container } = render(
+        <Viewer
+          buffer={{ ...note, external: true }}
+          onTogglePreview={noop}
+          onCopyPath={noop}
+          listRepoFiles={listRepoFiles}
+        />,
+      );
+      expect(listRepoFiles).not.toHaveBeenCalled();
+      expect(
+        container.querySelectorAll(".viewer-wikilink-unresolved"),
+      ).toHaveLength(2);
+    });
+
+    it("shows links as unresolved once listing the files fails", async () => {
+      const { container } = render(
+        <Viewer
+          buffer={note}
+          onTogglePreview={noop}
+          onCopyPath={noop}
+          listRepoFiles={async () => {
+            throw new Error("down");
+          }}
+        />,
+      );
+      await vi.waitFor(() =>
+        expect(
+          container.querySelectorAll(".viewer-wikilink-unresolved"),
+        ).toHaveLength(2),
+      );
+    });
+  });
+
   it("renders HTML in a sandboxed iframe in preview mode, with the toggle back to code", () => {
     const { container } = render(
       <Viewer

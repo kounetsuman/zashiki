@@ -1,7 +1,9 @@
 import MarkdownIt from "markdown-it";
 
 import { isWebLink } from "../lib/web-url.js";
+import { type Frontmatter, splitFrontmatter } from "./frontmatter.js";
 import { remoteImageHost } from "./remote-host.js";
+import { parseWikiLink, resolveWikiLink, type WikiLink } from "./wiki-link.js";
 
 type Markdown = InstanceType<typeof MarkdownIt>;
 
@@ -84,6 +86,15 @@ export interface RenderMarkdownOptions {
   loadedRemoteImages?: ReadonlySet<string>;
   /** Tooltip of a remote image's load button, which otherwise shows the source URL. */
   remoteImageLabel?: (host: string) => string;
+  /** Repo-relative path of the file being rendered; wiki links prefer targets in its folder. */
+  relPath?: string;
+  /**
+   * Repo-relative paths wiki links resolve against: undefined while they load (links render
+   * without a target), null when the file has none (every link renders unresolved).
+   */
+  wikiLinkFiles?: readonly string[] | null;
+  /** Tooltip of a wiki link that names no file. */
+  wikiLinkMissingLabel?: (target: string) => string;
 }
 
 const remoteImages = (md: Markdown) => {
@@ -112,6 +123,48 @@ const remoteImages = (md: Markdown) => {
   };
 };
 
+const WIKI_LINK = /^!?\[\[([^[\]\n]+)\]\]/;
+
+const wikiLinks = (md: Markdown) => {
+  md.inline.ruler.before("link", "wiki_link", (state, silent) => {
+    const start = state.src.charCodeAt(state.pos);
+    if (start !== 0x5b /* [ */ && start !== 0x21 /* ! */) return false;
+    // Inside a link's text a wiki link would nest one link in another.
+    if (silent || state.linkLevel > 0) return false;
+    const match = WIKI_LINK.exec(state.src.slice(state.pos));
+    const link = match === null ? null : parseWikiLink(match[1] ?? "");
+    if (match === null || link === null) return false;
+    const token = state.push("wiki_link", "", 0);
+    token.meta = { link };
+    state.pos += match[0].length;
+    return true;
+  });
+  md.renderer.rules.wiki_link = (tokens, idx, _options, env) => {
+    const link = (tokens[idx]?.meta as { link?: WikiLink } | undefined)?.link;
+    if (link === undefined) return "";
+    const { escapeHtml } = md.utils;
+    const { relPath, wikiLinkFiles, wikiLinkMissingLabel } = (env ??
+      {}) as RenderMarkdownOptions;
+    const text =
+      link.label ??
+      (link.heading === null
+        ? link.target
+        : `${link.target} › ${link.heading}`);
+    const content = `<span class="material-symbols-outlined" aria-hidden="true">description</span>${escapeHtml(text)}`;
+    if (wikiLinkFiles === undefined)
+      return `<a class="viewer-wikilink" href="#">${content}</a>`;
+    const path =
+      wikiLinkFiles === null
+        ? null
+        : resolveWikiLink(link.target, relPath ?? "", wikiLinkFiles);
+    if (path === null) {
+      const title = wikiLinkMissingLabel?.(link.target) ?? link.target;
+      return `<span class="viewer-wikilink viewer-wikilink-unresolved" title="${escapeHtml(title)}">${content}</span>`;
+    }
+    return `<a class="viewer-wikilink" href="#" data-wiki-path="${escapeHtml(path)}" title="${escapeHtml(path)}">${content}</a>`;
+  };
+};
+
 const renderer = new MarkdownIt({
   html: false,
   linkify: true,
@@ -120,11 +173,32 @@ const renderer = new MarkdownIt({
   .use(taskLists)
   .use(mermaidFences)
   .use(webLinksInNewWindow)
-  .use(remoteImages);
+  .use(remoteImages)
+  .use(wikiLinks);
+
+function renderFrontmatter(frontmatter: Frontmatter): string {
+  const { escapeHtml } = renderer.utils;
+  if (frontmatter.kind === "raw")
+    return `<pre class="viewer-frontmatter viewer-frontmatter-raw">${escapeHtml(frontmatter.text)}</pre>\n`;
+  const rows = frontmatter.properties.map(({ key, value }) => {
+    const cell = Array.isArray(value)
+      ? value
+          .map(
+            (item) =>
+              `<span class="viewer-frontmatter-chip">${escapeHtml(item)}</span>`,
+          )
+          .join("")
+      : escapeHtml(value);
+    return `<tr><th scope="row">${escapeHtml(key)}</th><td>${cell}</td></tr>`;
+  });
+  return `<table class="viewer-frontmatter"><tbody>${rows.join("")}</tbody></table>\n`;
+}
 
 export function renderMarkdown(
   source: string,
   options: RenderMarkdownOptions = {},
 ): string {
-  return renderer.render(source, { ...options });
+  const { frontmatter, body } = splitFrontmatter(source);
+  const head = frontmatter === null ? "" : renderFrontmatter(frontmatter);
+  return head + renderer.render(body, { ...options });
 }

@@ -1827,6 +1827,63 @@ textarea {
   z-index: -1;
 }
 
+.viewer-preview .viewer-frontmatter {
+  width: 100%;
+  margin: 0 0 16px;
+  border: 1px solid #333;
+  border-radius: 6px;
+  border-collapse: separate;
+  background: #171717;
+  font-size: 0.9em;
+}
+
+.viewer-preview .viewer-frontmatter th,
+.viewer-preview .viewer-frontmatter td {
+  border: none;
+  padding: 3px 12px;
+  background: transparent;
+  vertical-align: top;
+}
+
+.viewer-preview .viewer-frontmatter th {
+  width: 1%;
+  white-space: nowrap;
+  color: #888;
+  font-family: ui-monospace, monospace;
+  font-weight: normal;
+}
+
+.viewer-preview .viewer-frontmatter-chip {
+  display: inline-block;
+  margin: 1px 6px 1px 0;
+  padding: 0 8px;
+  border-radius: 10px;
+  background: #2b3440;
+  font-size: 0.9em;
+}
+
+.viewer-preview .viewer-frontmatter-raw {
+  padding: 8px 12px;
+  color: #aaa;
+}
+
+.viewer-preview .viewer-wikilink {
+  color: #6cb6ff;
+}
+
+.viewer-preview .viewer-wikilink .material-symbols-outlined {
+  font-size: 1em;
+  margin-right: 2px;
+  vertical-align: -0.125em;
+}
+
+.viewer-preview .viewer-wikilink-unresolved {
+  color: #8a8a8a;
+  text-decoration: underline dashed;
+  text-underline-offset: 3px;
+  cursor: default;
+}
+
 .viewer-preview li.task-list-item {
   list-style: none;
 }
