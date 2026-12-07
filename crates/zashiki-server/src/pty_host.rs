@@ -319,6 +319,15 @@ impl PtySession {
         lock_recover(&self.inner).parser.screen().contents()
     }
 
+    /// The marker carrying the current screen (cells and colors only, no input modes) to show while a
+    /// replay rebuilds the history; see [`current_screen_marker`].
+    pub fn current_screen_marker(&self, cockpit_terminal_id: &str) -> Option<Vec<u8>> {
+        let inner = lock_recover(&self.inner);
+        let screen = inner.parser.screen();
+        let (rows, cols) = screen.size();
+        current_screen_marker(cockpit_terminal_id, cols, rows, &screen.contents_formatted())
+    }
+
     /// The last `max_lines` lines of the visible screen above its blank bottom rows: where the terminal
     /// was left, readable without attaching to it.
     pub fn screen_tail(&self, max_lines: usize) -> Vec<String> {
@@ -639,16 +648,53 @@ const MAX_MARKED_ID_LEN: usize = 48;
 /// the Cockpit Terminal replayed, so the client can tell it from a replay of one it already switched
 /// away from; an id it could not read back is left out.
 pub(crate) fn replay_end_marker(cockpit_terminal_id: &str) -> Vec<u8> {
-    let readable = !cockpit_terminal_id.is_empty()
-        && cockpit_terminal_id.len() <= MAX_MARKED_ID_LEN
-        && cockpit_terminal_id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':'));
-    if readable {
+    if is_markable_id(cockpit_terminal_id) {
         format!("\x1b]7790;end;{cockpit_terminal_id}\x07").into_bytes()
     } else {
         b"\x1b]7790;end\x07".to_vec()
     }
+}
+
+fn is_markable_id(cockpit_terminal_id: &str) -> bool {
+    !cockpit_terminal_id.is_empty()
+        && cockpit_terminal_id.len() <= MAX_MARKED_ID_LEN
+        && cockpit_terminal_id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':'))
+}
+
+/// Carries the terminal's current screen ahead of its replay, so the client can show it while the
+/// history is still being rebuilt. `contents` is base64-encoded to keep its escapes out of the OSC.
+/// None for an id the client could not read back: the screen could not be matched to a switch.
+pub(crate) fn current_screen_marker(
+    cockpit_terminal_id: &str,
+    cols: u16,
+    rows: u16,
+    contents: &[u8],
+) -> Option<Vec<u8>> {
+    if !is_markable_id(cockpit_terminal_id) {
+        return None;
+    }
+    let encoded = base64(contents);
+    Some(format!("\x1b]7790;screen;{cols};{rows};{cockpit_terminal_id};{encoded}\x07").into_bytes())
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let n = (u32::from(chunk[0]) << 16)
+            | (u32::from(*chunk.get(1).unwrap_or(&0)) << 8)
+            | u32::from(*chunk.get(2).unwrap_or(&0));
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(char::from(ALPHABET[((n >> (18 - 6 * i)) & 0x3f) as usize]));
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
 }
 
 /// An append-only buffer that retains the full raw output of a session (the scrollback), with a
@@ -1178,6 +1224,38 @@ mod tests {
         // The client parses these exact bytes (terminal-replay-size.test.ts).
         assert_eq!(replay_size_marker(132, 40), b"\x1b]7790;size;132;40\x07");
         assert_eq!(replay_end_marker("sess-1"), b"\x1b]7790;end;sess-1\x07");
+    }
+
+    #[test]
+    fn current_screen_marker_is_the_sequence_the_client_reads() {
+        // The client parses these exact bytes (terminal-replay-size.test.ts).
+        assert_eq!(
+            current_screen_marker("sess-1", 80, 24, b"\x1b[1mhi\x07").unwrap(),
+            b"\x1b]7790;screen;80;24;sess-1;G1sxbWhpBw==\x07"
+        );
+        assert_eq!(base64(b""), "");
+        assert_eq!(base64(b"a"), "YQ==");
+        assert_eq!(base64(b"ab"), "YWI=");
+        assert_eq!(base64(b"abc"), "YWJj");
+    }
+
+    #[test]
+    fn current_screen_marker_is_left_out_for_an_id_the_client_could_not_read_back() {
+        assert_eq!(current_screen_marker("", 80, 24, b"x"), None);
+        assert_eq!(current_screen_marker("a\x07b", 80, 24, b"x"), None);
+    }
+
+    #[tokio::test]
+    async fn current_screen_marker_carries_what_the_screen_shows_now() {
+        let session = PtySession::spawn(sh("printf 'now-on-screen'; sleep 1")).unwrap();
+        let mut sub = session.subscribe();
+        drain_until(&mut sub, "now-on-screen", 2000).await;
+        let marker = session.current_screen_marker("sess-1").unwrap();
+        let contents = lock_recover(&session.inner).parser.screen().contents_formatted();
+        let (rows, cols) = session.screen_size();
+        let expected = format!("\x1b]7790;screen;{cols};{rows};sess-1;{}\x07", base64(&contents));
+        assert_eq!(String::from_utf8(marker).unwrap(), expected);
+        assert!(String::from_utf8_lossy(&contents).contains("now-on-screen"));
     }
 
     #[test]

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  currentScreenShown,
   interacted,
   LIVE,
   replayReady,
@@ -59,6 +60,28 @@ describe("switching to a terminal with a cached screen", () => {
   it("stops showing the wait once the history is rebuilt", () => {
     const acted = interacted(cached, "newer", 2000);
     expect(slowLoad(replayReady(acted), 9000)).toBeNull();
+  });
+});
+
+describe("a cached screen showing the switched-to terminal's current screen", () => {
+  const current = currentScreenShown(switched("b", true, 1000), "b");
+
+  it("stays until the history is rebuilt behind it", () => {
+    expect(shouldReveal(current)).toBe(false);
+    expect(slowLoad(current, 1000 + 10_000)).toBeNull();
+  });
+
+  it("hands over to the live terminal once the history is rebuilt, without the viewer acting", () => {
+    expect(shouldReveal(replayReady(current))).toBe(true);
+  });
+
+  it("is not taken from another terminal's screen", () => {
+    const other = currentScreenShown(switched("b", true, 1000), "a");
+    expect(shouldReveal(replayReady(other))).toBe(false);
+  });
+
+  it("leaves the live terminal alone", () => {
+    expect(currentScreenShown(LIVE, "b")).toBe(LIVE);
   });
 });
 

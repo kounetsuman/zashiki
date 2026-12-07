@@ -598,6 +598,27 @@ describe("TerminalView", () => {
       expect(term.scrollToBottomSmoothness).toHaveLength(followsBeforeLater);
     });
 
+    it("lets go of the line to return to once the past-screen tag jumps to the latest output", () => {
+      const { f, term, switchTo } = renderTerminal("a");
+      leaveAt(term, 120, 400);
+      switchTo("b");
+      leaveAt(term, 0, 0);
+      f.emitData(REPLAY);
+
+      leaveAt(term, 300, 300);
+      switchTo("a");
+      const tag = document.querySelector<HTMLButtonElement>(".past-screen-tag");
+      if (!tag) throw new Error("tag not shown");
+      fireEvent.pointerDown(tag);
+      fireEvent.mouseDown(tag);
+      fireEvent.click(tag);
+      leaveAt(term, 0, 400);
+      f.emitData(REPLAY);
+
+      expect(term.scrollToLineArg).toBeNull();
+      expect(term.scrollToBottomSmoothness.at(-1)).toBe(0);
+    });
+
     it("waits for the replay to reach past the remembered line before scrolling back", () => {
       const { f, term, switchTo } = renderTerminal("a");
       leaveAt(term, 120, 400);
@@ -929,6 +950,100 @@ describe("TerminalView", () => {
       expect(shown()).toBe(false);
     });
 
+    const currentScreen = (id: string, text: string): string =>
+      `${RESTORE}\x1b]7790;screen;80;24;${id};${btoa(text)}\x07`;
+
+    it("replaces the last screen with the current one the server sends ahead of the replay", async () => {
+      const { f, switchTo, preview, shown } = await leaveAForB();
+      switchTo("a");
+      await act(async () => {
+        f.emitData(currentScreen("a", "a$ written while away"));
+      });
+      expect(shown()).toBe(true);
+      expect(preview().written.at(-1)).toContain("a$ written while away");
+    });
+
+    it("hands the current screen over to the live terminal once the history is rebuilt, without the viewer acting", async () => {
+      const { f, switchTo, replay, shown } = await leaveAForB();
+      switchTo("a");
+      await act(async () => {
+        f.emitData(currentScreen("a", "a$ now"));
+      });
+      await replay("a", ["a$ ls", "notes.md", "a$ now"]);
+      expect(shown()).toBe(false);
+    });
+
+    it("does not take the current screen of another terminal", async () => {
+      const { f, switchTo, replay, preview, shown } = await leaveAForB();
+      switchTo("a");
+      await act(async () => {
+        f.emitData(currentScreen("b", "b$ elsewhere"));
+      });
+      expect(preview().written.at(-1)).not.toContain("b$ elsewhere");
+      await replay("a", ["a$ ls", "notes.md"]);
+      expect(shown()).toBe(true);
+    });
+
+    it("keeps a screen left scrolled back into its history, marked as past", async () => {
+      const t = renderSwitching();
+      await t.replay("a", ["a$ ls", "notes.md"]);
+      t.term.buffer.active.viewportY = 0;
+      t.term.buffer.active.baseY = 1;
+      t.switchTo("b");
+      await t.replay("b", ["b$ make"]);
+      t.term.buffer.active.viewportY = t.term.buffer.active.baseY;
+      t.switchTo("a");
+      const cached = t.preview().written.at(-1);
+      expect(document.querySelector(".past-screen")).not.toBeNull();
+
+      await act(async () => {
+        t.f.emitData(currentScreen("a", "a$ now"));
+      });
+      expect(t.preview().written.at(-1)).toBe(cached);
+      expect(document.querySelector(".past-screen")).not.toBeNull();
+    });
+
+    it("hands a screen left scrolled back over to the latest output when its tag is pressed", async () => {
+      const t = renderSwitching();
+      await t.replay("a", ["a$ ls", "notes.md"]);
+      t.term.buffer.active.viewportY = 0;
+      t.term.buffer.active.baseY = 1;
+      t.switchTo("b");
+      await t.replay("b", ["b$ make"]);
+      t.term.buffer.active.viewportY = t.term.buffer.active.baseY;
+      t.switchTo("a");
+      const tag = document.querySelector<HTMLButtonElement>(".past-screen-tag");
+      if (!tag) throw new Error("tag not shown");
+      fireEvent.pointerDown(tag);
+      fireEvent.click(tag);
+      await t.replay("a", ["a$ ls", "notes.md"]);
+      expect(t.shown()).toBe(false);
+    });
+
+    it("marks a screen left scrolled back only once it is drawn over the previous cover", async () => {
+      const t = renderSwitching();
+      await t.replay("a", ["a$ ls", "notes.md"]);
+      t.term.buffer.active.viewportY = 0;
+      t.term.buffer.active.baseY = 1;
+      t.switchTo("b");
+      await t.replay("b", ["b$ make"]);
+      t.term.buffer.active.viewportY = t.term.buffer.active.baseY;
+      t.switchTo("c");
+      expect(t.shown()).toBe(true);
+      t.preview().deferWrites = true;
+      t.switchTo("a");
+      expect(document.querySelector(".past-screen")).toBeNull();
+      act(() => t.preview().flushWrites());
+      expect(document.querySelector(".past-screen")).not.toBeNull();
+    });
+
+    it("does not mark a cached screen left at the latest output", async () => {
+      const { switchTo, shown } = await leaveAForB();
+      switchTo("a");
+      expect(shown()).toBe(true);
+      expect(document.querySelector(".past-screen")).toBeNull();
+    });
+
     it("keeps the last screen once the history is rebuilt, until the viewer acts", async () => {
       const { switchTo, replay, shown } = await leaveAForB();
       switchTo("a");
@@ -948,6 +1063,18 @@ describe("TerminalView", () => {
 
       await replay("a", ["a$ ls", "notes.md"]);
       expect(shown()).toBe(false);
+    });
+
+    it("keeps keys typed on the last screen when the current screen replaces it", async () => {
+      const { f, term, switchTo, preview } = await leaveAForB();
+      switchTo("a");
+      act(() => term.emitData("x"));
+      await act(async () => {
+        f.emitData(currentScreen("a", "a$ "));
+      });
+      const painted = preview().written.at(-1) ?? "";
+      expect(painted).toContain("a$ ");
+      expect(painted.endsWith("\x1b[2mx\x1b[22m")).toBe(true);
     });
 
     it("hands a wheel turn on the last screen over to the live terminal", async () => {
@@ -1995,6 +2122,24 @@ describe("TerminalView", () => {
       term.buffer.active.viewportY = 400;
       act(() => term.emitScroll());
       expect(container.querySelector(".past-screen")).toBeNull();
+    });
+
+    it("does not pull the view back down on later output once scrolled up again after the jump", () => {
+      const f = fakeSession();
+      render(<TerminalView session={f.session} />);
+      const term = MockTerminal.instances[0];
+      if (!term) throw new Error("terminal not created");
+      term.buffer.active.viewportY = 120;
+      term.buffer.active.baseY = 400;
+      act(() => term.emitScroll());
+      const tag = document.querySelector<HTMLButtonElement>(".past-screen-tag");
+      if (!tag) throw new Error("tag not shown");
+      fireEvent.click(tag);
+      const jumps = term.scrollToBottomSmoothness.length;
+
+      act(() => term.emitScroll());
+      act(() => f.emitData("later output\r\n"));
+      expect(term.scrollToBottomSmoothness).toHaveLength(jumps);
     });
 
     it("clears the mark once typing brings the view back to the latest output", () => {

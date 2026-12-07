@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 import {
+  currentScreenShown,
   interacted,
   LIVE,
   type LoadKind,
@@ -22,8 +23,10 @@ import {
   switched,
   wheelLoadKind,
 } from "../lib/switch-preview.js";
+import type { CurrentScreenMarker } from "../lib/terminal-replay-size.js";
 import {
   captureScreen,
+  clearedScreen,
   dimmedEcho,
   paintScreen,
   type ScreenSnapshot,
@@ -56,6 +59,11 @@ export interface SwitchPreviewWiring {
   replayReady(): void;
   /** Input sent while the cached screen is shown is drawn on it, dimmed. */
   input(data: string): void;
+  /**
+   * The server's current screen of a terminal, which replaces the cached screen of the one switched
+   * to. A screen left scrolled back into its history stays: it shows where the viewer was reading.
+   */
+  currentScreen(screen: CurrentScreenMarker): void;
 }
 
 /** Whether the cover is up: a cover already up stays while the next screen is being drawn. */
@@ -78,6 +86,8 @@ const GIVE_UP_MS = SCROLL_RESTORE_WINDOW_MS;
 
 const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock"]);
 
+const PAST_SCREEN_TAG = ".past-screen-tag";
+
 /**
  * Shows each Cockpit Terminal's last screen the moment it is switched to, in a second terminal laid
  * over the shared one while the server rebuilds the switched-to history behind it. Scrolling or typing
@@ -99,13 +109,25 @@ export function useSwitchPreview({
   renderer: XtermRenderer;
   /** The Cockpit Terminal whose hand-over is running slow, or null once none is. */
   onSlowLoad?(cockpitTerminalId: string | null): void;
-}): { wiring: SwitchPreviewWiring; shown: boolean; wait: LoadWait | null } {
+}): {
+  wiring: SwitchPreviewWiring;
+  shown: boolean;
+  wait: LoadWait | null;
+  /** The cached screen shown is one left scrolled back into its history. */
+  past: boolean;
+  /** Hands over to the live terminal as soon as its history is rebuilt. */
+  handOver(): void;
+} {
   const [shown, setShown] = useState(false);
+  const [scrolledBack, setScrolledBack] = useState(false);
+  const scrolledBackRef = useRef(false);
   const [wait, setWait] = useState<LoadWait | null>(null);
   const stateRef = useRef<SwitchPreview>(LIVE);
   const snapshotsRef = useRef(new Map<string, ScreenSnapshot>());
   const previewTermRef = useRef<Terminal | null>(null);
   const pendingLinesRef = useRef(0);
+  /** Keys typed on the cover since the switch, drawn again on any screen that replaces it. */
+  const echoRef = useRef("");
   /** The latest paint asked of the preview, and the latest one it has finished drawing. */
   const paintRef = useRef({ asked: 0, drawn: 0 });
   const slowTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -211,6 +233,25 @@ export function useSwitchPreview({
     [advance],
   );
 
+  const paintPreview = useCallback(
+    (
+      preview: Terminal,
+      cols: number,
+      rows: number,
+      text: string,
+      onDrawn?: () => void,
+    ): void => {
+      preview.resize(cols, rows);
+      const asked = ++paintRef.current.asked;
+      preview.write(text, () => {
+        paintRef.current.drawn = asked;
+        onDrawn?.();
+        publish();
+      });
+    },
+    [publish],
+  );
+
   const wiring = useMemo<SwitchPreviewWiring>(
     () => ({
       switched(left, target, captureLeft, holdsTarget) {
@@ -222,23 +263,21 @@ export function useSwitchPreview({
           );
         }
         pendingLinesRef.current = 0;
+        echoRef.current = "";
         const snapshot = snapshotsRef.current.get(target);
+        const scrolledBack = snapshot !== undefined && snapshot.cursor === null;
+        scrolledBackRef.current = scrolledBack;
         const preview = ensurePreview();
         if (preview && term) {
           preview.options.fontSize = fontSizeRef.current;
-          preview.resize(
+          paintPreview(
+            preview,
             snapshot?.cols ?? term.cols,
             snapshot?.rows.length || term.rows,
-          );
-          const asked = ++paintRef.current.asked;
-          preview.write(
             paintScreen(
               snapshot ?? { cols: term.cols, rows: [], cursor: null },
             ),
-            () => {
-              paintRef.current.drawn = asked;
-              publish();
-            },
+            () => setScrolledBack(scrolledBack),
           );
         }
         const next = switched(target, snapshot !== undefined, Date.now());
@@ -254,11 +293,26 @@ export function useSwitchPreview({
       input(data) {
         if (stateRef.current.phase === "live") return;
         const echo = dimmedEcho(data);
+        echoRef.current += echo;
         if (echo) previewTermRef.current?.write(echo);
         interact("live");
       },
+      currentScreen({ cockpitTerminalId, size, contents }) {
+        const state = stateRef.current;
+        if (state.phase === "live" || scrolledBackRef.current) return;
+        if (state.cockpitTerminalId !== cockpitTerminalId) return;
+        const preview = previewTermRef.current;
+        if (!preview) return;
+        paintPreview(
+          preview,
+          size.cols,
+          size.rows,
+          clearedScreen(contents) + echoRef.current,
+        );
+        advance(currentScreenShown(state, cockpitTerminalId));
+      },
     }),
-    [advance, ensurePreview, interact, publish, termRef],
+    [advance, ensurePreview, interact, paintPreview, termRef],
   );
 
   useEffect(() => {
@@ -283,7 +337,12 @@ export function useSwitchPreview({
       if (e.metaKey || MODIFIER_KEYS.has(e.key)) return;
       interact("live");
     };
-    const onPointerDown = (): void => interact("live");
+    // The past-screen tag hands over on its click; taking the press would hide it before the click.
+    const onPointerDown = (e: PointerEvent): void => {
+      if (e.target instanceof Element && e.target.closest(PAST_SCREEN_TAG))
+        return;
+      interact("live");
+    };
     stack.addEventListener("wheel", onWheel, { capture: true, passive: false });
     stack.addEventListener("keydown", onKeyDown, { capture: true });
     stack.addEventListener("pointerdown", onPointerDown, { capture: true });
@@ -307,5 +366,7 @@ export function useSwitchPreview({
     [],
   );
 
-  return { wiring, shown, wait };
+  const handOver = useCallback((): void => interact("live"), [interact]);
+
+  return { wiring, shown, wait, past: shown && scrolledBack, handOver };
 }

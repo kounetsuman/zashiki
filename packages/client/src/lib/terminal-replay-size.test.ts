@@ -8,6 +8,14 @@ import {
 
 const SIZE_40x10 = "\x1b]7790;size;40;10\x07";
 const END = "\x1b]7790;end\x07";
+// The bytes pty_host's current_screen_marker_is_the_sequence_the_client_reads writes.
+const SCREEN = "\x1b]7790;screen;80;24;sess-1;G1sxbWhpBw==\x07";
+const SCREEN_MARKER = {
+  kind: "screen",
+  cockpitTerminalId: "sess-1",
+  size: { cols: 80, rows: 24 },
+  contents: "\x1b[1mhi\x07",
+};
 const RESTORE = "\x1b[?1049l\x1b[H\x1b[2J\x1b[3J";
 // A one-row status line redrawn the way Claude Code does it: erase the rows it took, then rewrite.
 const REDRAWN_STATUS = `keep\r\n${"A".repeat(30)}\x1b[2K\x1b[Gdone\r\n`;
@@ -98,6 +106,21 @@ describe("parseReplayMarker", () => {
     });
   });
 
+  it("reads a current screen, decoding what it shows (pty_host current_screen_marker_is_the_sequence_the_client_reads)", () => {
+    expect(parseReplayMarker(SCREEN.slice(7, -1))).toEqual(SCREEN_MARKER);
+    expect(
+      parseReplayMarker(
+        `screen;80;24;a;${btoa(String.fromCharCode(0xe3, 0x81, 0x82))}`,
+      ),
+    ).toMatchObject({ contents: "あ" });
+  });
+
+  it("ignores a current screen it cannot read", () => {
+    expect(parseReplayMarker("screen;80;24;sess-1;***")).toBeNull();
+    expect(parseReplayMarker("screen;0;0;sess-1;YQ==")).toBeNull();
+    expect(parseReplayMarker("screen;80;24;;YQ==")).toBeNull();
+  });
+
   it("ignores anything else, and sizes no screen could have", () => {
     expect(parseReplayMarker("size;132")).toBeNull();
     expect(parseReplayMarker("size;0;0")).toBeNull();
@@ -160,6 +183,35 @@ describe("createReplayMarkerSplitter", () => {
     expect(split(`${RESTORE}a\x1b]7790;bogus\x07b`)).toEqual([
       RESTORE,
       "a",
+      "b",
+    ]);
+  });
+
+  it("reads a current screen longer than the other markers, also when cut across chunks", () => {
+    const big = `\x1b]7790;screen;80;24;sess-1;${btoa("x".repeat(3000))}\x07`;
+    const split = createReplayMarkerSplitter();
+    expect(split(`${RESTORE}${big.slice(0, 1000)}`)).toEqual([RESTORE]);
+    expect(split(`${big.slice(1000)}a`)).toEqual([
+      { ...SCREEN_MARKER, contents: "x".repeat(3000) },
+      "a",
+    ]);
+  });
+
+  it("reads a current screen only right after the restore start, so replayed output cannot hold back the replay", () => {
+    const split = createReplayMarkerSplitter();
+    const echoed = `\x1b]7790;screen;80;24;sess-1;${"x".repeat(100)}`;
+    expect(split(`${RESTORE}a${echoed}`).join("")).toBe(`${RESTORE}a${echoed}`);
+    const later = createReplayMarkerSplitter();
+    expect(later(`${RESTORE}a${SCREEN}b`)).toEqual([RESTORE, "a", "b"]);
+  });
+
+  it("reads the current screen of a restore that starts before the previous one ended", () => {
+    const big = `\x1b]7790;screen;80;24;sess-1;${btoa("x".repeat(3000))}\x07`;
+    const split = createReplayMarkerSplitter();
+    split(`${RESTORE}a$ ls`);
+    expect(split(`${RESTORE}${big}b`)).toEqual([
+      RESTORE,
+      { ...SCREEN_MARKER, contents: "x".repeat(3000) },
       "b",
     ]);
   });
@@ -229,6 +281,21 @@ describe("createReplaySizedWriter", () => {
       writer.write(`${RESTORE}x\x1b]7790;end;sess-2\x07`, resolve),
     );
     expect(onEnd).toHaveBeenCalledWith("sess-2");
+  });
+
+  it("hands over a current screen as soon as it arrives, without writing it or waiting for the replay", () => {
+    const { term, written } = manualTerm();
+    const onScreen = vi.fn();
+    const writer = createReplaySizedWriter(
+      term,
+      () => null,
+      () => undefined,
+      onScreen,
+    );
+    writer.write(`${RESTORE}${SCREEN}`, () => undefined);
+    writer.write("history", () => undefined);
+    expect(onScreen).toHaveBeenCalledWith(SCREEN_MARKER);
+    expect(written.join("")).toBe(`${RESTORE}history`);
   });
 
   it("reports no end for output outside a replay", async () => {

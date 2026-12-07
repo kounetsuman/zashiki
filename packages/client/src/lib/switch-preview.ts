@@ -6,8 +6,9 @@ export type LoadKind = "earlier" | "newer" | "live";
 
 /**
  * Whether the main area shows the live terminal or the cached screen of the Cockpit Terminal just
- * switched to. The cached screen stays until the viewer scrolls or types (a `request`) and the
- * switched-to terminal's history has been rebuilt behind it (`ready`).
+ * switched to. The cached screen stays until the switched-to terminal's history has been rebuilt
+ * behind it (`ready`) and either the viewer scrolls or types (a `request`) or it shows the terminal's
+ * `current` screen, which the live one would show as well.
  */
 export type SwitchPreview =
   | { readonly phase: "live" }
@@ -15,6 +16,7 @@ export type SwitchPreview =
       readonly phase: "cached";
       readonly cockpitTerminalId: string;
       readonly ready: boolean;
+      readonly current: boolean;
       readonly request: {
         readonly kind: LoadKind;
         readonly since: number;
@@ -36,6 +38,7 @@ export function switched(
     phase: "cached",
     cockpitTerminalId,
     ready: false,
+    current: false,
     request: hasSnapshot ? null : { kind: "live", since: now },
   };
 }
@@ -59,8 +62,23 @@ export function replayStarted(state: SwitchPreview): SwitchPreview {
   return state.phase === "live" ? state : { ...state, ready: false };
 }
 
+/** The cached screen now shows the switched-to terminal as it is, not as it was left. */
+export function currentScreenShown(
+  state: SwitchPreview,
+  cockpitTerminalId: string,
+): SwitchPreview {
+  if (state.phase === "live" || state.cockpitTerminalId !== cockpitTerminalId) {
+    return state;
+  }
+  return { ...state, current: true };
+}
+
 export function shouldReveal(state: SwitchPreview): boolean {
-  return state.phase === "cached" && state.ready && state.request !== null;
+  return (
+    state.phase === "cached" &&
+    state.ready &&
+    (state.request !== null || state.current)
+  );
 }
 
 /** The wait to show, once it has run past `SLOW_LOAD_MS`. */

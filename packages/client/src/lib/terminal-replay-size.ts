@@ -8,25 +8,63 @@ const MARKER_START = "\x1b]7790;";
 const MARKER_END = "\x07";
 /** Longer than any marker; an OSC 7790 running past this is output, not a marker. */
 const MAX_MARKER_LENGTH = 64;
+const SCREEN_MARKER_START = `${MARKER_START}screen;`;
+/** The current-screen marker carries a whole screen, so it gets a limit of its own. */
+const MAX_SCREEN_MARKER_LENGTH = 8_000_000;
 const MAX_REPLAY_COLS = 2000;
 const MAX_REPLAY_ROWS = 1000;
 
 export type ReplayMarker =
   | { kind: "size"; size: TerminalSize }
-  | { kind: "end"; cockpitTerminalId?: string };
+  | { kind: "end"; cockpitTerminalId?: string }
+  | CurrentScreenMarker;
+
+/** A terminal's screen as it is now, sent ahead of its replay (`current_screen_marker` in pty_host.rs). */
+export interface CurrentScreenMarker {
+  kind: "screen";
+  cockpitTerminalId: string;
+  size: TerminalSize;
+  /** What to write into a cleared terminal of `size` to show the screen. */
+  contents: string;
+}
+
+function replaySize(cols: string, rows: string): TerminalSize | null {
+  const size = { cols: Number(cols), rows: Number(rows) };
+  const usable =
+    isUsableTerminalSize(size) &&
+    size.cols <= MAX_REPLAY_COLS &&
+    size.rows <= MAX_REPLAY_ROWS;
+  return usable ? size : null;
+}
+
+function decodeBase64(encoded: string): string | null {
+  try {
+    return new TextDecoder().decode(
+      Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0)),
+    );
+  } catch {
+    return null;
+  }
+}
 
 export function parseReplayMarker(data: string): ReplayMarker | null {
   if (data === "end") return { kind: "end" };
   const end = /^end;([A-Za-z0-9._:-]+)$/.exec(data);
   if (end) return { kind: "end", cockpitTerminalId: end[1] };
+  const screen =
+    /^screen;(\d+);(\d+);([A-Za-z0-9._:-]+);([A-Za-z0-9+/=]*)$/.exec(data);
+  if (screen) {
+    const [, cols = "", rows = "", cockpitTerminalId = "", encoded = ""] =
+      screen;
+    const size = replaySize(cols, rows);
+    const contents = decodeBase64(encoded);
+    if (!size || contents === null) return null;
+    return { kind: "screen", cockpitTerminalId, size, contents };
+  }
   const match = /^size;(\d+);(\d+)$/.exec(data);
   if (!match) return null;
-  const size = { cols: Number(match[1]), rows: Number(match[2]) };
-  const usable =
-    isUsableTerminalSize(size) &&
-    size.cols <= MAX_REPLAY_COLS &&
-    size.rows <= MAX_REPLAY_ROWS;
-  return usable ? { kind: "size", size } : null;
+  const size = replaySize(match[1] ?? "", match[2] ?? "");
+  return size ? { kind: "size", size } : null;
 }
 
 /** Where the start of a marker may be cut off at the end of `text` (-1 if nowhere). */
@@ -50,6 +88,8 @@ export function createReplayMarkerSplitter(): (
   chunk: string,
 ) => (string | ReplayMarker)[] {
   let replaying = false;
+  /** The server puts a terminal's current screen only right after the restore start. */
+  let atRestoreStart = false;
   let carry = "";
   return (chunk) => {
     const parts: (string | ReplayMarker)[] = [];
@@ -66,26 +106,47 @@ export function createReplayMarkerSplitter(): (
         parts.push(rest.slice(0, replayFrom));
         rest = rest.slice(replayFrom);
         replaying = true;
+        atRestoreStart = true;
         continue;
       }
       const open = rest.indexOf(MARKER_START);
+      const restart = rest.indexOf(RESTORE_START);
+      if (restart !== -1 && (open === -1 || restart < open)) {
+        const replayFrom = restart + RESTORE_START.length;
+        parts.push(rest.slice(0, replayFrom));
+        rest = rest.slice(replayFrom);
+        atRestoreStart = true;
+        continue;
+      }
       if (open === -1) {
         const cut = cutMarkerStart(rest);
         const whole = cut === -1 ? rest : rest.slice(0, cut);
-        if (whole) parts.push(whole);
+        if (whole) {
+          parts.push(whole);
+          atRestoreStart = false;
+        }
         if (cut !== -1) carry = rest.slice(cut);
         break;
       }
       const close = rest.indexOf(MARKER_END, open + MARKER_START.length);
       const length = (close === -1 ? rest.length : close) - open;
-      if (length > MAX_MARKER_LENGTH) {
+      const screenAllowed = atRestoreStart && open === 0;
+      const limit =
+        screenAllowed && rest.startsWith(SCREEN_MARKER_START, open)
+          ? MAX_SCREEN_MARKER_LENGTH
+          : MAX_MARKER_LENGTH;
+      if (length > limit) {
         const past = open + MARKER_START.length;
         parts.push(rest.slice(0, past));
         rest = rest.slice(past);
+        atRestoreStart = false;
         continue;
       }
       if (close === -1) {
-        if (open > 0) parts.push(rest.slice(0, open));
+        if (open > 0) {
+          parts.push(rest.slice(0, open));
+          atRestoreStart = false;
+        }
         carry = rest.slice(open);
         break;
       }
@@ -93,7 +154,9 @@ export function createReplayMarkerSplitter(): (
       const marker = parseReplayMarker(
         rest.slice(open + MARKER_START.length, close),
       );
-      if (marker) parts.push(marker);
+      if (marker && (marker.kind !== "screen" || screenAllowed))
+        parts.push(marker);
+      atRestoreStart = false;
       if (marker?.kind === "end") replaying = false;
       rest = rest.slice(close + MARKER_END.length);
     }
@@ -103,7 +166,11 @@ export function createReplayMarkerSplitter(): (
 
 type Write = { text: string; done?: () => void };
 /** Waits for every write before it to call back, then resizes to `marker` (if any) and runs `done`. */
-type Barrier = { marker?: ReplayMarker; done?: () => void; released?: boolean };
+type Barrier = {
+  marker?: Exclude<ReplayMarker, CurrentScreenMarker>;
+  done?: () => void;
+  released?: boolean;
+};
 type Step = Write | Barrier;
 
 function once(fn: () => void): () => void {
@@ -142,11 +209,13 @@ function runAll(...fns: (() => void)[]): void {
  * Nothing empty is ever written: xterm's resize drops an empty write and everything queued after it.
  * After `dispose`, nothing more reaches `term`. `onReplayEnd` runs once a replayed history is fully
  * written and the view is back at its own size, with the Cockpit Terminal the server says it replayed.
+ * `onCurrentScreen` gets a terminal's current screen as soon as it arrives, ahead of what is queued.
  */
 export function createReplaySizedWriter(
   term: Pick<Terminal, "write" | "resize">,
   ownSize: () => TerminalSize | null,
   onReplayEnd: (cockpitTerminalId?: string) => void = () => undefined,
+  onCurrentScreen: (screen: CurrentScreenMarker) => void = () => undefined,
 ): { write(chunk: string, done: () => void): void; dispose(): void } {
   const split = createReplayMarkerSplitter();
   const pending: Step[] = [];
@@ -155,7 +224,7 @@ export function createReplaySizedWriter(
   let waiting: Barrier | null = null;
   let disposed = false;
 
-  const resize = (marker: ReplayMarker): void => {
+  const resize = (marker: Exclude<ReplayMarker, CurrentScreenMarker>): void => {
     const size = marker.kind === "end" ? ownSize() : marker.size;
     if (size) term.resize(size.cols, size.rows);
   };
@@ -215,9 +284,12 @@ export function createReplaySizedWriter(
   return {
     write(chunk, done) {
       if (disposed) return;
-      const steps: Step[] = split(chunk).map((part) =>
-        typeof part === "string" ? { text: part } : { marker: part },
-      );
+      const steps: Step[] = [];
+      for (const part of split(chunk)) {
+        if (typeof part === "string") steps.push({ text: part });
+        else if (part.kind === "screen") runAll(() => onCurrentScreen(part));
+        else steps.push({ marker: part });
+      }
       const last = steps.at(-1);
       if (last) last.done = done;
       else steps.push({ done });
