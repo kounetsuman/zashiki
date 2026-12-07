@@ -86,6 +86,10 @@
       "close": "Close (Esc)",
       "noMatches": "No matches"
     },
+    "pastScreen": {
+      "label": "Showing an earlier screen — latest is below",
+      "jumpHint": "Jump to the latest output"
+    },
     "switchLoad": {
       "earlier": "loading earlier output…",
       "newer": "loading newer output…",

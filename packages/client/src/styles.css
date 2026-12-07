@@ -2054,6 +2054,8 @@ textarea {
   overflow: hidden;
   padding: 4px;
   background: #141414;
+  /* Keeps xterm's internally stacked layers below the overlays laid on the terminal. */
+  isolation: isolate;
 }
 
 .terminal-view .xterm {
@@ -2087,6 +2089,44 @@ textarea {
 
 .terminal-preview[data-shown="true"] {
   visibility: visible;
+}
+
+/* A terminal scrolled up from its latest output: dimmed and outlined so a frozen prompt or spinner
+ * reads as past. Clicks and the wheel pass through to the terminal; only the tag takes them. */
+.past-screen {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.4);
+  outline: 2px dashed rgba(76, 141, 246, 0.7);
+  outline-offset: -4px;
+  pointer-events: none;
+}
+
+.past-screen-tag {
+  position: absolute;
+  right: 24px;
+  bottom: 16px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 14px 5px 12px;
+  border: 1px solid #4c8df6;
+  border-radius: 999px;
+  background: #1e1e1e;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+  color: #e6e6e6;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.past-screen-tag:hover {
+  background: #2a2a2a;
+}
+
+.past-screen-tag span {
+  color: #4c8df6;
 }
 
 .switch-load {
