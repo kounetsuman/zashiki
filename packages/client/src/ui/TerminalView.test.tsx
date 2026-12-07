@@ -861,6 +861,20 @@ describe("TerminalView", () => {
       expect(shown()).toBe(true);
     });
 
+    it("does not show a terminal switched to while the one before it was finishing its replay", async () => {
+      const { f, switchTo, shown } = await leaveAForB();
+      vi.useFakeTimers();
+      switchTo("a");
+      await act(async () => {
+        f.emitData(`${RESTORE}a$ ls${end("a")}`);
+      });
+      switchTo("c");
+      await act(async () => {
+        vi.advanceTimersByTime(150);
+      });
+      expect(shown()).toBe(true);
+    });
+
     it("shows the live terminal at once when switched back before the other terminal's replay arrived", async () => {
       const { switchTo, shown } = await leaveAForB();
       switchTo("a");

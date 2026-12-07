@@ -350,12 +350,15 @@ export function useXtermTerminal({
     // The server redraws the current screen right after a replay ends; the switched-to terminal is
     // ready once that redraw is written, or after a short wait when none comes.
     let redraw: "none" | "ended" | "awaited" = "none";
+    let redrawFor: string | null = null;
     let redrawTimer: ReturnType<typeof setTimeout> | null = null;
     const settleRedraw = (): void => {
       if (redrawTimer !== null) clearTimeout(redrawTimer);
       redrawTimer = null;
       redraw = "none";
-      switchPreview.replayReady();
+      if (redrawFor === shownCockpitTerminalId.current) {
+        switchPreview.replayReady();
+      }
     };
     const onReplayEnd = (replayedId?: string): void => {
       const restore = restoreRef.current;
@@ -370,6 +373,7 @@ export function useXtermTerminal({
         return;
       }
       redraw = "ended";
+      redrawFor = shownCockpitTerminalId.current;
       if (redrawTimer !== null) clearTimeout(redrawTimer);
       redrawTimer = setTimeout(settleRedraw, REDRAW_SETTLE_MS);
     };
