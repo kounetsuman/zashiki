@@ -46,7 +46,11 @@ import type { SearchResults } from "../lib/terminal-search.js";
 import { wheelDeltaToLines } from "../lib/terminal-wheel.js";
 import type { TerminalViewSession } from "./TerminalView.js";
 import { handleTerminalKey } from "./terminal-key-handler.js";
-import { buildTerminalOptions } from "./terminal-options.js";
+import {
+  BACKGROUND_SCROLLBACK_LINES,
+  buildTerminalOptions,
+  TERMINAL_SCROLLBACK_LINES,
+} from "./terminal-options.js";
 import type { PastePreviewWiring } from "./usePastePreview.js";
 import type { PastScreenWiring } from "./usePastScreen.js";
 import type { SwitchPreviewWiring } from "./useSwitchPreview.js";
@@ -114,6 +118,11 @@ export interface XtermTerminalDeps {
   onCells?(cells: number): void;
   /** The size it measured to. */
   onSize?(size: TerminalSize): void;
+  /**
+   * Re-attaches to have the server replay the full history. Given, the terminal holds a shorter
+   * history while in the background and calls this once scrolled up to the top of it.
+   */
+  loadFullHistory?(): void;
 }
 
 const CELLS_REPORT_INTERVAL_MS = 1000;
@@ -148,7 +157,13 @@ export function useXtermTerminal({
   onLive,
   onCells,
   onSize,
+  loadFullHistory,
 }: XtermTerminalDeps): void {
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  const loadFullHistoryRef = useRef(loadFullHistory);
+  loadFullHistoryRef.current = loadFullHistory;
+  const historyCapRef = useRef<() => void>(() => undefined);
   const reassertSizeRef = useRef<() => void>(() => undefined);
   const activateRef = useRef<() => void>(() => undefined);
   const applySizeRef = useRef<() => void>(() => undefined);
@@ -417,6 +432,43 @@ export function useXtermTerminal({
       cellsReportedAt = Date.now();
       onCellsRef.current?.(term.buffer.normal.length * term.cols);
     };
+    let historyTrimmed = false;
+    let reload: { linesFromBottom: number } | null = null;
+    let reloadedLine: number | null = null;
+    const holdsShortHistory = (): boolean =>
+      !activeRef.current && loadFullHistoryRef.current !== undefined;
+    const applyHistoryCap = (): void => {
+      const cap = holdsShortHistory()
+        ? BACKGROUND_SCROLLBACK_LINES
+        : TERMINAL_SCROLLBACK_LINES;
+      if (term.options.scrollback === cap) return;
+      const before = term.buffer.normal.length;
+      term.options.scrollback = cap;
+      if (term.buffer.normal.length < before) historyTrimmed = true;
+      reportCells();
+    };
+    historyCapRef.current = applyHistoryCap;
+    applyHistoryCap();
+    const noteTrimmedHistory = (): void => {
+      if (
+        holdsShortHistory() &&
+        term.buffer.normal.length >= term.rows + BACKGROUND_SCROLLBACK_LINES
+      )
+        historyTrimmed = true;
+    };
+    // The cover keeps the screen being read up while the full history is written behind it.
+    const loadEarlierHistory = (): void => {
+      const load = loadFullHistoryRef.current;
+      const buffer = term.buffer.active;
+      if (!load || !historyTrimmed || reload !== null) return;
+      if (buffer.type !== "normal" || buffer.viewportY !== 0) return;
+      reload = { linesFromBottom: buffer.length - buffer.viewportY };
+      historyTrimmed = false;
+      const id = shownCockpitTerminalId.current;
+      if (id !== null) switchPreview.switched(id, id, true, false);
+      load();
+    };
+    disposables.push(term.onScroll(loadEarlierHistory));
     const onReplayEnd = (replayedId?: string): void => {
       replaysInFlight.current = Math.max(0, replaysInFlight.current - 1);
       if (replayedId !== undefined) {
@@ -432,6 +484,13 @@ export function useXtermTerminal({
       // The line left at had nothing below it yet: there is no newer output to hold the view above.
       if (restore && term.buffer.active.baseY <= restore.line) {
         restoreRef.current = null;
+      }
+      if (reload !== null) {
+        reloadedLine = Math.max(
+          0,
+          term.buffer.normal.length - reload.linesFromBottom,
+        );
+        reload = null;
       }
       onLiveRef.current?.();
       reportCells();
@@ -457,6 +516,7 @@ export function useXtermTerminal({
       const rebuilt = clearsScrollback(chunk);
       writeOutput.write(chunk, () => {
         session.notifyWritten(chunk.length);
+        noteTrimmedHistory();
         if (Date.now() - cellsReportedAt >= CELLS_REPORT_INTERVAL_MS)
           reportCells();
         if (redraw === "awaited") settleRedraw();
@@ -468,6 +528,13 @@ export function useXtermTerminal({
           const armed = restoreRef.current;
           if (armed !== null)
             restoreRef.current = { ...armed, replaying: true };
+        }
+        if (reloadedLine !== null) {
+          const line = reloadedLine;
+          reloadedLine = null;
+          scrollInstantly(term, () => term.scrollToLine(line));
+          followLatest = false;
+          return;
         }
         if (term.buffer.active.type === "alternate") return;
         const restore = restoreRef.current;
@@ -543,6 +610,7 @@ export function useXtermTerminal({
       reassertSizeRef.current = () => undefined;
       activateRef.current = () => undefined;
       applySizeRef.current = () => undefined;
+      historyCapRef.current = () => undefined;
     };
   }, [
     session,
@@ -640,6 +708,7 @@ export function useXtermTerminal({
   useEffect(() => {
     if (active === wasActive.current) return;
     wasActive.current = active;
+    historyCapRef.current();
     if (active) activateRef.current();
   }, [active]);
 

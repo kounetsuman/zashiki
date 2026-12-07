@@ -1683,6 +1683,7 @@ export function App({
                       live?.pool.setCells(kept.cockpitTerminalId, cells)
                     }
                     onSize={setTerminalSize}
+                    loadFullHistory={() => kept.session.reconnect()}
                   />
                 </ErrorBoundary>
               </div>
