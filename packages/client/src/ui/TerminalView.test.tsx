@@ -2369,9 +2369,9 @@ describe("TerminalView", () => {
 
     it("labels the tag with where it goes", () => {
       const { container } = scrolledTo(120, 400);
-      expect(container.querySelector(".past-screen-tag")?.textContent).toBe(
-        "↓ 最新へ",
-      );
+      const tag = container.querySelector(".past-screen-tag");
+      expect(tag?.textContent).toBe("↓ 最新へ");
+      expect(tag?.getAttribute("aria-label")).toBe("最新の出力へ移動");
     });
 
     it("shows nothing at the latest output", () => {

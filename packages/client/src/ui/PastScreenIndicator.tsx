@@ -32,6 +32,7 @@ export function PastScreenIndicator({
             onClick={onJumpToLatest}
             onWheel={(e) => onWheel(e.nativeEvent)}
             title={t("terminal.pastScreen.jumpHint")}
+            aria-label={t("terminal.pastScreen.jumpHint")}
           >
             <span aria-hidden="true">↓</span> {t("terminal.pastScreen.label")}
           </button>
