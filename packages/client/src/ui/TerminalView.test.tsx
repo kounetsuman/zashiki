@@ -168,6 +168,11 @@ const { MockTerminal } = vi.hoisted(() => {
       this.selectionHandler = fn;
       return { dispose: () => undefined };
     }
+    parser = {
+      registerOscHandler: (): { dispose(): void } => ({
+        dispose: () => undefined,
+      }),
+    };
     onRender(fn: () => void): { dispose(): void } {
       this.renderHandler = fn;
       return {

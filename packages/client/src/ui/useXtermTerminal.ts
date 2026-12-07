@@ -11,6 +11,7 @@ import {
   useLayoutEffect,
   useRef,
 } from "react";
+import { openInBrowser } from "../lib/browser-links.js";
 import {
   createClaudeExitGuard,
   type ExitKey,
@@ -31,6 +32,11 @@ import {
   shouldSendResize,
   type TerminalSize,
 } from "../lib/terminal-fit.js";
+import {
+  copyTextOfSelection,
+  linkHandlerOpeningWith,
+  trackLinkTargets,
+} from "../lib/terminal-links.js";
 import {
   createReplaySizedWriter,
   RESTORE_START,
@@ -218,6 +224,12 @@ export function useXtermTerminal({
 
     const term = new Terminal(buildTerminalOptions(fontSizeRef.current));
     termRef.current = term;
+    term.options.linkHandler = linkHandlerOpeningWith(
+      (uri) => void openInBrowser(uri),
+    );
+    const linkTargets = trackLinkTargets(term);
+    const selectionToCopy = (): string =>
+      copyTextOfSelection(term, linkTargets);
     const fit = new FitAddon();
     term.loadAddon(fit);
     // Enable the Unicode 11 width table to correctly handle CJK (East Asian full-width = 2 cells).
@@ -346,7 +358,7 @@ export function useXtermTerminal({
     term.attachCustomKeyEventHandler((e) => {
       pastePreview.keydown(e);
       return handleTerminalKey(e, {
-        getSelection: () => term.getSelection(),
+        getSelection: selectionToCopy,
         input: sendInput,
         clipboardEditEnabled: clipboardEditEnabledRef.current,
         toggleFind,
@@ -385,7 +397,7 @@ export function useXtermTerminal({
       if (copyTimer !== null) clearTimeout(copyTimer);
       copyTimer = setTimeout(() => {
         copyTimer = null;
-        const text = term.getSelection();
+        const text = selectionToCopy();
         if (!text) return;
         void navigator.clipboard?.writeText(text).catch(() => undefined);
       }, COPY_DEBOUNCE_MS);
@@ -403,6 +415,15 @@ export function useXtermTerminal({
       }),
       term.onSelectionChange(scheduleCopy),
     ];
+    // Runs before xterm's own copy listener on its inner element, which would copy the raw rows.
+    const copyWrappedLink = (e: ClipboardEvent): void => {
+      const text = selectionToCopy();
+      if (!e.clipboardData || text === term.getSelection()) return;
+      e.clipboardData.setData("text/plain", text);
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    el.addEventListener("copy", copyWrappedLink, true);
     // A switch (and a re-attach) rebuilds this terminal's history: the scrollback is cleared and
     // replayed. The scrolled-up state the shared xterm carries over from the terminal being left
     // would hold the viewport where the clear left it — the top — while the replay piles up below it
@@ -605,6 +626,8 @@ export function useXtermTerminal({
       detachStrayCompositionEnd();
       textareaEmptier?.detach();
       for (const d of disposables) d.dispose();
+      el.removeEventListener("copy", copyWrappedLink, true);
+      linkTargets.dispose();
       writeOutput.dispose();
       term.dispose();
       webglAddonRef.current = null;
