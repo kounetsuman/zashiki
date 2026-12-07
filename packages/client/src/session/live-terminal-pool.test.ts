@@ -145,4 +145,27 @@ describe("LiveTerminalPool", () => {
     pool.show("a");
     expect(sessions).toHaveLength(2);
   });
+
+  it("stays live while it reloads its full history", () => {
+    const { pool, sessions } = setup();
+    pool.show("a");
+    pool.markLive("a");
+    pool.reloadHistory("a");
+    expect(sessions[0]?.reconnect).toHaveBeenCalled();
+    sessions[0]?.setStatus("opening");
+    expect(pool.isLive("a")).toBe(true);
+    pool.markLive("a");
+    sessions[0]?.setStatus("reconnecting");
+    expect(pool.isLive("a")).toBe(false);
+  });
+
+  it("is no longer live once a reload fails to attach", () => {
+    const { pool, sessions } = setup();
+    pool.show("a");
+    pool.markLive("a");
+    pool.reloadHistory("a");
+    sessions[0]?.setStatus("opening");
+    sessions[0]?.setStatus("reconnecting");
+    expect(pool.isLive("a")).toBe(false);
+  });
 });

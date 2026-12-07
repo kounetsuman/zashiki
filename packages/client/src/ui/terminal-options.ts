@@ -11,6 +11,12 @@ import { DEFAULT_TERMINAL_FONT_SIZE } from "./terminal-font-size.js";
 export const TERMINAL_SCROLLBACK_LINES = 100_000;
 
 /**
+ * What a terminal kept live in the background holds: xterm stores every row at full width, so a long
+ * history costs far more than its text. Scrolling up past it loads the full history again.
+ */
+export const BACKGROUND_SCROLLBACK_LINES = 5_000;
+
+/**
  * xterm.js construction options. Factored out into a pure function and covered by unit tests.
  *
  * - `scrollback`: history of plain shell output (not using the alternate screen) is owned by

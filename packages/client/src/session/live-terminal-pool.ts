@@ -24,6 +24,8 @@ interface Entry {
   lastShown: number;
   cells: number;
   offStatus: () => void;
+  /** Re-attached on purpose to replay its full history, so the drop in between is no loss. */
+  reloading: boolean;
 }
 
 /**
@@ -74,8 +76,9 @@ export class LiveTerminalPool {
       terminal: { cockpitTerminalId, session, live: false },
       lastShown: now,
       cells: 0,
+      reloading: false,
       offStatus: session.onStatus((status) => {
-        if (status !== "attached") this.markNotLive(cockpitTerminalId);
+        if (status !== "attached") this.markNotLive(cockpitTerminalId, status);
       }),
     });
     this.releaseOverBudget(true);
@@ -83,14 +86,29 @@ export class LiveTerminalPool {
 
   markLive(cockpitTerminalId: string): void {
     const entry = this.entries.get(cockpitTerminalId);
-    if (!entry || entry.terminal.live) return;
+    if (!entry) return;
+    entry.reloading = false;
+    if (entry.terminal.live) return;
     entry.terminal = { ...entry.terminal, live: true };
     this.publish();
   }
 
-  private markNotLive(cockpitTerminalId: string): void {
+  /** Re-attaches `cockpitTerminalId` so its full history is replayed, keeping it shown meanwhile. */
+  reloadHistory(cockpitTerminalId: string): void {
+    const entry = this.entries.get(cockpitTerminalId);
+    if (!entry) return;
+    entry.reloading = true;
+    entry.terminal.session.reconnect();
+  }
+
+  private markNotLive(
+    cockpitTerminalId: string,
+    status: TermAttachStatus,
+  ): void {
     const entry = this.entries.get(cockpitTerminalId);
     if (!entry?.terminal.live) return;
+    if (entry.reloading && status === "opening") return;
+    entry.reloading = false;
     entry.terminal = { ...entry.terminal, live: false };
     this.publish();
   }

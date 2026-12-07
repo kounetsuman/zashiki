@@ -1701,6 +1701,9 @@ export function App({
                       live?.pool.setCells(kept.cockpitTerminalId, cells)
                     }
                     onSize={setTerminalSize}
+                    loadFullHistory={() =>
+                      live?.pool.reloadHistory(kept.cockpitTerminalId)
+                    }
                   />
                 </ErrorBoundary>
               </div>
