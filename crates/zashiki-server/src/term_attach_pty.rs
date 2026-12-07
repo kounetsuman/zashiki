@@ -177,12 +177,13 @@ async fn send_restore(
     socket: &mut WebSocket,
     services: &ControlServices,
     term_id: &str,
+    cockpit_terminal_id: &str,
     replay: Vec<u8>,
     formatted: Vec<u8>,
 ) -> Result<bool, ()> {
     let mut head = RESTORE_CLEAR_PREFIX.to_vec();
     head.extend_from_slice(&replay);
-    head.extend_from_slice(crate::pty_host::REPLAY_END_MARKER);
+    head.extend_from_slice(&crate::pty_host::replay_end_marker(cockpit_terminal_id));
     let paused_after_replay = send_accounted(socket, services, term_id, head).await?;
     let paused_after_screen = send_accounted(socket, services, term_id, formatted).await?;
     Ok(paused_after_replay || paused_after_screen)
@@ -235,7 +236,13 @@ async fn run_bridge(
     // current screen's redraw sequence.
     let replay = std::mem::take(&mut sub.replay);
     let formatted = session.screen_formatted();
-    if send_restore(socket, services, term_id, replay, formatted)
+    let initial_sid = services
+        .terms
+        .lock()
+        .unwrap()
+        .session_id(term_id)
+        .unwrap_or_default();
+    if send_restore(socket, services, term_id, &initial_sid, replay, formatted)
         .await
         .is_err()
     {
@@ -321,7 +328,7 @@ async fn run_bridge(
                             ended = false;
                             let replay = std::mem::take(&mut sub.replay);
                             let formatted = session.screen_formatted();
-                            match send_restore(socket, services, term_id, replay, formatted).await {
+                            match send_restore(socket, services, term_id, &bound_sid, replay, formatted).await {
                                 Ok(p) => paused = p,
                                 Err(()) => break,
                             }
@@ -447,7 +454,7 @@ async fn run_bridge(
                 // screen.
                 let replay = std::mem::take(&mut sub.replay);
                 let formatted = session.screen_formatted();
-                match send_restore(socket, services, term_id, replay, formatted).await {
+                match send_restore(socket, services, term_id, &bound_sid, replay, formatted).await {
                     Ok(p) => paused = p,
                     Err(()) => break,
                 }
@@ -861,8 +868,10 @@ mod tests {
 
         let port = serve(services).await;
         let mut ws = connect_term(port, "t1").await;
-        let seen = recv_until(&mut ws, "\u{1b}]7790;end\u{7}", 3000).await;
-        let end = seen.find("\u{1b}]7790;end\u{7}").expect("restore must end the replay");
+        let seen = recv_until(&mut ws, "\u{1b}]7790;end;sess-1\u{7}", 3000).await;
+        let end = seen
+            .find("\u{1b}]7790;end;sess-1\u{7}")
+            .expect("restore must end the replay, naming the terminal replayed");
         let replayed = seen.find("HELLO-END").expect("replayed output missing");
         assert!(replayed < end, "end marker must follow the replay: {seen:?}");
     }

@@ -13,10 +13,12 @@ const MAX_REPLAY_ROWS = 1000;
 
 export type ReplayMarker =
   | { kind: "size"; size: TerminalSize }
-  | { kind: "end" };
+  | { kind: "end"; cockpitTerminalId?: string };
 
 export function parseReplayMarker(data: string): ReplayMarker | null {
   if (data === "end") return { kind: "end" };
+  const end = /^end;([A-Za-z0-9._:-]+)$/.exec(data);
+  if (end) return { kind: "end", cockpitTerminalId: end[1] };
   const match = /^size;(\d+);(\d+)$/.exec(data);
   if (!match) return null;
   const size = { cols: Number(match[1]), rows: Number(match[2]) };
@@ -138,11 +140,13 @@ function runAll(...fns: (() => void)[]): void {
  * xterm re-parses the chunk it is in the middle of when resized, so a resize waits until every write
  * before it has called back and the write has returned. `done` runs once the whole chunk is written.
  * Nothing empty is ever written: xterm's resize drops an empty write and everything queued after it.
- * After `dispose`, nothing more reaches `term`.
+ * After `dispose`, nothing more reaches `term`. `onReplayEnd` runs once a replayed history is fully
+ * written and the view is back at its own size, with the Cockpit Terminal the server says it replayed.
  */
 export function createReplaySizedWriter(
   term: Pick<Terminal, "write" | "resize">,
   ownSize: () => TerminalSize | null,
+  onReplayEnd: (cockpitTerminalId?: string) => void = () => undefined,
 ): { write(chunk: string, done: () => void): void; dispose(): void } {
   const split = createReplayMarkerSplitter();
   const pending: Step[] = [];
@@ -163,6 +167,9 @@ export function createReplaySizedWriter(
       if (disposed) return;
       runAll(
         () => barrier.marker && resize(barrier.marker),
+        () =>
+          barrier.marker?.kind === "end" &&
+          onReplayEnd(barrier.marker.cockpitTerminalId),
         () => barrier.done?.(),
         () => {
           waiting = null;
