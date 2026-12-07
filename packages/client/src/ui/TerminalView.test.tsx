@@ -598,6 +598,25 @@ describe("TerminalView", () => {
       expect(term.scrollToBottomSmoothness).toHaveLength(followsBeforeLater);
     });
 
+    it("lets go of the line to return to once the past-screen tag jumps to the latest output", () => {
+      const { f, term, switchTo } = renderTerminal("a");
+      leaveAt(term, 120, 400);
+      switchTo("b");
+      leaveAt(term, 0, 0);
+      f.emitData(REPLAY);
+
+      leaveAt(term, 300, 300);
+      switchTo("a");
+      const tag = document.querySelector<HTMLButtonElement>(".past-screen-tag");
+      if (!tag) throw new Error("tag not shown");
+      fireEvent.click(tag);
+      leaveAt(term, 0, 400);
+      f.emitData(REPLAY);
+
+      expect(term.scrollToLineArg).toBeNull();
+      expect(term.scrollToBottomSmoothness.at(-1)).toBe(0);
+    });
+
     it("waits for the replay to reach past the remembered line before scrolling back", () => {
       const { f, term, switchTo } = renderTerminal("a");
       leaveAt(term, 120, 400);
@@ -927,6 +946,66 @@ describe("TerminalView", () => {
       expect(preview().written.at(-1)).not.toContain("b$ make");
       await replay("c", ["c$"]);
       expect(shown()).toBe(false);
+    });
+
+    const currentScreen = (id: string, text: string): string =>
+      `${RESTORE}\x1b]7790;screen;80;24;${id};${btoa(text)}\x07`;
+
+    it("replaces the last screen with the current one the server sends ahead of the replay", async () => {
+      const { f, switchTo, preview, shown } = await leaveAForB();
+      switchTo("a");
+      await act(async () => {
+        f.emitData(currentScreen("a", "a$ written while away"));
+      });
+      expect(shown()).toBe(true);
+      expect(preview().written.at(-1)).toContain("a$ written while away");
+    });
+
+    it("hands the current screen over to the live terminal once the history is rebuilt, without the viewer acting", async () => {
+      const { f, switchTo, replay, shown } = await leaveAForB();
+      switchTo("a");
+      await act(async () => {
+        f.emitData(currentScreen("a", "a$ now"));
+      });
+      await replay("a", ["a$ ls", "notes.md", "a$ now"]);
+      expect(shown()).toBe(false);
+    });
+
+    it("does not take the current screen of another terminal", async () => {
+      const { f, switchTo, replay, preview, shown } = await leaveAForB();
+      switchTo("a");
+      await act(async () => {
+        f.emitData(currentScreen("b", "b$ elsewhere"));
+      });
+      expect(preview().written.at(-1)).not.toContain("b$ elsewhere");
+      await replay("a", ["a$ ls", "notes.md"]);
+      expect(shown()).toBe(true);
+    });
+
+    it("keeps a screen left scrolled back into its history, marked as past", async () => {
+      const t = renderSwitching();
+      await t.replay("a", ["a$ ls", "notes.md"]);
+      t.term.buffer.active.viewportY = 0;
+      t.term.buffer.active.baseY = 1;
+      t.switchTo("b");
+      await t.replay("b", ["b$ make"]);
+      t.term.buffer.active.viewportY = t.term.buffer.active.baseY;
+      t.switchTo("a");
+      const cached = t.preview().written.at(-1);
+      expect(document.querySelector(".past-screen")).not.toBeNull();
+
+      await act(async () => {
+        t.f.emitData(currentScreen("a", "a$ now"));
+      });
+      expect(t.preview().written.at(-1)).toBe(cached);
+      expect(document.querySelector(".past-screen")).not.toBeNull();
+    });
+
+    it("does not mark a cached screen left at the latest output", async () => {
+      const { switchTo, shown } = await leaveAForB();
+      switchTo("a");
+      expect(shown()).toBe(true);
+      expect(document.querySelector(".past-screen")).toBeNull();
     });
 
     it("keeps the last screen once the history is rebuilt, until the viewer acts", async () => {

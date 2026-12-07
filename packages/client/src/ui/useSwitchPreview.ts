@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 import {
+  currentScreenShown,
   interacted,
   LIVE,
   type LoadKind,
@@ -22,8 +23,10 @@ import {
   switched,
   wheelLoadKind,
 } from "../lib/switch-preview.js";
+import type { CurrentScreenMarker } from "../lib/terminal-replay-size.js";
 import {
   captureScreen,
+  clearedScreen,
   dimmedEcho,
   paintScreen,
   type ScreenSnapshot,
@@ -56,6 +59,11 @@ export interface SwitchPreviewWiring {
   replayReady(): void;
   /** Input sent while the cached screen is shown is drawn on it, dimmed. */
   input(data: string): void;
+  /**
+   * The server's current screen of a terminal, which replaces the cached screen of the one switched
+   * to. A screen left scrolled back into its history stays: it shows where the viewer was reading.
+   */
+  currentScreen(screen: CurrentScreenMarker): void;
 }
 
 /** Whether the cover is up: a cover already up stays while the next screen is being drawn. */
@@ -99,8 +107,16 @@ export function useSwitchPreview({
   renderer: XtermRenderer;
   /** The Cockpit Terminal whose hand-over is running slow, or null once none is. */
   onSlowLoad?(cockpitTerminalId: string | null): void;
-}): { wiring: SwitchPreviewWiring; shown: boolean; wait: LoadWait | null } {
+}): {
+  wiring: SwitchPreviewWiring;
+  shown: boolean;
+  wait: LoadWait | null;
+  /** The cached screen shown is one left scrolled back into its history. */
+  past: boolean;
+} {
   const [shown, setShown] = useState(false);
+  const [scrolledBack, setScrolledBack] = useState(false);
+  const scrolledBackRef = useRef(false);
   const [wait, setWait] = useState<LoadWait | null>(null);
   const stateRef = useRef<SwitchPreview>(LIVE);
   const snapshotsRef = useRef(new Map<string, ScreenSnapshot>());
@@ -211,6 +227,18 @@ export function useSwitchPreview({
     [advance],
   );
 
+  const paintPreview = useCallback(
+    (preview: Terminal, cols: number, rows: number, text: string): void => {
+      preview.resize(cols, rows);
+      const asked = ++paintRef.current.asked;
+      preview.write(text, () => {
+        paintRef.current.drawn = asked;
+        publish();
+      });
+    },
+    [publish],
+  );
+
   const wiring = useMemo<SwitchPreviewWiring>(
     () => ({
       switched(left, target, captureLeft, holdsTarget) {
@@ -223,22 +251,19 @@ export function useSwitchPreview({
         }
         pendingLinesRef.current = 0;
         const snapshot = snapshotsRef.current.get(target);
+        scrolledBackRef.current =
+          snapshot !== undefined && snapshot.cursor === null;
+        setScrolledBack(scrolledBackRef.current);
         const preview = ensurePreview();
         if (preview && term) {
           preview.options.fontSize = fontSizeRef.current;
-          preview.resize(
+          paintPreview(
+            preview,
             snapshot?.cols ?? term.cols,
             snapshot?.rows.length || term.rows,
-          );
-          const asked = ++paintRef.current.asked;
-          preview.write(
             paintScreen(
               snapshot ?? { cols: term.cols, rows: [], cursor: null },
             ),
-            () => {
-              paintRef.current.drawn = asked;
-              publish();
-            },
           );
         }
         const next = switched(target, snapshot !== undefined, Date.now());
@@ -257,8 +282,17 @@ export function useSwitchPreview({
         if (echo) previewTermRef.current?.write(echo);
         interact("live");
       },
+      currentScreen({ cockpitTerminalId, size, contents }) {
+        const state = stateRef.current;
+        if (state.phase === "live" || scrolledBackRef.current) return;
+        if (state.cockpitTerminalId !== cockpitTerminalId) return;
+        const preview = previewTermRef.current;
+        if (!preview) return;
+        paintPreview(preview, size.cols, size.rows, clearedScreen(contents));
+        advance(currentScreenShown(state, cockpitTerminalId));
+      },
     }),
-    [advance, ensurePreview, interact, publish, termRef],
+    [advance, ensurePreview, interact, paintPreview, termRef],
   );
 
   useEffect(() => {
@@ -307,5 +341,5 @@ export function useSwitchPreview({
     [],
   );
 
-  return { wiring, shown, wait };
+  return { wiring, shown, wait, past: shown && scrolledBack };
 }

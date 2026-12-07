@@ -139,6 +139,11 @@ export function paintScreen(snapshot: ScreenSnapshot): string {
   return `${PLAIN}\x1b[?25l\x1b[H\x1b[2J\x1b[3J${rows}${PLAIN}${cursor}`;
 }
 
+/** What to write into a terminal to replace whatever it shows with `contents`, cursor hidden. */
+export function clearedScreen(contents: string): string {
+  return `${PLAIN}\x1b[?25l\x1b[H\x1b[2J\x1b[3J${contents}${PLAIN}\x1b[?25l`;
+}
+
 /** Typed input drawn dimmed in place, for keys sent before the live screen is shown. */
 export function dimmedEcho(input: string): string {
   const printable = input

@@ -193,7 +193,10 @@ export function useXtermTerminal({
 
     if (rendererRef.current === "webgl") enableWebgl(term);
     const detachPastePreview = pastePreview.attach(term);
-    const detachPastScreen = pastScreen.attach(term);
+    const detachPastScreen = pastScreen.attach(term, () => {
+      restoreRef.current = null;
+      followLatest = true;
+    });
     window.zkImeInputLog = () => imeInputLog.entries();
     const imeInputRecorder =
       term.element && term.textarea
@@ -387,6 +390,7 @@ export function useXtermTerminal({
       term,
       () => (started ? { cols: lastCols, rows: lastRows } : null),
       onReplayEnd,
+      switchPreview.currentScreen,
     );
     const offData = session.onData((chunk) => {
       if (chunk.includes(RESTORE_START)) {

@@ -2076,6 +2076,7 @@ textarea {
 .terminal-preview {
   position: absolute;
   inset: 0;
+  isolation: isolate;
   overflow: hidden;
   padding: 4px;
   background: #141414;

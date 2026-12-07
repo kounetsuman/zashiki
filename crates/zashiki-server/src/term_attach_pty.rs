@@ -212,21 +212,25 @@ async fn send_accounted(
 /// rebuild scrollback in the browser xterm, so it is streamed before the current screen. Err on send
 /// failure; on success returns the pause state. Not used for mid-stream recovery on Lagged/resume
 /// (resending the raw replay would duplicate scrollback the client already holds; those paths reconcile
-/// with the redraw sequence only).
+/// with the redraw sequence only). The current screen goes out first, in a frame of its own, so the
+/// client can show it before the replay arrives.
 async fn send_restore(
     socket: &mut WebSocket,
     services: &ControlServices,
     term_id: &str,
     cockpit_terminal_id: &str,
+    current_screen: Option<Vec<u8>>,
     replay: Vec<u8>,
     formatted: Vec<u8>,
 ) -> Result<bool, ()> {
-    let mut head = RESTORE_CLEAR_PREFIX.to_vec();
-    head.extend_from_slice(&replay);
+    let mut opening = RESTORE_CLEAR_PREFIX.to_vec();
+    opening.extend_from_slice(&current_screen.unwrap_or_default());
+    let paused_after_opening = send_accounted(socket, services, term_id, opening).await?;
+    let mut head = replay;
     head.extend_from_slice(&crate::pty_host::replay_end_marker(cockpit_terminal_id));
     let paused_after_replay = send_accounted(socket, services, term_id, head).await?;
     let paused_after_screen = send_accounted(socket, services, term_id, formatted).await?;
-    Ok(paused_after_replay || paused_after_screen)
+    Ok(paused_after_opening || paused_after_replay || paused_after_screen)
 }
 
 /// Prefix that makes the restore stream self-contained: leave the alternate screen, then cursor home +
@@ -282,7 +286,9 @@ impl Bound {
         let mut sub = session.subscribe();
         let replay = std::mem::take(&mut sub.replay);
         let formatted = session.screen_formatted();
-        let paused = send_restore(socket, services, term_id, &sid, replay, formatted).await?;
+        let current_screen = session.current_screen_marker(&sid);
+        let paused =
+            send_restore(socket, services, term_id, &sid, current_screen, replay, formatted).await?;
         Ok((
             Self {
                 sid,
@@ -937,6 +943,29 @@ mod tests {
             clear < content,
             "scrollback clear must precede restored content: {seen:?}"
         );
+    }
+
+    #[tokio::test]
+    async fn restore_opens_with_the_current_screen_in_a_frame_of_its_own() {
+        use futures_util::StreamExt;
+        use tokio_tungstenite::tungstenite::Message as TMsg;
+        let services = services_with_pty("t1", "sess-1", cat_cfg()).await;
+        let session = services.sessions.get("sess-1").await.unwrap();
+        session.write_input(b"HELLO-NOW\n").unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let expected_screen = session.current_screen_marker("sess-1").unwrap();
+
+        let port = serve(services).await;
+        let mut ws = connect_term(port, "t1").await;
+        let first = match ws.next().await.expect("frame").expect("ws ok") {
+            TMsg::Binary(b) => b.to_vec(),
+            other => panic!("expected the restore, got {other:?}"),
+        };
+        let mut expected = RESTORE_CLEAR_PREFIX.to_vec();
+        expected.extend_from_slice(&expected_screen);
+        assert_eq!(first, expected, "{:?}", String::from_utf8_lossy(&first));
+        let rest = recv_until(&mut ws, "\u{1b}]7790;end;sess-1\u{7}", 3000).await;
+        assert!(rest.contains("HELLO-NOW"), "the replay follows: {rest:?}");
     }
 
     #[tokio::test]
