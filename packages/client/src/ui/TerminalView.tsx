@@ -206,7 +206,7 @@ export function TerminalView({
         <div ref={containerRef} className="terminal-view" />
         <div
           ref={previewRef}
-          className="terminal-view terminal-preview"
+          className="terminal-preview"
           data-shown={switchPreview.shown}
           aria-hidden="true"
         />

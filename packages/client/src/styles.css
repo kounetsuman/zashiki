@@ -2074,8 +2074,15 @@ textarea {
 .terminal-preview {
   position: absolute;
   inset: 0;
+  overflow: hidden;
+  padding: 4px;
+  background: #141414;
   pointer-events: none;
   visibility: hidden;
+}
+
+.terminal-preview .xterm {
+  height: 100%;
 }
 
 .terminal-preview[data-shown="true"] {
