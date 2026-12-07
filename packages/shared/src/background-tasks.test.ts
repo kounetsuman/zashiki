@@ -138,10 +138,7 @@ describe("launchLimitMinFor", () => {
 
   it("uses the first override whose text the command contains", () => {
     expect(
-      launchLimitMinFor(
-        "cd ~/w/wonder-api && make ci > log/ci.log 2>&1",
-        rules,
-      ),
+      launchLimitMinFor("cd ~/w/api && make ci > log/ci.log 2>&1", rules),
     ).toBe(25);
     expect(launchLimitMinFor("make build", rules)).toBe(40);
   });
