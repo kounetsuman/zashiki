@@ -987,6 +987,89 @@ describe("TerminalView", () => {
       expect(shown()).toBe(false);
     });
 
+    it.each([
+      ["shorter", 23, "\n".repeat(23)],
+      ["taller", 30, ""],
+    ])(
+      "keeps the last row of a current screen %s than the terminal at its bottom, as the terminal will",
+      async (_, serverRows, roomAbove) => {
+        const { f, switchTo, preview } = await leaveAForB();
+        switchTo("a");
+        await act(async () => {
+          f.emitData(
+            `${RESTORE}\x1b]7790;screen;80;${serverRows};a;${btoa("a$ now")}\x07`,
+          );
+        });
+        expect([preview().cols, preview().rows]).toEqual([80, 24]);
+        const writes = preview().written.join("");
+        expect(writes).toContain(`${roomAbove}a$ now`);
+        expect(writes).toContain(`\x1b[${serverRows};1H`);
+      },
+    );
+
+    const tallerScreen = (id: string, text: string): string =>
+      `${RESTORE}\x1b]7790;screen;80;30;${id};${btoa(text)}\x07`;
+
+    it("does not finish an older paint of the cover over a newer one", async () => {
+      const { f, switchTo, preview } = await leaveAForB();
+      switchTo("a");
+      preview().deferWrites = true;
+      await act(async () => {
+        f.emitData(tallerScreen("a", "a$ now"));
+      });
+      switchTo("b");
+      const paintedB = preview().written.length;
+      await act(async () => {
+        preview().flushWrites();
+      });
+      await act(async () => {
+        preview().flushWrites();
+      });
+      expect(preview().written.slice(paintedB)).not.toContain("\x1b[30;1H");
+    });
+
+    it("drops the past tag when a current screen overtakes the paint of a terminal not scrolled back", async () => {
+      const t = renderSwitching();
+      await t.replay("a", ["a$ ls", "notes.md"]);
+      t.switchTo("b");
+      await t.replay("b", ["b$ make"]);
+      t.term.buffer.active.viewportY = 0;
+      t.term.buffer.active.baseY = 1;
+      t.switchTo("a");
+      await t.replay("a", ["a$ ls", "notes.md"]);
+      t.switchTo("b");
+      expect(document.querySelector(".past-screen")).not.toBeNull();
+      t.term.buffer.active.viewportY = t.term.buffer.active.baseY;
+      await t.replay("b", ["b$ make"]);
+      t.preview().deferWrites = true;
+      t.switchTo("a");
+      await act(async () => {
+        t.f.emitData(currentScreen("a", "a$ now"));
+      });
+      for (let i = 0; i < 3; i++) {
+        await act(async () => {
+          t.preview().flushWrites();
+        });
+      }
+      expect(document.querySelector(".past-screen")).toBeNull();
+    });
+
+    it("shows keys typed while the current screen is being fitted after it, where the cursor ends", async () => {
+      const { f, term, switchTo, preview } = await leaveAForB();
+      switchTo("a");
+      preview().deferWrites = true;
+      await act(async () => {
+        f.emitData(tallerScreen("a", "a$ "));
+      });
+      act(() => term.emitData("x"));
+      for (let i = 0; i < 3; i++) {
+        await act(async () => {
+          preview().flushWrites();
+        });
+      }
+      expect(preview().written.at(-1)).toBe("\x1b[2mx\x1b[22m");
+    });
+
     it("does not take the current screen of another terminal", async () => {
       const { f, switchTo, replay, preview, shown } = await leaveAForB();
       switchTo("a");
