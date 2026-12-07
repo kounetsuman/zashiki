@@ -86,7 +86,7 @@ describe("wrappedLinkOf", () => {
   });
 
   it("accepts the CRLF row break xterm uses on Windows", () => {
-    expect(wrappedLinkOf(wrapped.replace("\n", "\r\n"), [URL_A])).toBe(URL_A);
+    expect(wrappedLinkOf(wrapped.replaceAll("\n", "\r\n"), [URL_A])).toBe(URL_A);
   });
 
   it.each([
