@@ -158,4 +158,14 @@ describe("LiveTerminalPool", () => {
     sessions[0]?.setStatus("reconnecting");
     expect(pool.isLive("a")).toBe(false);
   });
+
+  it("is no longer live once a reload fails to attach", () => {
+    const { pool, sessions } = setup();
+    pool.show("a");
+    pool.markLive("a");
+    pool.reloadHistory("a");
+    sessions[0]?.setStatus("opening");
+    sessions[0]?.setStatus("reconnecting");
+    expect(pool.isLive("a")).toBe(false);
+  });
 });

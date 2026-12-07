@@ -78,7 +78,7 @@ export class LiveTerminalPool {
       cells: 0,
       reloading: false,
       offStatus: session.onStatus((status) => {
-        if (status !== "attached") this.markNotLive(cockpitTerminalId);
+        if (status !== "attached") this.markNotLive(cockpitTerminalId, status);
       }),
     });
     this.releaseOverBudget(true);
@@ -101,9 +101,14 @@ export class LiveTerminalPool {
     entry.terminal.session.reconnect();
   }
 
-  private markNotLive(cockpitTerminalId: string): void {
+  private markNotLive(
+    cockpitTerminalId: string,
+    status: TermAttachStatus,
+  ): void {
     const entry = this.entries.get(cockpitTerminalId);
-    if (!entry?.terminal.live || entry.reloading) return;
+    if (!entry?.terminal.live) return;
+    if (entry.reloading && status === "opening") return;
+    entry.reloading = false;
     entry.terminal = { ...entry.terminal, live: false };
     this.publish();
   }
