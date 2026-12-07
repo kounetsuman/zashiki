@@ -122,6 +122,9 @@ const { MockTerminal } = vi.hoisted(() => {
     onWriteParsed(): { dispose(): void } {
       return { dispose: () => undefined };
     }
+    onResize(): { dispose(): void } {
+      return { dispose: () => undefined };
+    }
     resizeCount = 0;
     resize(cols: number, rows: number): void {
       this.cols = cols;
@@ -1987,11 +1990,27 @@ describe("TerminalView", () => {
         container.querySelector<HTMLButtonElement>(".past-screen-tag");
       if (!tag) throw new Error("tag not shown");
       fireEvent.click(tag);
-      expect(term.scrollToBottomSmoothness).toHaveLength(1);
+      expect(term.scrollToBottomSmoothness).toEqual([0]);
 
       term.buffer.active.viewportY = 400;
       act(() => term.emitScroll());
       expect(container.querySelector(".past-screen")).toBeNull();
+    });
+
+    it("clears the mark once typing brings the view back to the latest output", () => {
+      const { term, container } = scrolledTo(120, 400);
+      act(() => term.emitData("y"));
+      term.buffer.active.viewportY = 400;
+      act(() => term.emitScroll());
+      expect(container.querySelector(".past-screen")).toBeNull();
+    });
+
+    it("scrolls the terminal when the wheel turns over the tag", () => {
+      const { term, container } = scrolledTo(120, 400);
+      const tag = container.querySelector(".past-screen-tag");
+      if (!tag) throw new Error("tag not shown");
+      fireEvent.wheel(tag, { deltaY: -3, deltaMode: 1 });
+      expect(term.scrolledLines).toEqual([-3]);
     });
   });
 });

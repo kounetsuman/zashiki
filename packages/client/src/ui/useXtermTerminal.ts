@@ -75,7 +75,7 @@ const COPY_DEBOUNCE_MS = 200;
 const REDRAW_SETTLE_MS = 150;
 
 /** Scroll without the smooth scroll, which would still be under way as the next output arrives. */
-function scrollInstantly(term: Terminal, scroll: () => void): void {
+export function scrollInstantly(term: Terminal, scroll: () => void): void {
   const smoothScrollDuration = term.options.smoothScrollDuration;
   term.options.smoothScrollDuration = 0;
   scroll();

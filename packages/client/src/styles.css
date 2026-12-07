@@ -2091,8 +2091,7 @@ textarea {
   visibility: visible;
 }
 
-/* A terminal scrolled up from its latest output: dimmed and outlined so a frozen prompt or spinner
- * reads as past. Clicks and the wheel pass through to the terminal; only the tag takes them. */
+/* Dims a terminal scrolled up from its latest output so a frozen prompt reads as past. */
 .past-screen {
   position: absolute;
   inset: 0;

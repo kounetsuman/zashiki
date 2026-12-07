@@ -209,8 +209,13 @@ export function TerminalView({
       <div ref={stackRef} className="terminal-stack">
         <div ref={containerRef} className="terminal-view" />
         <PastScreenIndicator
-          past={pastScreen.past && !switchPreview.shown}
+          past={
+            pastScreen.past &&
+            !switchPreview.shown &&
+            switchPreview.wait === null
+          }
           onJumpToLatest={pastScreen.jumpToLatest}
+          onWheel={pastScreen.scrollByWheel}
         />
         <div
           ref={previewRef}
