@@ -88,6 +88,8 @@ export function createReplayMarkerSplitter(): (
   chunk: string,
 ) => (string | ReplayMarker)[] {
   let replaying = false;
+  /** The server puts a terminal's current screen only right after the restore start. */
+  let atRestoreStart = false;
   let carry = "";
   return (chunk) => {
     const parts: (string | ReplayMarker)[] = [];
@@ -104,29 +106,39 @@ export function createReplayMarkerSplitter(): (
         parts.push(rest.slice(0, replayFrom));
         rest = rest.slice(replayFrom);
         replaying = true;
+        atRestoreStart = true;
         continue;
       }
       const open = rest.indexOf(MARKER_START);
       if (open === -1) {
         const cut = cutMarkerStart(rest);
         const whole = cut === -1 ? rest : rest.slice(0, cut);
-        if (whole) parts.push(whole);
+        if (whole) {
+          parts.push(whole);
+          atRestoreStart = false;
+        }
         if (cut !== -1) carry = rest.slice(cut);
         break;
       }
       const close = rest.indexOf(MARKER_END, open + MARKER_START.length);
       const length = (close === -1 ? rest.length : close) - open;
-      const limit = rest.startsWith(SCREEN_MARKER_START, open)
-        ? MAX_SCREEN_MARKER_LENGTH
-        : MAX_MARKER_LENGTH;
+      const screenAllowed = atRestoreStart && open === 0;
+      const limit =
+        screenAllowed && rest.startsWith(SCREEN_MARKER_START, open)
+          ? MAX_SCREEN_MARKER_LENGTH
+          : MAX_MARKER_LENGTH;
       if (length > limit) {
         const past = open + MARKER_START.length;
         parts.push(rest.slice(0, past));
         rest = rest.slice(past);
+        atRestoreStart = false;
         continue;
       }
       if (close === -1) {
-        if (open > 0) parts.push(rest.slice(0, open));
+        if (open > 0) {
+          parts.push(rest.slice(0, open));
+          atRestoreStart = false;
+        }
         carry = rest.slice(open);
         break;
       }
@@ -134,7 +146,9 @@ export function createReplayMarkerSplitter(): (
       const marker = parseReplayMarker(
         rest.slice(open + MARKER_START.length, close),
       );
-      if (marker) parts.push(marker);
+      if (marker && (marker.kind !== "screen" || screenAllowed))
+        parts.push(marker);
+      atRestoreStart = false;
       if (marker?.kind === "end") replaying = false;
       rest = rest.slice(close + MARKER_END.length);
     }
