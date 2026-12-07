@@ -155,4 +155,12 @@ describe("splitFrontmatter", () => {
       properties: [{ key: "aliases", value: ["Project: X", "Y"] }],
     });
   });
+
+  it("reads a flow list whose unquoted item holds a quote mark", () => {
+    const { frontmatter } = splitFrontmatter("---\ntags: [don't, x]\n---\n");
+    expect(frontmatter).toEqual({
+      kind: "properties",
+      properties: [{ key: "tags", value: ["don't", "x"] }],
+    });
+  });
 });

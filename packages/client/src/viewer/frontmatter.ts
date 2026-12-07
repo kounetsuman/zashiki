@@ -29,7 +29,7 @@ function unquote(text: string): string {
   return trimmed;
 }
 
-const FLOW_ITEM = /\s*(?:"([^"]*)"|'([^']*)'|([^,"']*?))\s*(,|$)/y;
+const FLOW_ITEM = /\s*(?:"([^"]*)"|'([^']*)'|((?:[^,"'\s][^,]*?)?))\s*(,|$)/y;
 
 /** The items of a `[a, "b, c"]` list, or null when it cannot be split. */
 function flowListItems(inner: string): string[] | null {
