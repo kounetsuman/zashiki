@@ -2,7 +2,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
-import { WebglAddon } from "@xterm/addon-webgl";
+import type { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
 import {
   type RefObject,
@@ -50,6 +50,7 @@ import { buildTerminalOptions } from "./terminal-options.js";
 import type { PastePreviewWiring } from "./usePastePreview.js";
 import type { SwitchPreviewWiring } from "./useSwitchPreview.js";
 import type { XtermRenderer } from "./xterm-renderer.js";
+import { loadWebglRenderer } from "./xterm-webgl.js";
 
 declare global {
   interface Window {
@@ -154,21 +155,12 @@ export function useXtermTerminal({
 
   // Under WKWebView the DOM renderer intermittently drops the first paint on attach (rows exist but
   // stay empty while the buffer holds the content, and a later resize does not reliably repaint); the
-  // WebGL renderer paints to a canvas and avoids that race. On context loss it disposes itself and
-  // xterm falls back to the DOM renderer; if WebGL is unavailable the constructor throws.
+  // WebGL renderer paints to a canvas and avoids that race.
   const enableWebgl = useCallback((term: Terminal): void => {
     if (webglAddonRef.current) return;
-    try {
-      const webgl = new WebglAddon();
-      webgl.onContextLoss(() => {
-        webgl.dispose();
-        webglAddonRef.current = null;
-      });
-      term.loadAddon(webgl);
-      webglAddonRef.current = webgl;
-    } catch {
-      // WebGL unavailable: keep the DOM renderer.
-    }
+    webglAddonRef.current = loadWebglRenderer(term, () => {
+      webglAddonRef.current = null;
+    });
   }, []);
 
   useEffect(() => {

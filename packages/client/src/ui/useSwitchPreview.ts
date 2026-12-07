@@ -1,5 +1,5 @@
 import { Unicode11Addon } from "@xterm/addon-unicode11";
-import { WebglAddon } from "@xterm/addon-webgl";
+import type { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
 import {
   type RefObject,
@@ -32,6 +32,7 @@ import { SCROLL_RESTORE_WINDOW_MS } from "../lib/terminal-scroll-memory.js";
 import { wheelDeltaToLines } from "../lib/terminal-wheel.js";
 import { buildTerminalOptions } from "./terminal-options.js";
 import type { XtermRenderer } from "./xterm-renderer.js";
+import { loadWebglRenderer } from "./xterm-webgl.js";
 
 /** How the main terminal hands the moments a cached screen depends on to the preview. */
 export interface SwitchPreviewWiring {
@@ -55,6 +56,16 @@ export interface SwitchPreviewWiring {
   replayReady(): void;
   /** Input sent while the cached screen is shown is drawn on it, dimmed. */
   input(data: string): void;
+}
+
+/** Whether the cover is up: a cover already up stays while the next screen is being drawn. */
+function keepCoverUntilDrawn(
+  state: SwitchPreview,
+  paint: { asked: number; drawn: number },
+  wasShown: boolean,
+): boolean {
+  if (state.phase !== "cached") return false;
+  return paint.drawn === paint.asked || wasShown;
 }
 
 export interface LoadWait {
@@ -113,20 +124,11 @@ export function useSwitchPreview({
   }, []);
 
   const previewWebglRef = useRef<WebglAddon | null>(null);
-  // Same as the main terminal: a lost WebGL context falls back to the DOM renderer.
   const enablePreviewWebgl = useCallback((preview: Terminal): void => {
     if (previewWebglRef.current) return;
-    try {
-      const webgl = new WebglAddon();
-      webgl.onContextLoss(() => {
-        webgl.dispose();
-        previewWebglRef.current = null;
-      });
-      preview.loadAddon(webgl);
-      previewWebglRef.current = webgl;
-    } catch {
-      // WebGL unavailable: keep the DOM renderer.
-    }
+    previewWebglRef.current = loadWebglRenderer(preview, () => {
+      previewWebglRef.current = null;
+    });
   }, []);
 
   const ensurePreview = useCallback((): Terminal | null => {
@@ -163,14 +165,7 @@ export function useSwitchPreview({
     if (slowTimerRef.current !== null) clearTimeout(slowTimerRef.current);
     slowTimerRef.current = null;
     const paint = paintRef.current;
-    // A cover already up stays while the next screen is drawn, rather than showing what is under it.
-    setShown((was) =>
-      state.phase !== "cached"
-        ? false
-        : paint.drawn === paint.asked
-          ? true
-          : was,
-    );
+    setShown((was) => keepCoverUntilDrawn(state, paint, was));
     const waiting =
       state.phase === "cached" && !state.ready ? state.request : null;
     setWait(waiting);
