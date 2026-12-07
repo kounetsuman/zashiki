@@ -1646,6 +1646,15 @@ describe("TerminalView", () => {
       expect(t.term.scrollToBottomSmoothness).toHaveLength(0);
     });
 
+    it("loads nothing while hidden, even at the top of a shortened history", async () => {
+      const t = keptHidden();
+      await fillShortHistory(t);
+      t.term.buffer.active.baseY = BACKGROUND_SCROLLBACK_LINES;
+      t.term.buffer.active.viewportY = 0;
+      act(() => t.term.emitScroll());
+      expect(t.loadFullHistory).not.toHaveBeenCalled();
+    });
+
     it("loads nothing at the top of a history that was never shortened", async () => {
       const t = keptHidden();
       t.term.buffer.active.length = 300;

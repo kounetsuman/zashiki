@@ -460,7 +460,8 @@ export function useXtermTerminal({
     const loadEarlierHistory = (): void => {
       const load = loadFullHistoryRef.current;
       const buffer = term.buffer.active;
-      if (!load || !historyTrimmed || reload !== null) return;
+      if (!load || !activeRef.current || !historyTrimmed || reload !== null)
+        return;
       if (buffer.type !== "normal" || buffer.viewportY !== 0) return;
       reload = { linesFromBottom: buffer.length - buffer.viewportY };
       historyTrimmed = false;
