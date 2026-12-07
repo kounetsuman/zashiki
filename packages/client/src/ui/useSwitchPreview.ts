@@ -1,6 +1,7 @@
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import type { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
+import type { TerminalSize } from "@zashiki/shared";
 import {
   type RefObject,
   useCallback,
@@ -23,7 +24,10 @@ import {
   switched,
   wheelLoadKind,
 } from "../lib/switch-preview.js";
-import type { CurrentScreenMarker } from "../lib/terminal-replay-size.js";
+import {
+  type CurrentScreenMarker,
+  MAX_REPLAY_ROWS,
+} from "../lib/terminal-replay-size.js";
 import {
   captureScreen,
   clearedScreen,
@@ -161,7 +165,7 @@ export function useSwitchPreview({
       ...buildTerminalOptions(fontSizeRef.current),
       disableStdin: true,
       screenReaderMode: false,
-      scrollback: 0,
+      scrollback: MAX_REPLAY_ROWS,
     });
     preview.loadAddon(new Unicode11Addon());
     preview.unicode.activeVersion = "11";
@@ -240,13 +244,33 @@ export function useSwitchPreview({
       rows: number,
       text: string,
       onDrawn?: () => void,
+      shownSize?: TerminalSize,
     ): void => {
       preview.resize(cols, rows);
       const asked = ++paintRef.current.asked;
-      preview.write(text, () => {
+      const drawn = (): void => {
         paintRef.current.drawn = asked;
         onDrawn?.();
         publish();
+      };
+      preview.write(text, () => {
+        if (
+          !shownSize ||
+          (shownSize.cols === cols && shownSize.rows === rows)
+        ) {
+          drawn();
+          return;
+        }
+        // Resized with its cursor on the last row, the screen keeps its bottom row at the bottom.
+        const { cursorX, cursorY } = preview.buffer.active;
+        preview.write(`\x1b[${rows};1H`, () => {
+          preview.resize(shownSize.cols, shownSize.rows);
+          const y = Math.min(
+            Math.max(cursorY + shownSize.rows - rows, 0),
+            shownSize.rows - 1,
+          );
+          preview.write(`\x1b[${y + 1};${cursorX + 1}H`, drawn);
+        });
       });
     },
     [publish],
@@ -303,11 +327,20 @@ export function useSwitchPreview({
         if (state.cockpitTerminalId !== cockpitTerminalId) return;
         const preview = previewTermRef.current;
         if (!preview) return;
+        // The terminal ends at its own size with the screen's last row at the bottom; so does the cover.
+        const term = termRef.current;
+        const shownSize = term ? { cols: term.cols, rows: term.rows } : size;
         paintPreview(
           preview,
           size.cols,
           size.rows,
-          clearedScreen(contents) + echoRef.current,
+          clearedScreen(
+            contents,
+            size.rows,
+            Math.max(0, shownSize.rows - size.rows),
+          ) + echoRef.current,
+          undefined,
+          shownSize,
         );
         advance(currentScreenShown(state, cockpitTerminalId));
       },

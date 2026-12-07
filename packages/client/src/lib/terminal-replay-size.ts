@@ -12,7 +12,7 @@ const SCREEN_MARKER_START = `${MARKER_START}screen;`;
 /** The current-screen marker carries a whole screen, so it gets a limit of its own. */
 const MAX_SCREEN_MARKER_LENGTH = 8_000_000;
 const MAX_REPLAY_COLS = 2000;
-const MAX_REPLAY_ROWS = 1000;
+export const MAX_REPLAY_ROWS = 1000;
 
 export type ReplayMarker =
   | { kind: "size"; size: TerminalSize }

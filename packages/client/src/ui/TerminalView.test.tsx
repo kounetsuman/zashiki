@@ -987,6 +987,26 @@ describe("TerminalView", () => {
       expect(shown()).toBe(false);
     });
 
+    it.each([
+      ["shorter", 23, "\n".repeat(23)],
+      ["taller", 30, ""],
+    ])(
+      "keeps the last row of a current screen %s than the terminal at its bottom, as the terminal will",
+      async (_, serverRows, roomAbove) => {
+        const { f, switchTo, preview } = await leaveAForB();
+        switchTo("a");
+        await act(async () => {
+          f.emitData(
+            `${RESTORE}\x1b]7790;screen;80;${serverRows};a;${btoa("a$ now")}\x07`,
+          );
+        });
+        expect([preview().cols, preview().rows]).toEqual([80, 24]);
+        const writes = preview().written.join("");
+        expect(writes).toContain(`${roomAbove}a$ now`);
+        expect(writes).toContain(`\x1b[${serverRows};1H`);
+      },
+    );
+
     it("does not take the current screen of another terminal", async () => {
       const { f, switchTo, replay, preview, shown } = await leaveAForB();
       switchTo("a");

@@ -139,9 +139,18 @@ export function paintScreen(snapshot: ScreenSnapshot): string {
   return `${PLAIN}\x1b[?25l\x1b[H\x1b[2J\x1b[3J${rows}${PLAIN}${cursor}`;
 }
 
-/** What to write into a terminal to replace whatever it shows with `contents`, cursor hidden. */
-export function clearedScreen(contents: string): string {
-  return `${PLAIN}\x1b[?25l\x1b[H\x1b[2J\x1b[3J${contents}${PLAIN}\x1b[?25l`;
+/**
+ * What to write into a terminal of `rows` rows to replace whatever it shows with `contents`, cursor
+ * hidden. `roomAbove` blank lines are left above it, so growing the terminal by that much pulls them
+ * in and keeps the screen at the bottom, as it does in a terminal with history.
+ */
+export function clearedScreen(
+  contents: string,
+  rows = 0,
+  roomAbove = 0,
+): string {
+  const room = roomAbove > 0 ? "\n".repeat(rows - 1 + roomAbove) : "";
+  return `${PLAIN}\x1b[?25l\x1b[H\x1b[2J\x1b[3J${room}${contents}${PLAIN}\x1b[?25l`;
 }
 
 /** Typed input drawn dimmed in place, for keys sent before the live screen is shown. */
