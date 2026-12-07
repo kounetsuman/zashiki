@@ -54,6 +54,11 @@ export function replayReady(state: SwitchPreview): SwitchPreview {
   return state.phase === "live" ? state : { ...state, ready: true };
 }
 
+/** A replay began arriving: whatever was ready behind the cached screen is being rebuilt again. */
+export function replayStarted(state: SwitchPreview): SwitchPreview {
+  return state.phase === "live" ? state : { ...state, ready: false };
+}
+
 export function shouldReveal(state: SwitchPreview): boolean {
   return state.phase === "cached" && state.ready && state.request !== null;
 }

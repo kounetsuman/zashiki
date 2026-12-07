@@ -889,10 +889,24 @@ describe("TerminalView", () => {
       expect(shown()).toBe(true);
     });
 
-    it("shows the live terminal at once when switched back before the other terminal's replay arrived", async () => {
-      const { switchTo, shown } = await leaveAForB();
+    it("hands over at once when switched back before the other terminal's replay arrived", async () => {
+      const { term, switchTo, shown } = await leaveAForB();
       switchTo("a");
       switchTo("b");
+      act(() => term.emitData("x"));
+      expect(shown()).toBe(false);
+    });
+
+    it("waits for the switched-back terminal's own replay when the other one's arrives meanwhile", async () => {
+      const { f, term, switchTo, replay, shown } = await leaveAForB();
+      switchTo("a");
+      switchTo("b");
+      await act(async () => {
+        f.emitData(`${RESTORE}a$ ls${end("a")}`);
+      });
+      act(() => term.emitData("x"));
+      expect(shown()).toBe(true);
+      await replay("b", ["b$ make"]);
       expect(shown()).toBe(false);
     });
 

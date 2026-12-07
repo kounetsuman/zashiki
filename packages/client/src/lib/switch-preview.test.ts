@@ -4,6 +4,7 @@ import {
   interacted,
   LIVE,
   replayReady,
+  replayStarted,
   SLOW_LOAD_MS,
   shouldReveal,
   slowLoad,
@@ -70,6 +71,19 @@ describe("switching to a terminal with no cached screen", () => {
 
   it("shows the wait for the live terminal once past the threshold", () => {
     expect(slowLoad(blank, 1000 + SLOW_LOAD_MS)?.kind).toBe("live");
+  });
+});
+
+describe("a replay starting behind a ready cached screen", () => {
+  it("holds the hand-over until that replay is rebuilt", () => {
+    const ready = replayReady(switched("a", true, 0));
+    const restarted = interacted(replayStarted(ready), "live", 10);
+    expect(shouldReveal(restarted)).toBe(false);
+    expect(shouldReveal(replayReady(restarted))).toBe(true);
+  });
+
+  it("leaves the live terminal alone", () => {
+    expect(replayStarted(LIVE)).toBe(LIVE);
   });
 });
 

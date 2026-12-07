@@ -2,7 +2,7 @@ import type { Terminal } from "@xterm/xterm";
 import { isUsableTerminalSize, type TerminalSize } from "@zashiki/shared";
 
 /** What the server opens every restore with (`RESTORE_CLEAR_PREFIX` in term_attach_pty.rs). */
-const RESTORE_START = "\x1b[?1049l\x1b[H\x1b[2J\x1b[3J";
+export const RESTORE_START = "\x1b[?1049l\x1b[H\x1b[2J\x1b[3J";
 /** zashiki's own OSC, which the server writes into a terminal's replayed history. */
 const MARKER_START = "\x1b]7790;";
 const MARKER_END = "\x07";

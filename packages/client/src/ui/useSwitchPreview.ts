@@ -14,6 +14,7 @@ import {
   LIVE,
   type LoadKind,
   replayReady,
+  replayStarted,
   SLOW_LOAD_MS,
   type SwitchPreview,
   shouldReveal,
@@ -35,8 +36,9 @@ import type { XtermRenderer } from "./xterm-renderer.js";
 export interface SwitchPreviewWiring {
   /**
    * A switch from `left` to `target`, while the shared terminal still shows `left`. Its screen is kept
-   * when `captureLeft` (the terminal shows `left` live) and the cached screen of `target` is shown,
-   * unless the shared terminal still `holdsTarget`'s history: the server then replays nothing.
+   * when `captureLeft` (the terminal shows `left` live) and the cached screen of `target` is shown.
+   * When the shared terminal still `holdsTarget`'s history the server may replay nothing, so it
+   * counts as ready until a replay starts arriving.
    */
   switched(
     left: string | null,
@@ -46,6 +48,8 @@ export interface SwitchPreviewWiring {
   ): void;
   /** Whether the main area shows the live terminal rather than a cached screen. */
   isLive(): boolean;
+  /** A replay began arriving behind the cached screen. */
+  replayStarted(): void;
   /** The switched-to terminal's history is rebuilt behind the cached screen. */
   replayReady(): void;
   /** Input sent while the cached screen is shown is drawn on it, dimmed. */
@@ -193,11 +197,6 @@ export function useSwitchPreview({
           );
         }
         pendingLinesRef.current = 0;
-        if (holdsTarget) {
-          stateRef.current = LIVE;
-          publish();
-          return;
-        }
         const snapshot = snapshotsRef.current.get(target);
         const preview = ensurePreview();
         if (preview && term) {
@@ -212,9 +211,13 @@ export function useSwitchPreview({
             },
           );
         }
-        advance(switched(target, snapshot !== undefined, Date.now()));
+        const next = switched(target, snapshot !== undefined, Date.now());
+        advance(holdsTarget ? replayReady(next) : next);
       },
       isLive: () => stateRef.current.phase === "live",
+      replayStarted() {
+        stateRef.current = replayStarted(stateRef.current);
+      },
       replayReady() {
         advance(replayReady(stateRef.current));
       },

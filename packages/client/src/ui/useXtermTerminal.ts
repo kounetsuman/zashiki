@@ -31,7 +31,10 @@ import {
   shouldSendResize,
   type TerminalSize,
 } from "../lib/terminal-fit.js";
-import { createReplaySizedWriter } from "../lib/terminal-replay-size.js";
+import {
+  createReplaySizedWriter,
+  RESTORE_START,
+} from "../lib/terminal-replay-size.js";
 import { stripTerminalReplies } from "../lib/terminal-reply.js";
 import {
   rememberedLine,
@@ -361,6 +364,9 @@ export function useXtermTerminal({
       }
     };
     const onReplayEnd = (replayedId?: string): void => {
+      if (replayedId !== undefined) {
+        replayedCockpitTerminalId.current = replayedId;
+      }
       if (
         replayedId !== undefined &&
         replayedId !== shownCockpitTerminalId.current
@@ -383,6 +389,7 @@ export function useXtermTerminal({
       onReplayEnd,
     );
     const offData = session.onData((chunk) => {
+      if (chunk.includes(RESTORE_START)) switchPreview.replayStarted();
       const rebuilt = clearsScrollback(chunk);
       writeOutput.write(chunk, () => {
         session.notifyWritten(chunk.length);
