@@ -85,6 +85,11 @@
       "previous": "前の一致（Shift+Enter）",
       "close": "閉じる（Esc）",
       "noMatches": "一致なし"
+    },
+    "switchLoad": {
+      "earlier": "以前の出力を読み込み中…",
+      "newer": "新しい出力を読み込み中…",
+      "live": "接続中…"
     }
   },
   "emptyMainArea": {
@@ -170,7 +175,8 @@
     "editTitleLabel": "タブのタイトルを編集",
     "closeTab": "{{label}} のタブを閉じる",
     "closeTabTitle": "タブを閉じる（セッションは終了しません）",
-    "unpinTab": "{{label}} のタブのピン留めを解除"
+    "unpinTab": "{{label}} のタブのピン留めを解除",
+    "loading": "読み込み中"
   },
   "notification": {
     "unread": "未読",

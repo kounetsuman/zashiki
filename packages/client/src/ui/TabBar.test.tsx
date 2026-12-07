@@ -1083,6 +1083,27 @@ describe("TabBar pinning", () => {
       screen.queryByRole("menuitem", { name: "ピン留めを解除" }),
     ).toBeNull();
   });
+  it("marks the tab whose terminal is switched to and still loading", () => {
+    render(
+      <TabBar
+        tabs={[s(SID), s(SID2)]}
+        activeKey={KEY}
+        cockpitTerminals={[
+          session,
+          { ...session, cockpitTerminalId: SID2, sid: SID2 },
+        ]}
+        conversationTitles={{}}
+        onActivate={() => undefined}
+        onClose={() => undefined}
+        loadingCockpitTerminalId={SID2}
+      />,
+    );
+    const loading = screen.getAllByRole("status", { name: "読み込み中" });
+    expect(loading).toHaveLength(1);
+    expect(screen.getAllByRole("tab")[1]?.contains(loading[0] ?? null)).toBe(
+      true,
+    );
+  });
   describe("pop-out", () => {
     function renderBar(onPopOut = vi.fn(), poppedOutIds?: ReadonlySet<string>) {
       render(

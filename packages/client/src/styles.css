@@ -2060,6 +2060,101 @@ textarea {
   height: 100%;
 }
 
+.terminal-stack {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* The last screen of the Cockpit Terminal switched to, laid over the live one while it loads. Kept
+ * laid out (not display:none) so xterm can measure its cells before it is first shown. */
+.terminal-preview {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  padding: 4px;
+  background: #141414;
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.terminal-preview .xterm {
+  height: 100%;
+}
+
+.terminal-preview[data-shown="true"] {
+  visibility: visible;
+}
+
+.switch-load {
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 8px;
+  background: #141414;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  color: #8a8a8a;
+  pointer-events: none;
+}
+
+.switch-load--top {
+  top: 4px;
+}
+
+.switch-load--bottom {
+  bottom: 4px;
+}
+
+.switch-load-spinner {
+  color: #9db4d8;
+}
+
+.switch-load-elapsed {
+  color: #6a6a6a;
+  font-variant-numeric: tabular-nums;
+}
+
+.switch-load-placeholder {
+  height: 10px;
+  border-radius: 3px;
+  background: #262626;
+  animation: switch-load-pulse 1.2s ease-in-out infinite;
+}
+
+.switch-load-placeholder:nth-child(2n) {
+  width: 70%;
+}
+
+@keyframes switch-load-pulse {
+  50% {
+    opacity: 0.4;
+  }
+}
+
+.tab-loading {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid #5a5a5a;
+  border-top-color: #9db4d8;
+  border-radius: 50%;
+  animation: update-spin 0.8s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .switch-load-placeholder,
+  .tab-loading {
+    animation: none;
+  }
+}
+
 /* Force a classic, always-present scrollbar on the xterm viewport instead of the macOS overlay
  * scrollbar that auto-hides. The transparent track keeps it invisible when there is no scrollback,
  * while the thumb stays continuously visible (never auto-hides) whenever history is scrollable, so

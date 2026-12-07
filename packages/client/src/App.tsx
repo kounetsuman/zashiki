@@ -275,6 +275,9 @@ export function App({
   const terminalRenderer = useXtermRenderer();
   const clipboardEdit = useClipboardEditEnabled();
   const [addOrgOpen, setAddOrgOpen] = useState(false);
+  const [slowLoadCockpitTerminalId, setSlowLoadCockpitTerminalId] = useState<
+    string | null
+  >(null);
   const [accountUsage, setAccountUsage] = useState(false);
   const [memoEnabled, setMemoEnabled] = useState(false);
   const [editor, setEditor] = useState<string | null>(null);
@@ -1503,6 +1506,7 @@ export function App({
             onRenameFile={renameFileFromTab}
             poppedOutIds={poppedOut.ids}
             onPopOut={popOut === undefined ? undefined : popOutTerminal}
+            loadingCockpitTerminalId={slowLoadCockpitTerminalId}
           />
           <div className="tab-view">
             <ErrorBoundary
@@ -1532,6 +1536,7 @@ export function App({
                 onSetClipboardEditEnabled={clipboardEdit.setEnabled}
                 cockpitTerminalId={selectedCockpitTerminalId}
                 clipboardApi={clipboardApi}
+                onSlowLoad={setSlowLoadCockpitTerminalId}
                 claudeTerminalId={
                   activeSession !== undefined &&
                   isClaudeRunning(activeSession.state)

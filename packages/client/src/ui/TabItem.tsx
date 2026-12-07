@@ -34,6 +34,8 @@ export interface TabItemProps {
   dirty?: boolean;
   /** Whether the tab's terminal is shown in its own window (dims the tab and marks it). */
   poppedOut?: boolean;
+  /** Whether the tab's terminal is switched to and still loading past the moment it should take. */
+  loading?: boolean;
   rename: TabRename;
   drag: TabDrag;
   onActivate(key: string): void;
@@ -59,6 +61,7 @@ export function TabItem({
   onUnpin,
   dirty = false,
   poppedOut = false,
+  loading = false,
   rename,
   drag,
   onActivate,
@@ -160,6 +163,13 @@ export function TabItem({
           <span className="material-symbols-outlined" aria-hidden="true">
             {TAB_ICON[tab.kind]}
           </span>
+          {loading && (
+            <span
+              className="tab-loading"
+              role="status"
+              aria-label={t("tabBar.loading")}
+            />
+          )}
           <span className="tab-label">{label}</span>
         </button>
       )}

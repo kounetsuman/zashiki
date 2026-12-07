@@ -40,6 +40,8 @@ const { MockTerminal } = vi.hoisted(() => {
       active: {
         baseY: 0,
         viewportY: 0,
+        cursorX: 0,
+        cursorY: 0,
         type: "normal" as "normal" | "alternate",
         length: 0,
         getLine: (y: number) => {
@@ -51,6 +53,19 @@ const { MockTerminal } = vi.hoisted(() => {
             getCell: (x: number) => ({
               getChars: () => text[x] ?? "",
               getWidth: () => 1,
+              isFgRGB: () => false,
+              isFgPalette: () => false,
+              getFgColor: () => 0,
+              isBgRGB: () => false,
+              isBgPalette: () => false,
+              getBgColor: () => 0,
+              isBold: () => 0,
+              isDim: () => 0,
+              isItalic: () => 0,
+              isUnderline: () => 0,
+              isInverse: () => 0,
+              isInvisible: () => 0,
+              isStrikethrough: () => 0,
             }),
           };
         },
@@ -147,6 +162,10 @@ const { MockTerminal } = vi.hoisted(() => {
       | undefined = undefined;
     getSelectionPosition() {
       return this.selectionPosition;
+    }
+    scrolledLines: number[] = [];
+    scrollLines(lines: number): void {
+      this.scrolledLines.push(lines);
     }
     scrollToLineArg: number | null = null;
     /** The smooth-scroll setting seen on each scrollToLine. */
@@ -502,6 +521,19 @@ describe("TerminalView", () => {
   describe("scroll position per Cockpit Terminal", () => {
     const REPLAY = "\x1b[?1049l\x1b[H\x1b[2J\x1b[3Jreplayed history";
 
+    /** The server ends a replay, then redraws the current screen: the terminal is live from then. */
+    async function endReplay(
+      f: ReturnType<typeof fakeSession>,
+      cockpitTerminalId: string,
+    ): Promise<void> {
+      await act(async () => {
+        f.emitData(`\x1b]7790;end;${cockpitTerminalId}\x07`);
+      });
+      await act(async () => {
+        f.emitData("redrawn screen");
+      });
+    }
+
     function renderTerminal(cockpitTerminalId: string | null) {
       const f = fakeSession();
       fitTarget = { cols: 80, rows: 24 };
@@ -569,12 +601,13 @@ describe("TerminalView", () => {
       expect(term.scrollToLineArg).toBe(120);
     });
 
-    it("remembers each terminal's own line", () => {
+    it("remembers each terminal's own line", async () => {
       const { f, term, switchTo } = renderTerminal("a");
       leaveAt(term, 120, 400);
       switchTo("b");
       leaveAt(term, 0, 400);
       f.emitData(REPLAY);
+      await endReplay(f, "b");
       leaveAt(term, 50, 400);
       switchTo("a");
       leaveAt(term, 0, 400);
@@ -586,6 +619,40 @@ describe("TerminalView", () => {
       leaveAt(term, 0, 400);
       f.emitData(REPLAY);
       expect(term.scrollToLineArg).toBe(50);
+    });
+
+    it("keeps a terminal's line through the end of another terminal's replay arriving first", async () => {
+      const { f, term, switchTo } = renderTerminal("a");
+      leaveAt(term, 400, 400);
+      switchTo("b");
+      switchTo("a");
+      leaveAt(term, 0, 100);
+      await act(async () => {
+        f.emitData(`${REPLAY}\x1b]7790;end;b\x07`);
+      });
+      leaveAt(term, 0, 500);
+      f.emitData(REPLAY);
+      expect(term.scrollToLineArg).toBe(400);
+    });
+
+    it("remembers where the viewer scrolled to right after being brought back", async () => {
+      const { f, term, switchTo } = renderTerminal("a");
+      leaveAt(term, 120, 400);
+      switchTo("b");
+      switchTo("a");
+      leaveAt(term, 0, 400);
+      f.emitData(REPLAY);
+      expect(term.scrollToLineArg).toBe(120);
+      await endReplay(f, "a");
+      act(() => term.emitData("x"));
+
+      leaveAt(term, 400, 400);
+      switchTo("b");
+      switchTo("a");
+      term.scrollToLineArg = null;
+      leaveAt(term, 0, 400);
+      f.emitData(REPLAY);
+      expect(term.scrollToLineArg).not.toBe(120);
     });
 
     it("keeps following the latest output for a terminal left at the bottom", () => {
@@ -706,6 +773,255 @@ describe("TerminalView", () => {
       leaveAt(term, 400, 400);
       f.emitData("live output long after the switch\r\n");
       expect(term.scrollToLineArg).toBeNull();
+    });
+  });
+
+  describe("the last screen of the Cockpit Terminal switched to", () => {
+    const RESTORE = "\x1b[?1049l\x1b[H\x1b[2J\x1b[3J";
+    const end = (id: string): string => `\x1b]7790;end;${id}\x07`;
+
+    function renderSwitching(onSlowLoad?: (id: string | null) => void) {
+      const f = fakeSession();
+      fitTarget = { cols: 80, rows: 24 };
+      const view = render(
+        <TerminalView
+          session={f.session}
+          cockpitTerminalId="a"
+          onSlowLoad={onSlowLoad}
+        />,
+      );
+      const term = MockTerminal.instances[0];
+      if (!term) throw new Error("terminal not created");
+      const switchTo = (id: string): void =>
+        view.rerender(
+          <TerminalView
+            session={f.session}
+            cockpitTerminalId={id}
+            onSlowLoad={onSlowLoad}
+          />,
+        );
+      const replay = async (id: string, history: string[]): Promise<void> => {
+        await act(async () => {
+          f.emitData(`${RESTORE}${history.join("\r\n")}${end(id)}`);
+        });
+        term.setLines(history);
+        await act(async () => {
+          f.emitData("redrawn screen");
+        });
+      };
+      const preview = () => {
+        const p = MockTerminal.instances[1];
+        if (!p) throw new Error("preview not created");
+        return p;
+      };
+      const shown = (): boolean =>
+        document
+          .querySelector(".terminal-preview")
+          ?.getAttribute("data-shown") === "true";
+      const stack = (): Element => {
+        const el = document.querySelector(".terminal-stack");
+        if (!el) throw new Error("no stack");
+        return el;
+      };
+      return { f, term, switchTo, replay, preview, shown, stack };
+    }
+
+    /** a is shown live, then b is switched to and shown live, leaving a's screen cached. */
+    async function leaveAForB(onSlowLoad?: (id: string | null) => void) {
+      const t = renderSwitching(onSlowLoad);
+      await t.replay("a", ["a$ ls", "notes.md"]);
+      t.switchTo("b");
+      await t.replay("b", ["b$ make"]);
+      return t;
+    }
+
+    it("shows a terminal's last screen the moment it is switched back to", async () => {
+      const { switchTo, preview, shown } = await leaveAForB();
+      expect(shown()).toBe(false);
+
+      switchTo("a");
+      expect(shown()).toBe(true);
+      expect(preview().written.at(-1)).toContain("a$ ls");
+      expect(preview().written.at(-1)).toContain("notes.md");
+    });
+
+    it("draws a last screen at the size it was shown at, so a resize meanwhile does not wrap its rows", async () => {
+      const { term, switchTo, preview } = await leaveAForB();
+      term.resize(60, 20);
+      switchTo("a");
+      expect([preview().cols, preview().rows]).toEqual([80, 24]);
+    });
+
+    it("lets the cached screen fall back to the DOM renderer when its WebGL context is lost", async () => {
+      await leaveAForB();
+      const previewWebgl = MockWebglAddon.last;
+      expect(MockWebglAddon.instances).toBe(2);
+      previewWebgl?.loseContext();
+      expect(previewWebgl?.disposed).toBe(true);
+    });
+
+    it("does not let a replay that ended before a quick switch back count for the one arriving after it", async () => {
+      const { f, term, switchTo, shown } = await leaveAForB();
+      vi.useFakeTimers();
+      switchTo("a");
+      await act(async () => {
+        f.emitData(`${RESTORE}a$ ls${end("a")}`);
+      });
+      switchTo("b");
+      switchTo("a");
+      await act(async () => {
+        f.emitData(`${RESTORE}b$ make`);
+      });
+      await act(async () => {
+        f.emitData("more of b");
+      });
+      act(() => term.emitData("x"));
+      await act(async () => {
+        vi.advanceTimersByTime(150);
+      });
+      expect(shown()).toBe(true);
+    });
+
+    it("waits when switched back while the other terminal's replay has arrived but is not yet written", async () => {
+      const { f, term, switchTo, replay, shown } = await leaveAForB();
+      term.deferWrites = true;
+      switchTo("a");
+      act(() => f.emitData(`${RESTORE}a$ ls`));
+      switchTo("b");
+      act(() => term.emitData("x"));
+      expect(shown()).toBe(true);
+      term.deferWrites = false;
+      await act(async () => {
+        term.flushWrites();
+      });
+      await replay("b", ["b$ make"]);
+      expect(shown()).toBe(false);
+    });
+
+    it("keeps one cached screen up until the next one switched to is drawn", async () => {
+      const { switchTo, preview, shown } = await leaveAForB();
+      switchTo("a");
+      preview().deferWrites = true;
+      switchTo("c");
+      expect(shown()).toBe(true);
+      act(() => preview().flushWrites());
+      expect(shown()).toBe(true);
+    });
+
+    it("covers the left terminal with a blank screen for one never shown before, until it is live", async () => {
+      const { switchTo, replay, shown, preview } = await leaveAForB();
+      switchTo("c");
+      expect(shown()).toBe(true);
+      expect(preview().written.at(-1)).not.toContain("b$ make");
+      await replay("c", ["c$"]);
+      expect(shown()).toBe(false);
+    });
+
+    it("keeps the last screen once the history is rebuilt, until the viewer acts", async () => {
+      const { switchTo, replay, shown } = await leaveAForB();
+      switchTo("a");
+      await replay("a", ["a$ ls", "notes.md", "new output"]);
+      expect(shown()).toBe(true);
+    });
+
+    it("sends typed keys at once and draws them dimmed on the last screen until it hands over", async () => {
+      const { f, term, switchTo, replay, preview, shown } = await leaveAForB();
+      const input = vi.spyOn(f.session, "input");
+      switchTo("a");
+
+      act(() => term.emitData("x"));
+      expect(input).toHaveBeenCalledWith("x");
+      expect(preview().written.at(-1)).toBe("\x1b[2mx\x1b[22m");
+      expect(shown()).toBe(true);
+
+      await replay("a", ["a$ ls", "notes.md"]);
+      expect(shown()).toBe(false);
+    });
+
+    it("hands a wheel turn on the last screen over to the live terminal", async () => {
+      const { term, switchTo, replay, shown, stack } = await leaveAForB();
+      switchTo("a");
+      await replay("a", ["a$ ls", "notes.md"]);
+
+      act(() => {
+        fireEvent.wheel(stack(), { deltaY: -3, deltaMode: 1 });
+      });
+      expect(shown()).toBe(false);
+      expect(term.scrolledLines).toEqual([-3]);
+    });
+
+    it("does not hand over on the end of another terminal's replay", async () => {
+      const { term, switchTo, replay, shown } = await leaveAForB();
+      switchTo("a");
+      act(() => term.emitData("x"));
+      await replay("b", ["b$ make"]);
+      expect(shown()).toBe(true);
+    });
+
+    it("does not show a terminal switched to while the one before it was finishing its replay", async () => {
+      const { f, switchTo, shown } = await leaveAForB();
+      vi.useFakeTimers();
+      switchTo("a");
+      await act(async () => {
+        f.emitData(`${RESTORE}a$ ls${end("a")}`);
+      });
+      switchTo("c");
+      await act(async () => {
+        vi.advanceTimersByTime(150);
+      });
+      expect(shown()).toBe(true);
+    });
+
+    it("hands over at once when switched back before the other terminal's replay arrived", async () => {
+      const { term, switchTo, shown } = await leaveAForB();
+      switchTo("a");
+      switchTo("b");
+      act(() => term.emitData("x"));
+      expect(shown()).toBe(false);
+    });
+
+    it("waits for the switched-back terminal's own replay when the other one's arrives meanwhile", async () => {
+      const { f, term, switchTo, replay, shown } = await leaveAForB();
+      switchTo("a");
+      switchTo("b");
+      await act(async () => {
+        f.emitData(`${RESTORE}a$ ls${end("a")}`);
+      });
+      act(() => term.emitData("x"));
+      expect(shown()).toBe(true);
+      await replay("b", ["b$ make"]);
+      expect(shown()).toBe(false);
+    });
+
+    it("tells how long the wait has been only past 200ms, and marks the tab while it lasts", async () => {
+      const onSlowLoad = vi.fn();
+      const { term, switchTo, replay } = await leaveAForB(onSlowLoad);
+      vi.useFakeTimers();
+      switchTo("a");
+      act(() => term.emitData("x"));
+
+      act(() => vi.advanceTimersByTime(199));
+      expect(screen.queryByRole("status")).toBeNull();
+      expect(onSlowLoad).not.toHaveBeenCalledWith("a");
+
+      act(() => vi.advanceTimersByTime(1));
+      expect(screen.getByRole("status").textContent).toContain("接続中…");
+      expect(screen.getByRole("status").textContent).toContain("0.2s");
+      expect(onSlowLoad).toHaveBeenLastCalledWith("a");
+
+      await replay("a", ["a$ ls"]);
+      act(() => vi.advanceTimersByTime(200));
+      expect(screen.queryByRole("status")).toBeNull();
+      expect(onSlowLoad).toHaveBeenLastCalledWith(null);
+    });
+
+    it("stops holding the live terminal back when its replay never comes", async () => {
+      const { term, switchTo, shown } = await leaveAForB();
+      vi.useFakeTimers();
+      switchTo("a");
+      act(() => term.emitData("x"));
+      act(() => vi.advanceTimersByTime(5000));
+      expect(shown()).toBe(false);
     });
   });
 
