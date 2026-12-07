@@ -354,6 +354,9 @@ export function useXtermTerminal({
       widthCheckTimer = setTimeout(checkProgramWidth, WIDTH_CHECK_SETTLE_MS);
     };
     fixProgramWidthRef.current = (): void => {
+      // A check already pending would read the screen before the redraw and bring the notice back.
+      if (widthCheckTimer !== null) clearTimeout(widthCheckTimer);
+      widthCheckTimer = null;
       onProgramWiderThanViewRef.current?.(false);
       term.focus();
       if (!reassertSize()) return;

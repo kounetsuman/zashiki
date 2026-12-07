@@ -2489,6 +2489,15 @@ describe("TerminalView", () => {
       );
     });
 
+    it("does not come straight back from a check made before the redraw", () => {
+      const { settle, f } = renderWider();
+      settle();
+      f.emitData("spinner\r");
+      act(() => fixButton().click());
+      act(() => vi.advanceTimersByTime(500));
+      expect(notice()).toBeNull();
+    });
+
     it("does not send the redraw to a terminal switched to in the meantime", () => {
       const { settle, input, view, f } = renderWider();
       settle();
