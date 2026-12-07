@@ -2,7 +2,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
-import { WebglAddon } from "@xterm/addon-webgl";
+import type { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
 import {
   type RefObject,
@@ -31,12 +31,15 @@ import {
   shouldSendResize,
   type TerminalSize,
 } from "../lib/terminal-fit.js";
-import { createReplaySizedWriter } from "../lib/terminal-replay-size.js";
+import {
+  createReplaySizedWriter,
+  RESTORE_START,
+} from "../lib/terminal-replay-size.js";
 import { stripTerminalReplies } from "../lib/terminal-reply.js";
 import {
+  rememberedLine,
   restoreStep,
   SCROLL_RESTORE_WINDOW_MS,
-  scrolledBackLine,
 } from "../lib/terminal-scroll-memory.js";
 import { clearsScrollback } from "../lib/terminal-scrollback-clear.js";
 import type { SearchResults } from "../lib/terminal-search.js";
@@ -45,7 +48,9 @@ import type { TerminalViewSession } from "./TerminalView.js";
 import { handleTerminalKey } from "./terminal-key-handler.js";
 import { buildTerminalOptions } from "./terminal-options.js";
 import type { PastePreviewWiring } from "./usePastePreview.js";
+import type { SwitchPreviewWiring } from "./useSwitchPreview.js";
 import type { XtermRenderer } from "./xterm-renderer.js";
+import { loadWebglRenderer } from "./xterm-webgl.js";
 
 declare global {
   interface Window {
@@ -65,6 +70,8 @@ function readLocalStorage(): Storage | null {
 }
 
 const COPY_DEBOUNCE_MS = 200;
+/** How long after a replay ends to wait for the server's redraw of the current screen. */
+const REDRAW_SETTLE_MS = 150;
 
 /** Scroll without the smooth scroll, which would still be under way as the next output arrives. */
 function scrollInstantly(term: Terminal, scroll: () => void): void {
@@ -94,6 +101,7 @@ export interface XtermTerminalDeps {
   resetFind(): void;
   setFindResults(results: SearchResults): void;
   pastePreview: PastePreviewWiring;
+  switchPreview: SwitchPreviewWiring;
 }
 
 /**
@@ -119,6 +127,7 @@ export function useXtermTerminal({
   resetFind,
   setFindResults,
   pastePreview,
+  switchPreview,
 }: XtermTerminalDeps): void {
   const reassertSizeRef = useRef<() => void>(() => undefined);
   const fontSizeRef = useRef(fontSize);
@@ -136,28 +145,22 @@ export function useXtermTerminal({
     line: number;
     since: number;
     replaying: boolean;
+    scrolledBack: boolean;
   } | null>(null);
   const shownCockpitTerminalId = useRef(cockpitTerminalId);
   /** Whose history the shared xterm holds: the one shown when its replay was written. */
   const replayedCockpitTerminalId = useRef<string | null>(null);
+  /** Replays received but not yet written to their end: the shared xterm is about to hold another history. */
+  const replaysInFlight = useRef(0);
 
   // Under WKWebView the DOM renderer intermittently drops the first paint on attach (rows exist but
   // stay empty while the buffer holds the content, and a later resize does not reliably repaint); the
-  // WebGL renderer paints to a canvas and avoids that race. On context loss it disposes itself and
-  // xterm falls back to the DOM renderer; if WebGL is unavailable the constructor throws.
+  // WebGL renderer paints to a canvas and avoids that race.
   const enableWebgl = useCallback((term: Terminal): void => {
     if (webglAddonRef.current) return;
-    try {
-      const webgl = new WebglAddon();
-      webgl.onContextLoss(() => {
-        webgl.dispose();
-        webglAddonRef.current = null;
-      });
-      term.loadAddon(webgl);
-      webglAddonRef.current = webgl;
-    } catch {
-      // WebGL unavailable: keep the DOM renderer.
-    }
+    webglAddonRef.current = loadWebglRenderer(term, () => {
+      webglAddonRef.current = null;
+    });
   }, []);
 
   useEffect(() => {
@@ -206,6 +209,7 @@ export function useXtermTerminal({
       imeInputRecorder?.recordSent(data);
       textareaEmptier?.afterSend();
       session.input(data);
+      switchPreview.input(data);
     };
 
     // The actual render size, obtainable only once cell dimensions are settled. Right after
@@ -341,13 +345,58 @@ export function useXtermTerminal({
     // A terminal switched back to while scrolled back into its history returns to that line instead,
     // once its replay reaches past it.
     let followLatest = false;
-    const writeOutput = createReplaySizedWriter(term, () =>
-      started ? { cols: lastCols, rows: lastRows } : null,
+    // The server redraws the current screen right after a replay ends; the switched-to terminal is
+    // ready once that redraw is written, or after a short wait when none comes.
+    let redraw: "none" | "ended" | "awaited" = "none";
+    let redrawFor: string | null = null;
+    let redrawTimer: ReturnType<typeof setTimeout> | null = null;
+    const settleRedraw = (): void => {
+      if (redrawTimer !== null) clearTimeout(redrawTimer);
+      redrawTimer = null;
+      redraw = "none";
+      if (redrawFor === shownCockpitTerminalId.current) {
+        switchPreview.replayReady();
+      }
+    };
+    const onReplayEnd = (replayedId?: string): void => {
+      replaysInFlight.current = Math.max(0, replaysInFlight.current - 1);
+      if (replayedId !== undefined) {
+        replayedCockpitTerminalId.current = replayedId;
+      }
+      if (
+        replayedId !== undefined &&
+        replayedId !== shownCockpitTerminalId.current
+      ) {
+        return;
+      }
+      const restore = restoreRef.current;
+      // The line left at had nothing below it yet: there is no newer output to hold the view above.
+      if (restore && term.buffer.active.baseY <= restore.line) {
+        restoreRef.current = null;
+      }
+      redraw = "ended";
+      redrawFor = shownCockpitTerminalId.current;
+      if (redrawTimer !== null) clearTimeout(redrawTimer);
+      redrawTimer = setTimeout(settleRedraw, REDRAW_SETTLE_MS);
+    };
+    const writeOutput = createReplaySizedWriter(
+      term,
+      () => (started ? { cols: lastCols, rows: lastRows } : null),
+      onReplayEnd,
     );
     const offData = session.onData((chunk) => {
+      if (chunk.includes(RESTORE_START)) {
+        replaysInFlight.current += 1;
+        if (redrawTimer !== null) clearTimeout(redrawTimer);
+        redrawTimer = null;
+        redraw = "none";
+        switchPreview.replayStarted();
+      }
       const rebuilt = clearsScrollback(chunk);
       writeOutput.write(chunk, () => {
         session.notifyWritten(chunk.length);
+        if (redraw === "awaited") settleRedraw();
+        else if (redraw === "ended") redraw = "awaited";
         pastePreview.written(rebuilt);
         if (rebuilt) {
           followLatest = true;
@@ -368,7 +417,11 @@ export function useXtermTerminal({
           if (step === "give-up") restoreRef.current = null;
           if (step === "scroll") {
             // Kept armed through the window: a replay arriving late scrolls back again.
-            restoreRef.current = { ...restore, replaying: false };
+            restoreRef.current = {
+              ...restore,
+              replaying: false,
+              scrolledBack: true,
+            };
             scrollInstantly(term, () => term.scrollToLine(line));
             followLatest = false;
             return;
@@ -406,6 +459,7 @@ export function useXtermTerminal({
 
     return () => {
       if (copyTimer !== null) clearTimeout(copyTimer);
+      if (redrawTimer !== null) clearTimeout(redrawTimer);
       firstRenderRefit?.dispose();
       observer?.disconnect();
       window.removeEventListener("resize", applySize);
@@ -435,6 +489,7 @@ export function useXtermTerminal({
     resetFind,
     setFindResults,
     pastePreview,
+    switchPreview,
   ]);
 
   // Switch renderer without rebuilding the terminal so scrollback and decorations survive: disposing
@@ -461,19 +516,38 @@ export function useXtermTerminal({
     const restore = restoreRef.current;
     const stillRestoring =
       restore?.cockpitTerminalId === left &&
+      !restore.scrolledBack &&
       Date.now() - restore.since < SCROLL_RESTORE_WINDOW_MS;
-    const holdsLeftHistory = replayedCockpitTerminalId.current === left;
-    if (left !== null && term && holdsLeftHistory && !stillRestoring) {
-      const line = scrolledBackLine(term.buffer.active);
+    // Only a terminal shown live is remembered: a cached screen still on top says nothing new.
+    const showsLeftLive =
+      left !== null &&
+      term !== null &&
+      replayedCockpitTerminalId.current === left &&
+      switchPreview.isLive();
+    if (showsLeftLive && !stillRestoring) {
+      const line = rememberedLine(term.buffer.active);
       if (line === null) lines.delete(left);
       else lines.set(left, line);
     }
+    switchPreview.switched(
+      left,
+      cockpitTerminalId,
+      showsLeftLive,
+      replaysInFlight.current === 0 &&
+        replayedCockpitTerminalId.current === cockpitTerminalId,
+    );
     const line = lines.get(cockpitTerminalId);
     restoreRef.current =
       line === undefined
         ? null
-        : { cockpitTerminalId, line, since: Date.now(), replaying: false };
-  }, [cockpitTerminalId, termRef]);
+        : {
+            cockpitTerminalId,
+            line,
+            since: Date.now(),
+            replaying: false,
+            scrolledBack: false,
+          };
+  }, [cockpitTerminalId, termRef, switchPreview]);
 
   // When focusNonce increments on new session creation, return focus to the terminal.
   // Don't fire on initial mount (initial value 0) or when unchanged. A disposed term is set to

@@ -85,6 +85,11 @@
       "previous": "Previous match (Shift+Enter)",
       "close": "Close (Esc)",
       "noMatches": "No matches"
+    },
+    "switchLoad": {
+      "earlier": "loading earlier output…",
+      "newer": "loading newer output…",
+      "live": "connecting…"
     }
   },
   "emptyMainArea": {
@@ -170,7 +175,8 @@
     "editTitleLabel": "Edit tab title",
     "closeTab": "Close the {{label}} tab",
     "closeTabTitle": "Close tab (the session keeps running)",
-    "unpinTab": "Unpin the {{label}} tab"
+    "unpinTab": "Unpin the {{label}} tab",
+    "loading": "Loading"
   },
   "notification": {
     "unread": "Unread",

@@ -92,6 +92,10 @@ describe("parseReplayMarker", () => {
       size: { cols: 132, rows: 40 },
     });
     expect(parseReplayMarker("end")).toEqual({ kind: "end" });
+    expect(parseReplayMarker("end;sess-1")).toEqual({
+      kind: "end",
+      cockpitTerminalId: "sess-1",
+    });
   });
 
   it("ignores anything else, and sizes no screen could have", () => {
@@ -100,6 +104,8 @@ describe("parseReplayMarker", () => {
     expect(parseReplayMarker("size;a;b")).toBeNull();
     expect(parseReplayMarker("size;60000;60000")).toBeNull();
     expect(parseReplayMarker("other")).toBeNull();
+    expect(parseReplayMarker("end;")).toBeNull();
+    expect(parseReplayMarker("end;a b")).toBeNull();
   });
 });
 
@@ -199,6 +205,38 @@ describe("createReplaySizedWriter", () => {
     }));
     expect([term.cols, term.rows]).toEqual([25, 12]);
     expect(lines(term)).toEqual(["keep", "done"]);
+  });
+
+  it("reports the end of a replay once its history is written and the view is back at its own size", async () => {
+    const term = new Terminal({ cols: 20, rows: 10 });
+    const seen: string[] = [];
+    const writer = createReplaySizedWriter(
+      term,
+      () => ({ cols: 25, rows: 12 }),
+      () => seen.push(`end at ${term.cols}x${term.rows}: ${lines(term)}`),
+    );
+    await new Promise<void>((resolve) =>
+      writer.write(RESTORE + SIZE_40x10 + REDRAWN_STATUS + END, resolve),
+    );
+    expect(seen).toEqual(["end at 25x12: keep,done"]);
+  });
+
+  it("reports which Cockpit Terminal the server says it replayed", async () => {
+    const term = new Terminal({ cols: 20, rows: 10 });
+    const onEnd = vi.fn();
+    const writer = createReplaySizedWriter(term, () => null, onEnd);
+    await new Promise<void>((resolve) =>
+      writer.write(`${RESTORE}x\x1b]7790;end;sess-2\x07`, resolve),
+    );
+    expect(onEnd).toHaveBeenCalledWith("sess-2");
+  });
+
+  it("reports no end for output outside a replay", async () => {
+    const term = new Terminal({ cols: 20, rows: 10 });
+    const onEnd = vi.fn();
+    const writer = createReplaySizedWriter(term, () => null, onEnd);
+    await new Promise<void>((resolve) => writer.write(`plain${END}`, resolve));
+    expect(onEnd).not.toHaveBeenCalled();
   });
 
   it("stays at the replayed size on the end marker while the view has no size yet", async () => {

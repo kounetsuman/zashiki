@@ -1,0 +1,311 @@
+import { Unicode11Addon } from "@xterm/addon-unicode11";
+import type { WebglAddon } from "@xterm/addon-webgl";
+import { Terminal } from "@xterm/xterm";
+import {
+  type RefObject,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  interacted,
+  LIVE,
+  type LoadKind,
+  replayReady,
+  replayStarted,
+  SLOW_LOAD_MS,
+  type SwitchPreview,
+  shouldReveal,
+  slowLoad,
+  switched,
+  wheelLoadKind,
+} from "../lib/switch-preview.js";
+import {
+  captureScreen,
+  dimmedEcho,
+  paintScreen,
+  type ScreenSnapshot,
+} from "../lib/terminal-screen-snapshot.js";
+import { SCROLL_RESTORE_WINDOW_MS } from "../lib/terminal-scroll-memory.js";
+import { wheelDeltaToLines } from "../lib/terminal-wheel.js";
+import { buildTerminalOptions } from "./terminal-options.js";
+import type { XtermRenderer } from "./xterm-renderer.js";
+import { loadWebglRenderer } from "./xterm-webgl.js";
+
+/** How the main terminal hands the moments a cached screen depends on to the preview. */
+export interface SwitchPreviewWiring {
+  /**
+   * A switch from `left` to `target`, while the shared terminal still shows `left`. Its screen is kept
+   * when `captureLeft` (the terminal shows `left` live) and the cached screen of `target` is shown.
+   * When the shared terminal still `holdsTarget`'s history the server may replay nothing, so it
+   * counts as ready until a replay starts arriving.
+   */
+  switched(
+    left: string | null,
+    target: string,
+    captureLeft: boolean,
+    holdsTarget: boolean,
+  ): void;
+  /** Whether the main area shows the live terminal rather than a cached screen. */
+  isLive(): boolean;
+  /** A replay began arriving behind the cached screen. */
+  replayStarted(): void;
+  /** The switched-to terminal's history is rebuilt behind the cached screen. */
+  replayReady(): void;
+  /** Input sent while the cached screen is shown is drawn on it, dimmed. */
+  input(data: string): void;
+}
+
+/** Whether the cover is up: a cover already up stays while the next screen is being drawn. */
+function keepCoverUntilDrawn(
+  state: SwitchPreview,
+  paint: { asked: number; drawn: number },
+  wasShown: boolean,
+): boolean {
+  if (state.phase !== "cached") return false;
+  return paint.drawn === paint.asked || wasShown;
+}
+
+export interface LoadWait {
+  readonly kind: LoadKind;
+  readonly since: number;
+}
+
+/** A replay that never comes (the terminal ended meanwhile) stops holding the live terminal back. */
+const GIVE_UP_MS = SCROLL_RESTORE_WINDOW_MS;
+
+const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock"]);
+
+/**
+ * Shows each Cockpit Terminal's last screen the moment it is switched to, in a second terminal laid
+ * over the shared one while the server rebuilds the switched-to history behind it. Scrolling or typing
+ * hands over to the live terminal; a hand-over still waiting after `SLOW_LOAD_MS` is reported through
+ * `wait` and `onSlowLoad`.
+ */
+export function useSwitchPreview({
+  termRef,
+  previewRef,
+  stackRef,
+  fontSize,
+  renderer,
+  onSlowLoad,
+}: {
+  termRef: RefObject<Terminal | null>;
+  previewRef: RefObject<HTMLDivElement | null>;
+  stackRef: RefObject<HTMLDivElement | null>;
+  fontSize: number;
+  renderer: XtermRenderer;
+  /** The Cockpit Terminal whose hand-over is running slow, or null once none is. */
+  onSlowLoad?(cockpitTerminalId: string | null): void;
+}): { wiring: SwitchPreviewWiring; shown: boolean; wait: LoadWait | null } {
+  const [shown, setShown] = useState(false);
+  const [wait, setWait] = useState<LoadWait | null>(null);
+  const stateRef = useRef<SwitchPreview>(LIVE);
+  const snapshotsRef = useRef(new Map<string, ScreenSnapshot>());
+  const previewTermRef = useRef<Terminal | null>(null);
+  const pendingLinesRef = useRef(0);
+  /** The latest paint asked of the preview, and the latest one it has finished drawing. */
+  const paintRef = useRef({ asked: 0, drawn: 0 });
+  const slowTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reportedSlowRef = useRef<string | null>(null);
+  const fontSizeRef = useRef(fontSize);
+  fontSizeRef.current = fontSize;
+  const rendererRef = useRef(renderer);
+  rendererRef.current = renderer;
+  const onSlowLoadRef = useRef(onSlowLoad);
+  onSlowLoadRef.current = onSlowLoad;
+
+  const reportSlow = useCallback((cockpitTerminalId: string | null): void => {
+    if (reportedSlowRef.current === cockpitTerminalId) return;
+    reportedSlowRef.current = cockpitTerminalId;
+    onSlowLoadRef.current?.(cockpitTerminalId);
+  }, []);
+
+  const previewWebglRef = useRef<WebglAddon | null>(null);
+  const enablePreviewWebgl = useCallback((preview: Terminal): void => {
+    if (previewWebglRef.current) return;
+    previewWebglRef.current = loadWebglRenderer(preview, () => {
+      previewWebglRef.current = null;
+    });
+  }, []);
+
+  const ensurePreview = useCallback((): Terminal | null => {
+    if (previewTermRef.current) return previewTermRef.current;
+    const el = previewRef.current;
+    if (!el) return null;
+    const preview = new Terminal({
+      ...buildTerminalOptions(fontSizeRef.current),
+      disableStdin: true,
+      screenReaderMode: false,
+      scrollback: 0,
+    });
+    preview.loadAddon(new Unicode11Addon());
+    preview.unicode.activeVersion = "11";
+    preview.open(el);
+    if (rendererRef.current === "webgl") enablePreviewWebgl(preview);
+    previewTermRef.current = preview;
+    return preview;
+  }, [previewRef, enablePreviewWebgl]);
+
+  useEffect(() => {
+    const preview = previewTermRef.current;
+    if (!preview) return;
+    if (renderer === "webgl") {
+      enablePreviewWebgl(preview);
+    } else {
+      previewWebglRef.current?.dispose();
+      previewWebglRef.current = null;
+    }
+  }, [renderer, enablePreviewWebgl]);
+
+  const publish = useCallback((): void => {
+    const state = stateRef.current;
+    if (slowTimerRef.current !== null) clearTimeout(slowTimerRef.current);
+    slowTimerRef.current = null;
+    const paint = paintRef.current;
+    setShown((was) => keepCoverUntilDrawn(state, paint, was));
+    const waiting =
+      state.phase === "cached" && !state.ready ? state.request : null;
+    setWait(waiting);
+    const now = Date.now();
+    const slow = slowLoad(state, now);
+    reportSlow(slow?.cockpitTerminalId ?? null);
+    if (!waiting) return;
+    if (now - waiting.since >= GIVE_UP_MS) {
+      stateRef.current = replayReady(state);
+      revealRef.current();
+      return;
+    }
+    const next = slow
+      ? waiting.since + GIVE_UP_MS
+      : waiting.since + SLOW_LOAD_MS;
+    slowTimerRef.current = setTimeout(publish, next - now);
+  }, [reportSlow]);
+
+  const revealRef = useRef<() => void>(() => undefined);
+  const reveal = useCallback((): void => {
+    stateRef.current = LIVE;
+    const lines = pendingLinesRef.current;
+    pendingLinesRef.current = 0;
+    if (lines !== 0) termRef.current?.scrollLines(lines);
+    publish();
+  }, [publish, termRef]);
+  revealRef.current = reveal;
+
+  const advance = useCallback(
+    (next: SwitchPreview): void => {
+      stateRef.current = next;
+      if (shouldReveal(next)) reveal();
+      else publish();
+    },
+    [publish, reveal],
+  );
+
+  const interact = useCallback(
+    (kind: LoadKind): void => {
+      if (stateRef.current.phase === "live") return;
+      advance(interacted(stateRef.current, kind, Date.now()));
+    },
+    [advance],
+  );
+
+  const wiring = useMemo<SwitchPreviewWiring>(
+    () => ({
+      switched(left, target, captureLeft, holdsTarget) {
+        const term = termRef.current;
+        if (term && left !== null && captureLeft) {
+          snapshotsRef.current.set(
+            left,
+            captureScreen(term.buffer.active, term.cols, term.rows),
+          );
+        }
+        pendingLinesRef.current = 0;
+        const snapshot = snapshotsRef.current.get(target);
+        const preview = ensurePreview();
+        if (preview && term) {
+          preview.options.fontSize = fontSizeRef.current;
+          preview.resize(
+            snapshot?.cols ?? term.cols,
+            snapshot?.rows.length || term.rows,
+          );
+          const asked = ++paintRef.current.asked;
+          preview.write(
+            paintScreen(
+              snapshot ?? { cols: term.cols, rows: [], cursor: null },
+            ),
+            () => {
+              paintRef.current.drawn = asked;
+              publish();
+            },
+          );
+        }
+        const next = switched(target, snapshot !== undefined, Date.now());
+        advance(holdsTarget ? replayReady(next) : next);
+      },
+      isLive: () => stateRef.current.phase === "live",
+      replayStarted() {
+        stateRef.current = replayStarted(stateRef.current);
+      },
+      replayReady() {
+        advance(replayReady(stateRef.current));
+      },
+      input(data) {
+        if (stateRef.current.phase === "live") return;
+        const echo = dimmedEcho(data);
+        if (echo) previewTermRef.current?.write(echo);
+        interact("live");
+      },
+    }),
+    [advance, ensurePreview, interact, publish, termRef],
+  );
+
+  useEffect(() => {
+    const stack = stackRef.current;
+    if (!stack) return;
+    const onWheel = (e: WheelEvent): void => {
+      if (stateRef.current.phase === "live") return;
+      e.preventDefault();
+      e.stopPropagation();
+      const term = termRef.current;
+      const rows = term?.rows ?? 0;
+      const cellHeightPx =
+        term?.element && rows > 0
+          ? term.element.clientHeight / rows
+          : fontSizeRef.current;
+      const lines = wheelDeltaToLines(e, cellHeightPx, rows);
+      if (lines === 0) return;
+      pendingLinesRef.current += lines;
+      interact(wheelLoadKind(lines));
+    };
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.metaKey || MODIFIER_KEYS.has(e.key)) return;
+      interact("live");
+    };
+    const onPointerDown = (): void => interact("live");
+    stack.addEventListener("wheel", onWheel, { capture: true, passive: false });
+    stack.addEventListener("keydown", onKeyDown, { capture: true });
+    stack.addEventListener("pointerdown", onPointerDown, { capture: true });
+    return () => {
+      stack.removeEventListener("wheel", onWheel, { capture: true });
+      stack.removeEventListener("keydown", onKeyDown, { capture: true });
+      stack.removeEventListener("pointerdown", onPointerDown, {
+        capture: true,
+      });
+    };
+  }, [stackRef, termRef, interact]);
+
+  useEffect(
+    () => () => {
+      if (slowTimerRef.current !== null) clearTimeout(slowTimerRef.current);
+      previewTermRef.current?.dispose();
+      previewTermRef.current = null;
+      previewWebglRef.current = null;
+      onSlowLoadRef.current?.(null);
+    },
+    [],
+  );
+
+  return { wiring, shown, wait };
+}

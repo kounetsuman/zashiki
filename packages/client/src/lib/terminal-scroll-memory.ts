@@ -5,16 +5,15 @@ export interface TerminalViewport {
 }
 
 /** How long after a switch the replayed history may take to reach the remembered line. */
-export const SCROLL_RESTORE_WINDOW_MS = 2000;
+export const SCROLL_RESTORE_WINDOW_MS = 5000;
 
 /**
- * The history line at the top of a viewport scrolled back from the latest output, to bring a Cockpit
- * Terminal back to on return. Null when it shows the latest output, or a full-screen program.
+ * The history line at the top of the viewport, to bring a Cockpit Terminal back to on return so it
+ * matches the screen it was left with. Output written while away then sits below, reached by
+ * scrolling down. Null for a full-screen program, which redraws itself.
  */
-export function scrolledBackLine(viewport: TerminalViewport): number | null {
-  if (viewport.type === "alternate" || viewport.viewportY >= viewport.baseY) {
-    return null;
-  }
+export function rememberedLine(viewport: TerminalViewport): number | null {
+  if (viewport.type === "alternate") return null;
   return viewport.viewportY;
 }
 

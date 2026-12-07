@@ -68,6 +68,8 @@ export interface TabBarProps {
    * outside the window (`at` is where). Both are hidden when unspecified.
    */
   onPopOut?(cockpitTerminalId: string, at: ScreenPoint | null): void;
+  /** The Cockpit Terminal switched to whose live screen is taking longer than a moment. */
+  loadingCockpitTerminalId?: string | null;
 }
 
 /**
@@ -101,6 +103,7 @@ export function TabBar({
   onRenameFile,
   poppedOutIds,
   onPopOut,
+  loadingCockpitTerminalId = null,
 }: TabBarProps) {
   const { t } = useTranslation();
   const rename = useTabRename(tabs, cockpitTerminals, onRename, onRenameFile);
@@ -206,6 +209,7 @@ export function TabBar({
         onUnpin={onUnpin}
         dirty={isMemo && memoDirty}
         poppedOut={tab.kind === "session" && poppedOutIds?.has(tab.id) === true}
+        loading={tab.kind === "session" && tab.id === loadingCockpitTerminalId}
         rename={rename}
         drag={drag}
         onActivate={onActivate}

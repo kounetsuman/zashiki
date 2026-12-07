@@ -632,8 +632,24 @@ pub(crate) fn replay_size_marker(cols: u16, rows: u16) -> Vec<u8> {
     format!("\x1b]7790;size;{cols};{rows}\x07").into_bytes()
 }
 
-/// Ends a replay: the client returns to its own size before the current screen is redrawn.
-pub(crate) const REPLAY_END_MARKER: &[u8] = b"\x1b]7790;end\x07";
+/// Longest Cockpit Terminal id an end marker carries; the client reads no marker longer than 64 bytes.
+const MAX_MARKED_ID_LEN: usize = 48;
+
+/// Ends a replay: the client returns to its own size before the current screen is redrawn. It names
+/// the Cockpit Terminal replayed, so the client can tell it from a replay of one it already switched
+/// away from; an id it could not read back is left out.
+pub(crate) fn replay_end_marker(cockpit_terminal_id: &str) -> Vec<u8> {
+    let readable = !cockpit_terminal_id.is_empty()
+        && cockpit_terminal_id.len() <= MAX_MARKED_ID_LEN
+        && cockpit_terminal_id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':'));
+    if readable {
+        format!("\x1b]7790;end;{cockpit_terminal_id}\x07").into_bytes()
+    } else {
+        b"\x1b]7790;end\x07".to_vec()
+    }
+}
 
 /// An append-only buffer that retains the full raw output of a session (the scrollback), with a
 /// [`replay_size_marker`] wherever the PTY size changed.
@@ -1161,7 +1177,14 @@ mod tests {
     fn size_markers_are_the_sequences_the_client_reads() {
         // The client parses these exact bytes (terminal-replay-size.test.ts).
         assert_eq!(replay_size_marker(132, 40), b"\x1b]7790;size;132;40\x07");
-        assert_eq!(REPLAY_END_MARKER, b"\x1b]7790;end\x07");
+        assert_eq!(replay_end_marker("sess-1"), b"\x1b]7790;end;sess-1\x07");
+    }
+
+    #[test]
+    fn end_marker_leaves_out_an_id_the_client_could_not_read_back() {
+        assert_eq!(replay_end_marker(""), b"\x1b]7790;end\x07");
+        assert_eq!(replay_end_marker("a\x07b"), b"\x1b]7790;end\x07");
+        assert_eq!(replay_end_marker(&"x".repeat(49)), b"\x1b]7790;end\x07");
     }
 
     #[tokio::test]
