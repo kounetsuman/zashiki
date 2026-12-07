@@ -205,6 +205,17 @@ describe("createReplayMarkerSplitter", () => {
     expect(later(`${RESTORE}a${SCREEN}b`)).toEqual([RESTORE, "a", "b"]);
   });
 
+  it("reads the current screen of a restore that starts before the previous one ended", () => {
+    const big = `\x1b]7790;screen;80;24;sess-1;${btoa("x".repeat(3000))}\x07`;
+    const split = createReplayMarkerSplitter();
+    split(`${RESTORE}a$ ls`);
+    expect(split(`${RESTORE}${big}b`)).toEqual([
+      RESTORE,
+      { ...SCREEN_MARKER, contents: "x".repeat(3000) },
+      "b",
+    ]);
+  });
+
   it("keeps the output of an OSC 7790 longer than any marker, terminated or not", () => {
     const split = createReplayMarkerSplitter();
     const long = "x".repeat(80);

@@ -110,6 +110,14 @@ export function createReplayMarkerSplitter(): (
         continue;
       }
       const open = rest.indexOf(MARKER_START);
+      const restart = rest.indexOf(RESTORE_START);
+      if (restart !== -1 && (open === -1 || restart < open)) {
+        const replayFrom = restart + RESTORE_START.length;
+        parts.push(rest.slice(0, replayFrom));
+        rest = rest.slice(replayFrom);
+        atRestoreStart = true;
+        continue;
+      }
       if (open === -1) {
         const cut = cutMarkerStart(rest);
         const whole = cut === -1 ? rest : rest.slice(0, cut);
