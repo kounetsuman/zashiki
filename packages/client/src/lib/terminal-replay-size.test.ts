@@ -200,9 +200,7 @@ describe("createReplayMarkerSplitter", () => {
   it("reads a current screen only right after the restore start, so replayed output cannot hold back the replay", () => {
     const split = createReplayMarkerSplitter();
     const echoed = `\x1b]7790;screen;80;24;sess-1;${"x".repeat(100)}`;
-    expect(split(`${RESTORE}a${echoed}`).join("")).toBe(
-      `${RESTORE}a${echoed}`,
-    );
+    expect(split(`${RESTORE}a${echoed}`).join("")).toBe(`${RESTORE}a${echoed}`);
     const later = createReplayMarkerSplitter();
     expect(later(`${RESTORE}a${SCREEN}b`)).toEqual([RESTORE, "a", "b"]);
   });

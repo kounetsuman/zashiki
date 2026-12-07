@@ -234,11 +234,18 @@ export function useSwitchPreview({
   );
 
   const paintPreview = useCallback(
-    (preview: Terminal, cols: number, rows: number, text: string): void => {
+    (
+      preview: Terminal,
+      cols: number,
+      rows: number,
+      text: string,
+      onDrawn?: () => void,
+    ): void => {
       preview.resize(cols, rows);
       const asked = ++paintRef.current.asked;
       preview.write(text, () => {
         paintRef.current.drawn = asked;
+        onDrawn?.();
         publish();
       });
     },
@@ -258,9 +265,8 @@ export function useSwitchPreview({
         pendingLinesRef.current = 0;
         echoRef.current = "";
         const snapshot = snapshotsRef.current.get(target);
-        scrolledBackRef.current =
-          snapshot !== undefined && snapshot.cursor === null;
-        setScrolledBack(scrolledBackRef.current);
+        const scrolledBack = snapshot !== undefined && snapshot.cursor === null;
+        scrolledBackRef.current = scrolledBack;
         const preview = ensurePreview();
         if (preview && term) {
           preview.options.fontSize = fontSizeRef.current;
@@ -271,6 +277,7 @@ export function useSwitchPreview({
             paintScreen(
               snapshot ?? { cols: term.cols, rows: [], cursor: null },
             ),
+            () => setScrolledBack(scrolledBack),
           );
         }
         const next = switched(target, snapshot !== undefined, Date.now());

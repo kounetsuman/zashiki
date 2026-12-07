@@ -1020,6 +1020,23 @@ describe("TerminalView", () => {
       expect(t.shown()).toBe(false);
     });
 
+    it("marks a screen left scrolled back only once it is drawn over the previous cover", async () => {
+      const t = renderSwitching();
+      await t.replay("a", ["a$ ls", "notes.md"]);
+      t.term.buffer.active.viewportY = 0;
+      t.term.buffer.active.baseY = 1;
+      t.switchTo("b");
+      await t.replay("b", ["b$ make"]);
+      t.term.buffer.active.viewportY = t.term.buffer.active.baseY;
+      t.switchTo("c");
+      expect(t.shown()).toBe(true);
+      t.preview().deferWrites = true;
+      t.switchTo("a");
+      expect(document.querySelector(".past-screen")).toBeNull();
+      act(() => t.preview().flushWrites());
+      expect(document.querySelector(".past-screen")).not.toBeNull();
+    });
+
     it("does not mark a cached screen left at the latest output", async () => {
       const { switchTo, shown } = await leaveAForB();
       switchTo("a");
@@ -1055,7 +1072,9 @@ describe("TerminalView", () => {
       await act(async () => {
         f.emitData(currentScreen("a", "a$ "));
       });
-      expect(preview().written.at(-1)).toMatch(/a\$ .*\x1b\[2mx\x1b\[22m$/s);
+      const painted = preview().written.at(-1) ?? "";
+      expect(painted).toContain("a$ ");
+      expect(painted.endsWith("\x1b[2mx\x1b[22m")).toBe(true);
     });
 
     it("hands a wheel turn on the last screen over to the live terminal", async () => {
