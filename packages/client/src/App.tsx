@@ -1649,7 +1649,10 @@ export function App({
                       ? activeSession.cockpitTerminalId
                       : null
                   }
-                  active={shownKept === undefined}
+                  active={
+                    shownKept === undefined &&
+                    selectedCockpitTerminalId !== null
+                  }
                   onSize={setTerminalSize}
                 />
               </ErrorBoundary>

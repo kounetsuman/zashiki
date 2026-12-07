@@ -2164,6 +2164,16 @@ describe("App terminals kept live", () => {
     expect(t.shownView()?.dataset.kept).toBe("@1");
   });
 
+  it("leaves every terminal inactive once no terminal is selected", () => {
+    const t = renderKeeping();
+    t.switchTo(ROW_TANGO);
+    act(() => keptViews.get("@1")?.onLive());
+    t.switchTo(ROW_ZASHIKI);
+    pressCmdW();
+    pressCmdW();
+    expect(t.shownView()).toBeUndefined();
+  });
+
   it("shows the main terminal for one not yet live", () => {
     const t = renderKeeping();
     t.switchTo(ROW_TANGO);
