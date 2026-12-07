@@ -170,4 +170,105 @@ describe("renderMarkdown", () => {
       expect(html).not.toContain("viewer-remote-image");
     });
   });
+
+  describe("frontmatter", () => {
+    it("shows the properties as a table above the body instead of a rule and a paragraph", () => {
+      const html = renderMarkdown(
+        "---\ntitle: A note\ntags: [a, b]\n---\n# Body\n",
+      );
+      expect(html).toMatch(/^<table class="viewer-frontmatter">/);
+      expect(html).toContain('<th scope="row">title</th><td>A note</td>');
+      expect(html).toContain(
+        '<span class="viewer-frontmatter-chip">a</span><span class="viewer-frontmatter-chip">b</span>',
+      );
+      expect(html).not.toContain("<hr>");
+      expect(html).toContain("<h1>Body</h1>");
+    });
+
+    it("escapes property keys and values", () => {
+      const html = renderMarkdown("---\nk: <b>x</b>\n---\n");
+      expect(html).toContain("&lt;b&gt;x&lt;/b&gt;");
+      expect(html).not.toContain("<b>x</b>");
+    });
+
+    it("shows a block it cannot read as properties as raw text in the same place", () => {
+      const html = renderMarkdown("---\na:\n  b: c\n---\nbody\n");
+      expect(html).toContain(
+        '<pre class="viewer-frontmatter viewer-frontmatter-raw">a:\n  b: c</pre>',
+      );
+      expect(html).toContain("<p>body</p>");
+    });
+  });
+
+  describe("wiki links", () => {
+    const files = ["notes/a.md", "notes/sub/b.md"];
+    const options = {
+      relPath: "notes/sub/b.md",
+      wikiLinkFiles: files,
+      wikiLinkMissingLabel: (target: string) => `missing ${target}`,
+    };
+
+    it("links a found note by its repo-relative path, with a note icon and the path on hover", () => {
+      const html = renderMarkdown("see [[a]] here", options);
+      expect(html).toContain(
+        '<a class="viewer-wikilink" href="#" data-wiki-path="notes/a.md" title="notes/a.md"><span class="material-symbols-outlined" aria-hidden="true">description</span>a</a>',
+      );
+      expect(html).not.toContain("[[");
+    });
+
+    it("shows the label of [[target|label]] and the heading of [[target#heading]]", () => {
+      expect(renderMarkdown("[[a|shown]]", options)).toContain(
+        "</span>shown</a>",
+      );
+      expect(renderMarkdown("[[a#Part]]", options)).toContain(
+        "</span>a › Part</a>",
+      );
+    });
+
+    it("treats an embed ![[target]] as a link to the file", () => {
+      const html = renderMarkdown("![[a]]", options);
+      expect(html).toContain('data-wiki-path="notes/a.md"');
+      expect(html).not.toContain("!");
+    });
+
+    it("shows a link with no matching file as unresolved text, not a link", () => {
+      const html = renderMarkdown("[[nope]]", options);
+      expect(html).toContain(
+        '<span class="viewer-wikilink viewer-wikilink-unresolved" title="missing nope">',
+      );
+      expect(html).not.toContain("data-wiki-path");
+    });
+
+    it("shows links as unresolved when there is no file list for the file", () => {
+      const html = renderMarkdown("[[a]]", { ...options, wikiLinkFiles: null });
+      expect(html).toContain("viewer-wikilink-unresolved");
+    });
+
+    it("keeps links looking like links, without a target, while the file list loads", () => {
+      const html = renderMarkdown("[[a]]", {
+        ...options,
+        wikiLinkFiles: undefined,
+      });
+      expect(html).toContain('<a class="viewer-wikilink" href="#">');
+      expect(html).not.toContain("unresolved");
+    });
+
+    it("escapes the target and label", () => {
+      const html = renderMarkdown("[[<x>|<y>]]", options);
+      expect(html).not.toContain("<x>");
+      expect(html).not.toContain("<y>");
+    });
+
+    it("leaves brackets inside code alone", () => {
+      expect(renderMarkdown("`[[a]]`", options)).toContain(
+        "<code>[[a]]</code>",
+      );
+    });
+
+    it("leaves an empty or unclosed pair of brackets as text", () => {
+      expect(renderMarkdown("[[]] and [[open", options)).toContain(
+        "[[]] and [[open",
+      );
+    });
+  });
 });

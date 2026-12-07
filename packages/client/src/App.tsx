@@ -735,6 +735,20 @@ export function App({
     [openViewerTab, ensureBuffer, ensureMediaBuffer, showViewerText],
   );
 
+  const listRepoFiles = useCallback(
+    async (repoPath: string): Promise<string[]> => {
+      const { files } = await filesListApi.list({
+        kind: "path",
+        dir: repoPath,
+      });
+      const prefix = `${repoPath}/`;
+      return files
+        .filter((file) => file.path.startsWith(prefix))
+        .map((file) => file.path.slice(prefix.length));
+    },
+    [filesListApi],
+  );
+
   // Quick-open palette (Cmd+P) lists the org of the Cockpit Terminal it opens over. From a Viewer or
   // Diff tab no terminal is active, so it falls back to the last one that was.
   const lastActiveCwd = useRef<string | null>(null);
@@ -1747,6 +1761,8 @@ export function App({
                     : undefined
                 }
                 onRevealed={clearViewerReveal}
+                listRepoFiles={listRepoFiles}
+                onOpenFile={openViewer}
               />
             )}
             {activeDiffBuffer !== null && activeDiffKey !== null && (

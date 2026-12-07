@@ -35,6 +35,7 @@ import { Loading } from "./Loading.js";
 import { TerminalFindBar } from "./TerminalFindBar.js";
 import { isFindShortcut } from "./terminal-key-handler.js";
 import { usePreviewFind } from "./usePreviewFind.js";
+import { useRepoFileList } from "./useRepoFileList.js";
 import { viewerEditorExtensions } from "./viewer-editor.js";
 
 /**
@@ -69,6 +70,11 @@ function clickedRemoteDiagram(event: MouseEvent): HTMLElement | null {
   if (!(event.target instanceof Element)) return null;
   if (event.target.closest(".viewer-mermaid-remote") === null) return null;
   return event.target.closest<HTMLElement>(".viewer-mermaid");
+}
+
+function clickedWikiLink(event: MouseEvent): HTMLElement | null {
+  if (!(event.target instanceof Element)) return null;
+  return event.target.closest<HTMLElement>("a.viewer-wikilink");
 }
 
 function clickedRemoteImageSrc(event: MouseEvent): string | null {
@@ -130,6 +136,10 @@ export interface ViewerProps {
   revealNonce?: number;
   /** Called once a pending reveal has been applied, so the owner can clear it (no re-scroll on remount). */
   onRevealed?(): void;
+  /** Lists a repo's files (repo-relative) for the Markdown preview's wiki links to resolve against. */
+  listRepoFiles?(repoPath: string): Promise<readonly string[]>;
+  /** Opens a repo file in the Viewer (a wiki link in the Markdown preview was clicked). */
+  onOpenFile?(repoPath: string, relPath: string): void;
 }
 
 function TooLargeMessage({
@@ -427,6 +437,8 @@ export function Viewer({
   revealLine,
   revealNonce,
   onRevealed,
+  listRepoFiles,
+  onOpenFile,
 }: ViewerProps) {
   const { t } = useTranslation();
   const sectionRef = useRef<HTMLElement | null>(null);
@@ -457,15 +469,34 @@ export function Viewer({
     setLoadedRemoteImages(NO_REMOTE_IMAGES);
     setRenderedRemoteDiagrams(NO_REMOTE_DIAGRAMS);
   }
+  const showsMarkdownPreview = showAlternate && alternate === "markdownPreview";
+  const wikiLinkFiles = useRepoFileList(
+    listRepoFiles,
+    buffer.repoPath,
+    showsMarkdownPreview &&
+      buffer.external !== true &&
+      (buffer.content?.includes("[[") ?? false),
+  );
   const previewHtml = useMemo(
     () =>
-      showAlternate && alternate === "markdownPreview"
+      showsMarkdownPreview
         ? renderMarkdown(buffer.content ?? "", {
             loadedRemoteImages,
             remoteImageLabel: (host) => t("viewer.loadRemoteImage", { host }),
+            relPath: buffer.relPath,
+            wikiLinkFiles,
+            wikiLinkMissingLabel: (target) =>
+              t("viewer.wikiLinkMissing", { target }),
           })
         : "",
-    [showAlternate, alternate, buffer.content, loadedRemoteImages, t],
+    [
+      showsMarkdownPreview,
+      buffer.content,
+      buffer.relPath,
+      loadedRemoteImages,
+      wikiLinkFiles,
+      t,
+    ],
   );
 
   // A fresh object would make React re-set innerHTML on every render, wiping drawn diagrams and
@@ -497,6 +528,20 @@ export function Viewer({
     refocusPreviewOnRender.current = true;
     setLoadedRemoteImages((prev) => new Set([...prev, src]));
   }, []);
+
+  const handlePreviewClick = useCallback(
+    (event: MouseEvent) => {
+      const wikiLink = clickedWikiLink(event);
+      if (wikiLink !== null) {
+        event.preventDefault();
+        const path = wikiLink.dataset.wikiPath;
+        if (path !== undefined) onOpenFile?.(buffer.repoPath, path);
+        return;
+      }
+      loadClickedRemoteContent(event);
+    },
+    [onOpenFile, buffer.repoPath, loadClickedRemoteContent],
+  );
 
   // The re-rendered HTML replaces the activated button, which would drop focus to the body.
   // biome-ignore lint/correctness/useExhaustiveDependencies: previewHtml is a re-run trigger, not read in the body.
@@ -559,14 +604,14 @@ export function Viewer({
     if (showAlternate && alternate === "markdownPreview")
       return (
         // markdown-it escapes raw HTML with html:false (mitigates XSS).
-        // biome-ignore lint/a11y/useKeyWithClickEvents: delegates clicks from the rendered load buttons, which handle the keyboard themselves
+        // biome-ignore lint/a11y/useKeyWithClickEvents: delegates clicks from the rendered load buttons and links, which handle the keyboard themselves
         // biome-ignore lint/a11y/noStaticElementInteractions: same delegation; the div itself is not interactive
         <div
           key={fileKey}
           ref={previewRef}
           tabIndex={-1}
           className="viewer-preview markdown-body"
-          onClick={loadClickedRemoteContent}
+          onClick={handlePreviewClick}
           // biome-ignore lint/security/noDangerouslySetInnerHtml: rendering already sanitized by markdown-it(html:false)
           dangerouslySetInnerHTML={previewMarkup}
         />
