@@ -358,6 +358,8 @@ impl ControlHub {
                 notifications: state.config.notifications,
                 dashboard: state.config.dashboard.clone(),
                 file_size_limits: state.config.file_size_limits,
+                live_terminal_memory_percent: state.config.live_terminal_memory_percent,
+                machine_memory_bytes: crate::machine_memory::machine_memory_bytes(),
             },
             ServerMessage::NotificationsSync {
                 items: state.notifications.clone(),
@@ -494,6 +496,8 @@ impl ControlHub {
             notifications: config.notifications,
             dashboard: config.dashboard.clone(),
             file_size_limits: config.file_size_limits,
+            live_terminal_memory_percent: config.live_terminal_memory_percent,
+            machine_memory_bytes: crate::machine_memory::machine_memory_bytes(),
         };
         self.inner.write().unwrap().config = config;
         let _ = self.tx.send(msg);
@@ -1100,6 +1104,7 @@ mod tests {
                 notifications: Default::default(),
                 dashboard: Default::default(),
                 file_size_limits: Default::default(),
+                live_terminal_memory_percent: Default::default(),
             },
             vec![],
             snapshot_with("@1"),
@@ -1414,6 +1419,7 @@ mod tests {
             notifications: Default::default(),
             dashboard: Default::default(),
             file_size_limits: Default::default(),
+            live_terminal_memory_percent: Default::default(),
         });
         assert!(matches!(
             rx.recv().await.unwrap(),

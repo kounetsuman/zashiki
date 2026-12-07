@@ -391,6 +391,32 @@ describe("SettingsModal General tab", () => {
       await screen.findByText("アップデートを確認できませんでした。"),
     ).toBeTruthy();
   });
+
+  it("shows the memory field for background terminals only with its handler, and saves the percent", () => {
+    const onSave = vi.fn();
+    const { rerender } = render(
+      <SettingsModal language="ja" onSaveLanguage={noop} onClose={noop} />,
+    );
+    const label = "バックグラウンドのターミナルに使うメモリ";
+    expect(screen.queryByLabelText(label)).toBeNull();
+    rerender(
+      <SettingsModal
+        language="ja"
+        onSaveLanguage={noop}
+        onClose={noop}
+        liveTerminalMemoryPercent={5}
+        machineMemoryBytes={16 * 1024 * 1024 * 1024}
+        onSaveLiveTerminalMemoryPercent={onSave}
+      />,
+    );
+    const field = screen.getByLabelText(label) as HTMLInputElement;
+    expect(field.value).toBe("5");
+    expect(screen.getByText("このMacのメモリ16 GBのうち約819 MB")).toBeTruthy();
+    fireEvent.change(field, { target: { value: "25" } });
+    const section = field.closest(".live-terminal-memory") as HTMLElement;
+    fireEvent.click(within(section).getByRole("button", { name: "保存" }));
+    expect(onSave).toHaveBeenCalledWith(25);
+  });
 });
 
 describe("SettingsModal Organizations tab", () => {

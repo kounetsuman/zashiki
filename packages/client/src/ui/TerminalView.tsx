@@ -7,6 +7,7 @@ import {
   CLAUDE_EXIT_REPLAY_GAP_MS,
   type ExitKey,
 } from "../lib/claude-exit-guard.js";
+import type { TerminalSize } from "../lib/terminal-fit.js";
 import { ClipboardEditModal } from "./ClipboardEditModal.js";
 import { ConfirmDialog } from "./ConfirmDialog.js";
 import { PastePreviewPopover } from "./PastePreviewPopover.js";
@@ -58,6 +59,11 @@ export function TerminalView({
   cockpitTerminalId = null,
   clipboardApi,
   onSlowLoad,
+  active = true,
+  startSize = null,
+  onLive,
+  onCells,
+  onSize,
 }: {
   session: TerminalViewSession;
   /**
@@ -98,6 +104,16 @@ export function TerminalView({
   clipboardApi?: ClipboardApi;
   /** The Cockpit Terminal switched to whose live screen is taking longer than a moment, or null. */
   onSlowLoad?(cockpitTerminalId: string | null): void;
+  /** Shown to the viewer; a terminal kept live in the background is not, and draws nothing. */
+  active?: boolean;
+  /** The size to keep to while it is hidden and cannot measure itself: the size of the one shown. */
+  startSize?: TerminalSize | null;
+  /** Its history has been written once since it attached. */
+  onLive?(): void;
+  /** The cells its buffer holds, reported as output arrives. */
+  onCells?(cells: number): void;
+  /** The size it measured to. */
+  onSize?(size: TerminalSize): void;
 }) {
   const { t } = useTranslation();
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -192,6 +208,11 @@ export function TerminalView({
     pastePreview: pastePreview.wiring,
     switchPreview: switchPreview.wiring,
     pastScreen: pastScreen.wiring,
+    active,
+    startSize,
+    onLive,
+    onCells,
+    onSize,
   });
 
   return (

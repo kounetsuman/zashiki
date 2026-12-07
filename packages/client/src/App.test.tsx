@@ -15,6 +15,7 @@ import {
   DEFAULT_DASHBOARD_SETTINGS,
   DEFAULT_FILE_SIZE_LIMITS,
   DEFAULT_FOOTER_THRESHOLDS,
+  DEFAULT_LIVE_TERMINAL_MEMORY_PERCENT,
   DEFAULT_NOTIFICATION_SETTINGS,
   type ServerMessage,
 } from "@zashiki/shared";
@@ -40,10 +41,38 @@ import type { ControlStatus } from "./ws/control.js";
 
 // To guard the focusNonce wiring (store -> App -> TerminalView.props) at the App level,
 // the mock mirrors the received nonce into a data attribute.
+const keptViews = vi.hoisted(
+  () => new Map<string, { onLive(): void; onCells(cells: number): void }>(),
+);
+const crashingKeptViews = vi.hoisted(() => new Set<string>());
 vi.mock("./ui/TerminalView.js", () => ({
-  TerminalView: ({ focusNonce }: { focusNonce?: number }) => (
-    <div data-testid="terminal-view" data-focus-nonce={focusNonce ?? 0} />
-  ),
+  TerminalView: ({
+    focusNonce,
+    active,
+    cockpitTerminalId,
+    onLive,
+    onCells,
+  }: {
+    focusNonce?: number;
+    active?: boolean;
+    cockpitTerminalId?: string | null;
+    onLive?(): void;
+    onCells?(cells: number): void;
+  }) => {
+    if (onLive && onCells && cockpitTerminalId) {
+      if (crashingKeptViews.has(cockpitTerminalId))
+        throw new Error("kept view crashed");
+      keptViews.set(cockpitTerminalId, { onLive, onCells });
+    }
+    return (
+      <div
+        data-testid="terminal-view"
+        data-focus-nonce={focusNonce ?? 0}
+        data-active={String(active ?? true)}
+        data-kept={onLive ? cockpitTerminalId : undefined}
+      />
+    );
+  },
 }));
 
 function terminalFocusNonce(): number {
@@ -348,6 +377,8 @@ describe("App", () => {
         memoEnabled: false,
         dashboard: DEFAULT_DASHBOARD_SETTINGS,
         fileSizeLimits: DEFAULT_FILE_SIZE_LIMITS,
+        liveTerminalMemoryPercent: DEFAULT_LIVE_TERMINAL_MEMORY_PERCENT,
+        machineMemoryBytes: null,
       }),
     );
     expect(i18n.language).toBe("en");
@@ -1214,6 +1245,8 @@ describe("App", () => {
       memoEnabled: false,
       dashboard: DEFAULT_DASHBOARD_SETTINGS,
       fileSizeLimits: DEFAULT_FILE_SIZE_LIMITS,
+      liveTerminalMemoryPercent: DEFAULT_LIVE_TERMINAL_MEMORY_PERCENT,
+      machineMemoryBytes: null,
     });
     act(() => control.emit(configSync(false)));
     expect(notifier.isEnabled()).toBe(false);
@@ -1985,6 +2018,8 @@ describe("App dashboard on launch", () => {
     notifications: DEFAULT_NOTIFICATION_SETTINGS,
     dashboard,
     fileSizeLimits: DEFAULT_FILE_SIZE_LIMITS,
+    liveTerminalMemoryPercent: DEFAULT_LIVE_TERMINAL_MEMORY_PERCENT,
+    machineMemoryBytes: null,
   });
 
   it("puts the configured page in front of the cockpit once the settings arrive, and Escape dismisses it", async () => {
@@ -2059,6 +2094,169 @@ describe("App dashboard on launch", () => {
     const { control } = renderApp(memoryStorage());
     act(() => control.emit(configSync(DEFAULT_DASHBOARD_SETTINGS)));
     expect(screen.queryByRole("dialog", { name: "ダッシュボード" })).toBeNull();
+  });
+});
+
+describe("App terminals kept live", () => {
+  function renderKeeping(popOut?: PopOutApi) {
+    keptViews.clear();
+    const control = createFakeAppControl();
+    const fake = fakeAppSession();
+    const liveSessions: { selected: string; dispose: () => void }[] = [];
+    render(
+      <App
+        control={control}
+        session={fake.session}
+        gitApi={fakeGitApi}
+        fsApi={fakeFsApi}
+        searchApi={fakeSearchApi}
+        filesApi={fakeFilesApi}
+        filesListApi={fakeFilesListApi}
+        reposApi={fakeReposApi}
+        popOut={popOut}
+        createLiveTerminalSession={() => {
+          const entry = {
+            selected: "",
+            dispose: vi.fn(),
+          };
+          liveSessions.push(entry);
+          return {
+            ...fake.session,
+            select: (id: string) => {
+              entry.selected = id;
+            },
+            dispose: entry.dispose,
+          };
+        }}
+      />,
+    );
+    act(() =>
+      control.emit({
+        t: "state.sync",
+        cockpitTerminals,
+        orgs: [],
+        orgColors: {},
+        orgAliases: {},
+      }),
+    );
+    const views = () => screen.getAllByTestId("terminal-view");
+    const shownView = () => views().find((v) => v.dataset.active === "true");
+    const switchTo = (row: RegExp) =>
+      fireEvent.doubleClick(inList().getByRole("button", { name: row }));
+    return { ...fake, control, liveSessions, views, shownView, switchTo };
+  }
+
+  it("keeps each terminal shown attached on a session of its own", () => {
+    const t = renderKeeping();
+    t.switchTo(ROW_TANGO);
+    expect(t.liveSessions.map((s) => s.selected)).toEqual(["@1", "@2"]);
+    expect(t.views().map((v) => v.dataset.kept ?? null)).toEqual([
+      null,
+      "@1",
+      "@2",
+    ]);
+  });
+
+  it("shows a terminal kept live on switching back, with no select on the main terminal", () => {
+    const t = renderKeeping();
+    act(() => keptViews.get("@1")?.onLive());
+    t.switchTo(ROW_TANGO);
+    expect(t.shownView()?.dataset.kept).toBeUndefined();
+
+    t.switchTo(ROW_ZASHIKI);
+    expect(t.selected).toEqual(["@1", "@2"]);
+    expect(t.shownView()?.dataset.kept).toBe("@1");
+  });
+
+  it("leaves every terminal inactive once no terminal is selected", () => {
+    const t = renderKeeping();
+    t.switchTo(ROW_TANGO);
+    act(() => keptViews.get("@1")?.onLive());
+    t.switchTo(ROW_ZASHIKI);
+    pressCmdW();
+    pressCmdW();
+    expect(t.shownView()).toBeUndefined();
+  });
+
+  it("shows the main terminal for one not yet live", () => {
+    const t = renderKeeping();
+    t.switchTo(ROW_TANGO);
+    t.switchTo(ROW_ZASHIKI);
+    expect(t.selected).toEqual(["@1", "@2", "@1"]);
+    expect(t.shownView()?.dataset.kept).toBeUndefined();
+  });
+
+  it("keeps no terminal drawn by a pop-out window", async () => {
+    const t = renderKeeping({
+      open: vi.fn(async () => {}),
+      focus: vi.fn(async () => true),
+      close: vi.fn(async () => true),
+      list: vi.fn(async () => ["@2"]),
+      onClosed: () => () => undefined,
+    });
+    await act(async () => {});
+    t.switchTo(ROW_TANGO);
+    expect(t.liveSessions.map((s) => s.selected)).toEqual(["@1"]);
+  });
+
+  it("lets the least recently shown go over the share of memory set in SETTINGS", () => {
+    const t = renderKeeping();
+    const MB = 1024 ** 2;
+    act(() =>
+      t.control.emit({
+        t: "config.sync",
+        notifySound: true,
+        updateCheck: true,
+        language: null,
+        accountUsage: false,
+        editor: null,
+        footerThresholds: DEFAULT_FOOTER_THRESHOLDS,
+        notifications: DEFAULT_NOTIFICATION_SETTINGS,
+        memoEnabled: false,
+        dashboard: DEFAULT_DASHBOARD_SETTINGS,
+        fileSizeLimits: DEFAULT_FILE_SIZE_LIMITS,
+        liveTerminalMemoryPercent: 10,
+        machineMemoryBytes: 1000 * MB,
+      }),
+    );
+    t.switchTo(ROW_TANGO);
+    act(() => keptViews.get("@1")?.onCells((60 * MB) / 12));
+    expect(t.liveSessions[0]?.dispose).not.toHaveBeenCalled();
+    act(() => keptViews.get("@2")?.onCells((60 * MB) / 12));
+    expect(t.liveSessions[0]?.dispose).toHaveBeenCalled();
+    expect(t.liveSessions[1]?.dispose).not.toHaveBeenCalled();
+  });
+
+  it("lets go of a kept terminal whose view crashed", () => {
+    const quiet = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    const t = renderKeeping();
+    crashingKeptViews.add("@1");
+    try {
+      t.switchTo(ROW_TANGO);
+    } finally {
+      crashingKeptViews.clear();
+      quiet.mockRestore();
+    }
+    expect(t.liveSessions[0]?.dispose).toHaveBeenCalled();
+  });
+
+  it("lets go of a terminal once it is closed", () => {
+    const t = renderKeeping();
+    t.switchTo(ROW_TANGO);
+    act(() =>
+      t.control.emit({
+        t: "state.sync",
+        cockpitTerminals: cockpitTerminals.filter(
+          (c) => c.cockpitTerminalId !== "@2",
+        ),
+        orgs: [],
+        orgColors: {},
+        orgAliases: {},
+      }),
+    );
+    expect(t.liveSessions[1]?.dispose).toHaveBeenCalled();
   });
 });
 

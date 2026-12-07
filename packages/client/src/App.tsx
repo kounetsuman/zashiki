@@ -6,6 +6,7 @@ import {
   type DashboardSettings,
   DEFAULT_FILE_SIZE_LIMITS,
   DEFAULT_FOOTER_THRESHOLDS,
+  DEFAULT_LIVE_TERMINAL_MEMORY_PERCENT,
   DEFAULT_NOTIFICATION_SETTINGS,
   type FileSizeLimits,
   type FooterThresholds,
@@ -68,6 +69,7 @@ import {
   saveFooterBeforeCompactionOpen,
 } from "./lib/footer-before-compaction.js";
 import { idleCockpitTerminalRows } from "./lib/idle-cockpit-terminals.js";
+import { liveTerminalBudgetBytes } from "./lib/live-terminals.js";
 import { createNotifier, type Notifier } from "./lib/notify.js";
 import { loadOnboardingSeen, saveOnboardingSeen } from "./lib/onboarding.js";
 import {
@@ -77,6 +79,7 @@ import {
 } from "./lib/open-file-dialog.js";
 import type { PopOutApi, ScreenPoint } from "./lib/pop-out.js";
 import { canOpenDevtools, openDevtools } from "./lib/tauri-devtools.js";
+import type { TerminalSize } from "./lib/terminal-fit.js";
 import { memoDirty } from "./memo/memo-model.js";
 import { memoSaveFailureNotice } from "./memo/memo-save-failure.js";
 import { createMemoSaver } from "./memo/memo-saver.js";
@@ -86,6 +89,12 @@ import {
   backgroundTasksBadge,
   stalledCockpitTerminalIds,
 } from "./session/background-task-rows.js";
+import { LiveAwareSession } from "./session/live-aware-session.js";
+import {
+  type LiveTerminal,
+  LiveTerminalPool,
+  type LiveTerminalSession,
+} from "./session/live-terminal-pool.js";
 import {
   clampFiveHourWhenLimited,
   fmtResetClock,
@@ -184,6 +193,11 @@ import type { ControlStatus } from "./ws/control.js";
 
 type ViewStorage = Pick<Storage, "getItem" | "setItem">;
 
+function LetGo({ letGo }: { letGo(): void }): null {
+  useEffect(() => letGo(), [letGo]);
+  return null;
+}
+
 function defaultViewStorage(): ViewStorage | null {
   return typeof localStorage === "undefined" ? null : localStorage;
 }
@@ -251,11 +265,20 @@ export interface AppProps {
   viewStorage?: ViewStorage | null;
   /** The desktop shell's pop-out windows (omitted outside the desktop app, which hides the feature). */
   popOut?: PopOutApi;
+  /**
+   * Opens a terminal session of its own, for a Cockpit Terminal kept live in the background so a
+   * switch to it needs no replay (omitted: every switch replays on the main terminal).
+   */
+  createLiveTerminalSession?(): LiveTerminalSession;
 }
+
+const NO_KEPT_TERMINALS: readonly LiveTerminal[] = [];
+const subscribeNothing = (): (() => void) => () => undefined;
+const holdsNothing = (): string | null => null;
 
 export function App({
   control,
-  session,
+  session: appSession,
   gitApi,
   fsApi,
   searchApi,
@@ -269,8 +292,26 @@ export function App({
   notifier: notifierProp,
   viewStorage: viewStorageProp,
   popOut,
+  createLiveTerminalSession,
 }: AppProps) {
   const { t } = useTranslation();
+  const [live] = useState(() => {
+    if (!createLiveTerminalSession) return null;
+    const pool = new LiveTerminalPool({
+      createSession: createLiveTerminalSession,
+    });
+    return { pool, session: new LiveAwareSession(appSession, pool) };
+  });
+  const session: AppSession = live?.session ?? appSession;
+  const keptTerminals = useSyncExternalStore(
+    live?.pool.subscribe ?? subscribeNothing,
+    live?.pool.getSnapshot ?? (() => NO_KEPT_TERMINALS),
+  );
+  const mainHeld = useSyncExternalStore(
+    live?.session.subscribeHeld ?? subscribeNothing,
+    live?.session.getHeld ?? holdsNothing,
+  );
+  const [terminalSize, setTerminalSize] = useState<TerminalSize | null>(null);
   const terminalFont = useTerminalFontSize();
   const terminalRenderer = useXtermRenderer();
   const clipboardEdit = useClipboardEditEnabled();
@@ -291,6 +332,11 @@ export function App({
     useState<DashboardSettings | null>(null);
   const [fileSizeLimits, setFileSizeLimits] = useState<FileSizeLimits>(
     DEFAULT_FILE_SIZE_LIMITS,
+  );
+  const [liveTerminalMemoryPercent, setLiveTerminalMemoryPercent] =
+    useState<number>(DEFAULT_LIVE_TERMINAL_MEMORY_PERCENT);
+  const [machineMemoryBytes, setMachineMemoryBytes] = useState<number | null>(
+    null,
   );
   const [accountUsageModalOpen, setAccountUsageModalOpen] = useState(false);
   const [hooksStatus, setHooksStatus] = useState<HooksStatusMessage | null>(
@@ -501,6 +547,59 @@ export function App({
   useEffect(() => {
     if (poppedOut.listed) session.setPoppedOut?.(poppedOut.ids);
   }, [session, poppedOut.listed, poppedOut.ids]);
+  useEffect(() => {
+    if (!live) return;
+    const offMessages = control.onMessage((m) => live.pool.handleMessage(m));
+    return () => {
+      offMessages();
+      live.pool.dispose();
+    };
+  }, [live, control]);
+  useEffect(() => {
+    live?.pool.setBudget(
+      liveTerminalBudgetBytes(machineMemoryBytes, liveTerminalMemoryPercent),
+    );
+  }, [live, machineMemoryBytes, liveTerminalMemoryPercent]);
+  // A popped-out terminal is drawn by its own window, at its size; keeping it here would resize it.
+  const poppedOutKnown = popOut === undefined || poppedOut.listed;
+  useEffect(() => {
+    if (!live) return;
+    live.session.setCockpitTerminals(
+      new Set(cockpitTerminals.map((c) => c.cockpitTerminalId)),
+    );
+    if (!poppedOutKnown) return;
+    const keep = new Set(
+      cockpitTerminals
+        .map((c) => c.cockpitTerminalId)
+        .filter((id) => !poppedOut.ids.has(id)),
+    );
+    live.pool.keepOnly(keep);
+    if (
+      selectedCockpitTerminalId !== null &&
+      keep.has(selectedCockpitTerminalId)
+    )
+      live.pool.show(selectedCockpitTerminalId);
+  }, [
+    live,
+    poppedOutKnown,
+    cockpitTerminals,
+    poppedOut.ids,
+    selectedCockpitTerminalId,
+  ]);
+  const shownKept =
+    selectedCockpitTerminalId !== null && mainHeld !== selectedCockpitTerminalId
+      ? keptTerminals.find(
+          (k) => k.cockpitTerminalId === selectedCockpitTerminalId && k.live,
+        )
+      : undefined;
+  const claudeTerminalIdOf = (cockpitTerminalId: string): string | null => {
+    const c = cockpitTerminals.find(
+      (s) => s.cockpitTerminalId === cockpitTerminalId,
+    );
+    return c !== undefined && isClaudeRunning(c.state)
+      ? cockpitTerminalId
+      : null;
+  };
   const popOutTerminal = useCallback(
     (cockpitTerminalId: string, at: ScreenPoint | null): void => {
       const terminal = cockpitTerminals.find(
@@ -1091,6 +1190,8 @@ export function App({
       setFooterThresholds(m.footerThresholds);
       setDashboardSettings(m.dashboard);
       setFileSizeLimits(m.fileSizeLimits);
+      setLiveTerminalMemoryPercent(m.liveTerminalMemoryPercent);
+      setMachineMemoryBytes(m.machineMemoryBytes);
       // Apply the display language if the config file has one (unset = null keeps browser detection).
       if (m.language) void i18n.changeLanguage(m.language);
     });
@@ -1160,6 +1261,17 @@ export function App({
     (limits: FileSizeLimits): void => {
       setFileSizeLimits(limits);
       control.send({ t: "config.setFileSizeLimits", fileSizeLimits: limits });
+    },
+    [control],
+  );
+
+  const saveLiveTerminalMemoryPercent = useCallback(
+    (percent: number): void => {
+      setLiveTerminalMemoryPercent(percent);
+      control.send({
+        t: "config.setLiveTerminalMemoryPercent",
+        liveTerminalMemoryPercent: percent,
+      });
     },
     [control],
   );
@@ -1509,42 +1621,90 @@ export function App({
             loadingCockpitTerminalId={slowLoadCockpitTerminalId}
           />
           <div className="tab-view">
-            <ErrorBoundary
-              fallback={(error, reset) => (
-                <div className="terminal-error" role="alert">
-                  <p className="terminal-error-title">
-                    {t("terminal.renderError")}
-                  </p>
-                  <p className="terminal-error-message">{error.message}</p>
-                  <button
-                    type="button"
-                    className="terminal-error-retry"
-                    onClick={reset}
-                  >
-                    {t("common.retry")}
-                  </button>
-                </div>
-              )}
-            >
-              <TerminalView
-                session={session}
-                focusNonce={focusNonce}
-                resizeNonce={resizeNonce}
-                fontSize={terminalFont.fontSize}
-                renderer={terminalRenderer.renderer}
-                clipboardEditEnabled={clipboardEdit.enabled}
-                onSetClipboardEditEnabled={clipboardEdit.setEnabled}
-                cockpitTerminalId={selectedCockpitTerminalId}
-                clipboardApi={clipboardApi}
-                onSlowLoad={setSlowLoadCockpitTerminalId}
-                claudeTerminalId={
-                  activeSession !== undefined &&
-                  isClaudeRunning(activeSession.state)
-                    ? activeSession.cockpitTerminalId
-                    : null
-                }
-              />
-            </ErrorBoundary>
+            <div className="terminal-slot" hidden={shownKept !== undefined}>
+              <ErrorBoundary
+                fallback={(error, reset) => (
+                  <div className="terminal-error" role="alert">
+                    <p className="terminal-error-title">
+                      {t("terminal.renderError")}
+                    </p>
+                    <p className="terminal-error-message">{error.message}</p>
+                    <button
+                      type="button"
+                      className="terminal-error-retry"
+                      onClick={reset}
+                    >
+                      {t("common.retry")}
+                    </button>
+                  </div>
+                )}
+              >
+                <TerminalView
+                  session={session}
+                  focusNonce={focusNonce}
+                  resizeNonce={resizeNonce}
+                  fontSize={terminalFont.fontSize}
+                  renderer={terminalRenderer.renderer}
+                  clipboardEditEnabled={clipboardEdit.enabled}
+                  onSetClipboardEditEnabled={clipboardEdit.setEnabled}
+                  cockpitTerminalId={
+                    live ? mainHeld : selectedCockpitTerminalId
+                  }
+                  clipboardApi={clipboardApi}
+                  onSlowLoad={setSlowLoadCockpitTerminalId}
+                  claudeTerminalId={
+                    activeSession !== undefined &&
+                    isClaudeRunning(activeSession.state)
+                      ? activeSession.cockpitTerminalId
+                      : null
+                  }
+                  active={
+                    shownKept === undefined &&
+                    selectedCockpitTerminalId !== null
+                  }
+                  onSize={setTerminalSize}
+                />
+              </ErrorBoundary>
+            </div>
+            {keptTerminals.map((kept) => (
+              <div
+                key={kept.cockpitTerminalId}
+                className="terminal-slot"
+                hidden={kept !== shownKept}
+              >
+                <ErrorBoundary
+                  fallback={() => (
+                    <LetGo
+                      letGo={() => live?.pool.forget(kept.cockpitTerminalId)}
+                    />
+                  )}
+                >
+                  <TerminalView
+                    session={kept.session}
+                    cockpitTerminalId={kept.cockpitTerminalId}
+                    active={kept === shownKept}
+                    startSize={terminalSize}
+                    focusNonce={focusNonce}
+                    resizeNonce={resizeNonce}
+                    fontSize={terminalFont.fontSize}
+                    renderer={
+                      kept === shownKept ? terminalRenderer.renderer : "dom"
+                    }
+                    clipboardEditEnabled={clipboardEdit.enabled}
+                    onSetClipboardEditEnabled={clipboardEdit.setEnabled}
+                    clipboardApi={clipboardApi}
+                    claudeTerminalId={claudeTerminalIdOf(
+                      kept.cockpitTerminalId,
+                    )}
+                    onLive={() => live?.pool.markLive(kept.cockpitTerminalId)}
+                    onCells={(cells) =>
+                      live?.pool.setCells(kept.cockpitTerminalId, cells)
+                    }
+                    onSize={setTerminalSize}
+                  />
+                </ErrorBoundary>
+              </div>
+            ))}
             {controlStatus === "open" &&
               cockpitTerminals.length === 0 &&
               activeViewerKey === null &&
@@ -1723,6 +1883,9 @@ export function App({
           onSaveDashboard={saveDashboard}
           fileSizeLimits={fileSizeLimits}
           onSaveFileSizeLimits={saveFileSizeLimits}
+          liveTerminalMemoryPercent={liveTerminalMemoryPercent}
+          machineMemoryBytes={machineMemoryBytes}
+          onSaveLiveTerminalMemoryPercent={saveLiveTerminalMemoryPercent}
           onSaveFooterThresholds={saveFooterThresholds}
           stallRules={stallRules}
           onSaveStallRules={saveStallRules}
