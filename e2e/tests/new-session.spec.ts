@@ -97,7 +97,9 @@ test.describe("Creating a new session from the SESSION LIST", () => {
     // appears on screen as an echo, that proves a bidirectional connection to the PTY
     // (i.e. not empty, not unknown_term).
     const marker = `zashiki-attached-${Date.now()}`;
-    const terminal = page.locator(".terminal-view");
+    const terminal = page.locator(
+      ".terminal-slot:not([hidden]) .terminal-view",
+    );
     await expect(terminal).toBeVisible();
     await terminal.click();
     await page.keyboard.type(`echo ${marker}`);
