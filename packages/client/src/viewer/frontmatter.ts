@@ -46,8 +46,17 @@ function flowListItems(inner: string): string[] | null {
 }
 
 /** A value read as a string or a flow list, or null when it uses YAML this reader does not. */
+const QUOTED_WITH_COMMENT = /^("[^"]*"|'[^']*'|\[.*\])\s+#.*$/;
+
+function withoutComment(raw: string): string {
+  const quoted = QUOTED_WITH_COMMENT.exec(raw);
+  if (quoted !== null) return quoted[1] ?? "";
+  if (/^["'[]/.test(raw)) return raw;
+  return raw.replace(/(?:^|\s+)#.*$/, "");
+}
+
 function readValue(raw: string): string | string[] | null {
-  const trimmed = raw.trim();
+  const trimmed = withoutComment(raw.trim()).trim();
   if (trimmed.startsWith("{") || /^[^"'].*?:(?:\s|$)/.test(trimmed))
     return null;
   if (trimmed.startsWith("[") && trimmed.endsWith("]"))

@@ -130,4 +130,19 @@ describe("splitFrontmatter", () => {
       splitFrontmatter("---\nlist:\n  - name: x\n---\n").frontmatter?.kind,
     ).toBe("raw");
   });
+
+  it("drops a trailing comment but keeps a # inside quotes or a word", () => {
+    const { frontmatter } = splitFrontmatter(
+      '---\na: hello # draft\nb: "x # y" # note\nc: C#\nd: [p, "q # r"] # two\n---\n',
+    );
+    expect(frontmatter).toEqual({
+      kind: "properties",
+      properties: [
+        { key: "a", value: "hello" },
+        { key: "b", value: "x # y" },
+        { key: "c", value: "C#" },
+        { key: "d", value: ["p", "q # r"] },
+      ],
+    });
+  });
 });
