@@ -87,7 +87,7 @@
       "noMatches": "No matches"
     },
     "pastScreen": {
-      "label": "Showing an earlier screen — latest is below",
+      "label": "Latest",
       "jumpHint": "Jump to the latest output"
     },
     "switchLoad": {

@@ -247,6 +247,11 @@ export function TerminalView({
             switchPreview.wait === null &&
             (switchPreview.shown ? switchPreview.past : pastScreen.past)
           }
+          historyAbove={
+            switchPreview.wait === null &&
+            !switchPreview.shown &&
+            pastScreen.historyAbove
+          }
           onJumpToLatest={() => {
             pastScreen.jumpToLatest();
             switchPreview.handOver();

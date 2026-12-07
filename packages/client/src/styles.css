@@ -2105,14 +2105,29 @@ textarea {
   visibility: visible;
 }
 
-/* Dims a terminal scrolled up from its latest output so a frozen prompt reads as past. */
 .past-screen {
   position: absolute;
   inset: 0;
-  background: rgba(0, 0, 0, 0.4);
-  outline: 2px dashed rgba(76, 141, 246, 0.7);
-  outline-offset: -4px;
   pointer-events: none;
+}
+
+/* Fades text into the terminal background where more history lies beyond the edge. */
+.terminal-edge-fade {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 40px;
+  pointer-events: none;
+}
+
+.terminal-edge-fade[data-edge="top"] {
+  top: 0;
+  background: linear-gradient(#141414, rgba(20, 20, 20, 0));
+}
+
+.terminal-edge-fade[data-edge="bottom"] {
+  bottom: 0;
+  background: linear-gradient(rgba(20, 20, 20, 0), #141414);
 }
 
 .past-screen-tag {
