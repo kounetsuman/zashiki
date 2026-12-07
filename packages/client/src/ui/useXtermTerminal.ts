@@ -456,6 +456,7 @@ export function useXtermTerminal({
       )
         historyTrimmed = true;
     };
+    disposables.push(term.onResize(noteTrimmedHistory));
     // The cover keeps the screen being read up while the full history is written behind it.
     const loadEarlierHistory = (): void => {
       const load = loadFullHistoryRef.current;

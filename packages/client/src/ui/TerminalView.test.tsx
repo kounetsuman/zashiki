@@ -133,14 +133,17 @@ const { MockTerminal } = vi.hoisted(() => {
     onWriteParsed(): { dispose(): void } {
       return { dispose: () => undefined };
     }
-    onResize(): { dispose(): void } {
-      return { dispose: () => undefined };
+    private resizeHandlers = new Set<() => void>();
+    onResize(fn: () => void): { dispose(): void } {
+      this.resizeHandlers.add(fn);
+      return { dispose: () => this.resizeHandlers.delete(fn) };
     }
     resizeCount = 0;
     resize(cols: number, rows: number): void {
       this.cols = cols;
       this.rows = rows;
       this.resizeCount += 1;
+      for (const fn of this.resizeHandlers) fn();
     }
     focus(): void {
       this.focusCount += 1;
@@ -1667,6 +1670,43 @@ describe("TerminalView", () => {
       t.term.buffer.active.viewportY = 0;
       act(() => t.term.emitScroll());
       expect(t.loadFullHistory).not.toHaveBeenCalled();
+    });
+
+    it("loads the full history for one shortened by a resize while hidden", async () => {
+      const f = fakeSession();
+      const loadFullHistory = vi.fn();
+      const props = {
+        session: f.session,
+        cockpitTerminalId: "a",
+        loadFullHistory,
+      };
+      const view = render(
+        <TerminalView
+          {...props}
+          startSize={{ cols: 80, rows: 24 }}
+          active={false}
+        />,
+      );
+      const term = MockTerminal.instances[0];
+      if (!term) throw new Error("terminal not created");
+      await act(async () => {
+        f.emitData(`${RESTORE}history\x1b]7790;end;a\x07`);
+      });
+      term.buffer.active.length = 24 + BACKGROUND_SCROLLBACK_LINES;
+      view.rerender(
+        <TerminalView
+          {...props}
+          startSize={{ cols: 60, rows: 24 }}
+          active={false}
+        />,
+      );
+      view.rerender(
+        <TerminalView {...props} startSize={{ cols: 60, rows: 24 }} active />,
+      );
+      term.buffer.active.baseY = BACKGROUND_SCROLLBACK_LINES;
+      term.buffer.active.viewportY = 0;
+      act(() => term.emitScroll());
+      expect(loadFullHistory).toHaveBeenCalledTimes(1);
     });
 
     it("loads nothing at the top of a history that was never shortened", async () => {
