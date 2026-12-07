@@ -350,7 +350,7 @@ export function useSwitchPreview({
             size.rows,
             Math.max(0, shownSize.rows - size.rows),
           ) + echoRef.current,
-          undefined,
+          () => setScrolledBack(false),
           shownSize,
         );
         advance(currentScreenShown(state, cockpitTerminalId));

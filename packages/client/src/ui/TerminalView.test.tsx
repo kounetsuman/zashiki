@@ -1028,6 +1028,32 @@ describe("TerminalView", () => {
       expect(preview().written.slice(paintedB)).not.toContain("\x1b[30;1H");
     });
 
+    it("drops the past tag when a current screen overtakes the paint of a terminal not scrolled back", async () => {
+      const t = renderSwitching();
+      await t.replay("a", ["a$ ls", "notes.md"]);
+      t.switchTo("b");
+      await t.replay("b", ["b$ make"]);
+      t.term.buffer.active.viewportY = 0;
+      t.term.buffer.active.baseY = 1;
+      t.switchTo("a");
+      await t.replay("a", ["a$ ls", "notes.md"]);
+      t.switchTo("b");
+      expect(document.querySelector(".past-screen")).not.toBeNull();
+      t.term.buffer.active.viewportY = t.term.buffer.active.baseY;
+      await t.replay("b", ["b$ make"]);
+      t.preview().deferWrites = true;
+      t.switchTo("a");
+      await act(async () => {
+        t.f.emitData(currentScreen("a", "a$ now"));
+      });
+      for (let i = 0; i < 3; i++) {
+        await act(async () => {
+          t.preview().flushWrites();
+        });
+      }
+      expect(document.querySelector(".past-screen")).toBeNull();
+    });
+
     it("shows keys typed while the current screen is being fitted after it, where the cursor ends", async () => {
       const { f, term, switchTo, preview } = await leaveAForB();
       switchTo("a");
