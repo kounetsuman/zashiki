@@ -832,6 +832,14 @@ describe("TerminalView", () => {
       expect([preview().cols, preview().rows]).toEqual([80, 24]);
     });
 
+    it("lets the cached screen fall back to the DOM renderer when its WebGL context is lost", async () => {
+      await leaveAForB();
+      const previewWebgl = MockWebglAddon.last;
+      expect(MockWebglAddon.instances).toBe(2);
+      previewWebgl?.loseContext();
+      expect(previewWebgl?.disposed).toBe(true);
+    });
+
     it("covers the left terminal with a blank screen for one never shown before, until it is live", async () => {
       const { switchTo, replay, shown, preview } = await leaveAForB();
       switchTo("c");

@@ -112,6 +112,23 @@ export function useSwitchPreview({
     onSlowLoadRef.current?.(cockpitTerminalId);
   }, []);
 
+  const previewWebglRef = useRef<WebglAddon | null>(null);
+  // Same as the main terminal: a lost WebGL context falls back to the DOM renderer.
+  const enablePreviewWebgl = useCallback((preview: Terminal): void => {
+    if (previewWebglRef.current) return;
+    try {
+      const webgl = new WebglAddon();
+      webgl.onContextLoss(() => {
+        webgl.dispose();
+        previewWebglRef.current = null;
+      });
+      preview.loadAddon(webgl);
+      previewWebglRef.current = webgl;
+    } catch {
+      // WebGL unavailable: keep the DOM renderer.
+    }
+  }, []);
+
   const ensurePreview = useCallback((): Terminal | null => {
     if (previewTermRef.current) return previewTermRef.current;
     const el = previewRef.current;
@@ -125,16 +142,21 @@ export function useSwitchPreview({
     preview.loadAddon(new Unicode11Addon());
     preview.unicode.activeVersion = "11";
     preview.open(el);
-    if (rendererRef.current === "webgl") {
-      try {
-        preview.loadAddon(new WebglAddon());
-      } catch {
-        // WebGL unavailable: keep the DOM renderer.
-      }
-    }
+    if (rendererRef.current === "webgl") enablePreviewWebgl(preview);
     previewTermRef.current = preview;
     return preview;
-  }, [previewRef]);
+  }, [previewRef, enablePreviewWebgl]);
+
+  useEffect(() => {
+    const preview = previewTermRef.current;
+    if (!preview) return;
+    if (renderer === "webgl") {
+      enablePreviewWebgl(preview);
+    } else {
+      previewWebglRef.current?.dispose();
+      previewWebglRef.current = null;
+    }
+  }, [renderer, enablePreviewWebgl]);
 
   const publish = useCallback((): void => {
     const state = stateRef.current;
@@ -277,6 +299,7 @@ export function useSwitchPreview({
       if (slowTimerRef.current !== null) clearTimeout(slowTimerRef.current);
       previewTermRef.current?.dispose();
       previewTermRef.current = null;
+      previewWebglRef.current = null;
       onSlowLoadRef.current?.(null);
     },
     [],
