@@ -1009,6 +1009,7 @@ describe("TerminalView", () => {
       t.switchTo("a");
       const cached = t.preview().written.at(-1);
       expect(document.querySelector(".past-screen")).not.toBeNull();
+      expect(document.querySelector(".terminal-edge-fade")).toBeNull();
 
       await act(async () => {
         t.f.emitData(currentScreen("a", "a$ now"));

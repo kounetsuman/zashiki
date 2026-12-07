@@ -148,6 +148,7 @@ export function TerminalView({
     renderer,
     onSlowLoad,
   });
+  const liveTerminalShown = switchPreview.wait === null && !switchPreview.shown;
 
   const openClipboardEdit = useCallback((text: string): void => {
     setClipEdit({ open: true, text });
@@ -247,11 +248,10 @@ export function TerminalView({
             switchPreview.wait === null &&
             (switchPreview.shown ? switchPreview.past : pastScreen.past)
           }
-          historyAbove={
-            switchPreview.wait === null &&
-            !switchPreview.shown &&
-            pastScreen.historyAbove
-          }
+          fadedEdges={{
+            top: liveTerminalShown && pastScreen.historyAbove,
+            bottom: liveTerminalShown && pastScreen.past,
+          }}
           onJumpToLatest={() => {
             pastScreen.jumpToLatest();
             switchPreview.handOver();

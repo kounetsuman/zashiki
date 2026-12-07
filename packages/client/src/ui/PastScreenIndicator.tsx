@@ -6,22 +6,24 @@ import { useTranslation } from "react-i18next";
  */
 export function PastScreenIndicator({
   past,
-  historyAbove,
+  fadedEdges,
   onJumpToLatest,
   onWheel,
 }: {
   past: boolean;
-  historyAbove: boolean;
+  fadedEdges: { top: boolean; bottom: boolean };
   onJumpToLatest(): void;
   onWheel(event: WheelEvent): void;
 }) {
   const { t } = useTranslation();
   return (
     <>
-      {historyAbove && <div className="terminal-edge-fade" data-edge="top" />}
+      {fadedEdges.top && <div className="terminal-edge-fade" data-edge="top" />}
+      {fadedEdges.bottom && (
+        <div className="terminal-edge-fade" data-edge="bottom" />
+      )}
       {past && (
         <div className="past-screen">
-          <div className="terminal-edge-fade" data-edge="bottom" />
           <button
             type="button"
             className="past-screen-tag"
