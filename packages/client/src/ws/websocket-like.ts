@@ -5,7 +5,7 @@
 export interface WebSocketLike {
   readonly readyState: number;
   binaryType?: string;
-  send(data: string): void;
+  send(data: string | Uint8Array): void;
   close(code?: number, reason?: string): void;
   addEventListener(type: string, listener: (ev: unknown) => void): void;
 }

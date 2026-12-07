@@ -1,3 +1,5 @@
+import type { ClientMessage } from "@zashiki/shared";
+
 import {
   defaultWebSocketFactory,
   type WebSocketFactory,
@@ -15,15 +17,22 @@ export interface TermSocketHandlers {
   onClose?(code?: number): void;
 }
 
+export type TermSelectMessage = Extract<ClientMessage, { t: "term.select" }>;
+
 export interface TermSocketHandle {
+  /** pty input (keystrokes), sent as a text frame. */
   send(data: string): boolean;
+  /**
+   * Switches the Cockpit Terminal this term shows, as a binary frame. Sent here rather than on
+   * /ws/control so that keys typed after it cannot reach the server before it.
+   */
+  select(msg: TermSelectMessage): boolean;
   close(): void;
 }
 
 /**
- * /ws/term/<termId> client (raw bidirectional PTY binary only).
- * Only pty input/output flows over this channel. Control such as flow-control ACKs
- * is all handled on the /ws/control side (every send on this channel is treated as pty input).
+ * /ws/term/<termId> client: pty input/output, plus the terminal switch that has to stay in order with
+ * the input. Other control such as flow-control ACKs is handled on the /ws/control side.
  */
 export function openTermSocket(
   url: string,
@@ -53,15 +62,20 @@ export function openTermSocket(
   });
   ws.addEventListener("error", () => undefined); // close always follows
 
+  const sendFrame = (data: string | Uint8Array): boolean => {
+    if (ws.readyState !== WS_OPEN) return false;
+    try {
+      ws.send(data);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   return {
-    send(data: string): boolean {
-      if (ws.readyState !== WS_OPEN) return false;
-      try {
-        ws.send(data);
-        return true;
-      } catch {
-        return false;
-      }
+    send: sendFrame,
+    select(msg: TermSelectMessage): boolean {
+      return sendFrame(new TextEncoder().encode(JSON.stringify(msg)));
     },
     close(): void {
       closedByUser = true;

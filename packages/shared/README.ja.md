@@ -30,7 +30,7 @@
 `protocol.ts` の型は **server 実装（Node / Rust）を差し替えても client を無改修に保つための契約**。crate `zashiki-server` はこの wire とバイト等価な JSON を返す（Rust 側 wire 型で担保）。不変に保つべき点:
 
 - `/ws/control`（制御 JSON）のメッセージ形状。`term.ack` の bytes は **UTF-16 コード単位**（xterm.js が書き込む JS 文字列長 = client 側 watermark と一致させる）。
-- `/ws/term/<termId>`（PTY 生バイナリ・フレーミング無し）。
+- `/ws/term/<termId>`: server からは PTY の生出力、client からはキー入力をテキストフレームで送る。client のバイナリフレームは `term.select` の JSON を運び、切り替えがその後に打ったキーと順番どおりに届くようにする。
 - REST（`/api/git/*`・`/api/fs/*`・`/api/search`・`/api/file`）と `/healthz`。
 - トークン検証（`x-zashiki-token` / `?token=`）と Host/Origin 検証。
 - `state.sync` の `SessionInfo` 形状。

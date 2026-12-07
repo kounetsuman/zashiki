@@ -30,7 +30,7 @@ For each module, **the source of truth for its behavior is the `*.test.ts` next 
 The types in `protocol.ts` are **the contract for keeping the client unmodified even when the server implementation (Node / Rust) is swapped**. The crate `zashiki-server` returns JSON byte-equivalent to this wire (guaranteed by the Rust-side wire types). The points to keep invariant:
 
 - The message shapes of `/ws/control` (control JSON). The bytes of `term.ack` are in **UTF-16 code units** (match the JS string length written by xterm.js = the client-side watermark).
-- `/ws/term/<termId>` (raw PTY binary, no framing).
+- `/ws/term/<termId>`: raw PTY output from the server, keystrokes as text frames from the client. A client binary frame carries a `term.select` JSON instead, so that a switch stays in order with the keys typed after it.
 - REST (`/api/git/*`, `/api/fs/*`, `/api/search`, `/api/file`) and `/healthz`.
 - Token validation (`x-zashiki-token` / `?token=`) and Host/Origin validation.
 - The `SessionInfo` shape of `state.sync`.

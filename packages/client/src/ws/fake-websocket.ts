@@ -12,6 +12,7 @@ export class FakeWebSocket implements WebSocketLike {
   readyState = FakeWebSocket.CONNECTING;
   binaryType = "blob";
   readonly sent: string[] = [];
+  readonly sentBinary: Uint8Array[] = [];
   closeCalls = 0;
   private readonly listeners = new Map<string, Set<(ev: unknown) => void>>();
 
@@ -26,8 +27,9 @@ export class FakeWebSocket implements WebSocketLike {
     set.add(listener);
   }
 
-  send(data: string): void {
-    this.sent.push(data);
+  send(data: string | Uint8Array): void {
+    if (typeof data === "string") this.sent.push(data);
+    else this.sentBinary.push(data);
   }
 
   close(): void {
