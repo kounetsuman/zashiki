@@ -48,8 +48,8 @@ export function trackLinkTargets(
 /**
  * The full URL behind a selection of a link that was wrapped onto several rows with real line
  * breaks (Claude Code wraps that way, indenting each row). Null unless the selection spans rows
- * with no blank one between them and, with each row's surrounding whitespace dropped, is a known
- * link target or the start of exactly one.
+ * with no blank one between them (a drag may start or end on an empty row) and, with each row's
+ * surrounding whitespace dropped, is a known link target or the start of exactly one.
  */
 export function wrappedLinkOf(
   selection: string,
@@ -57,6 +57,7 @@ export function wrappedLinkOf(
 ): string | null {
   const rows = selection.split(/\r?\n/).map((row) => row.trim());
   if (rows.at(-1) === "") rows.pop();
+  if (rows[0] === "") rows.shift();
   if (rows.length < 2 || rows.includes("")) return null;
   const joined = rows.join("");
   if (!joined.includes("://")) return null;

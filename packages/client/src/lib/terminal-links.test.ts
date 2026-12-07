@@ -77,6 +77,10 @@ describe("wrappedLinkOf", () => {
     ).toBe(URL_A);
   });
 
+  it("ignores the empty row a drag started past the end of the row above begins with", () => {
+    expect(wrappedLinkOf(`\n${wrapped}`, [URL_A])).toBe(URL_A);
+  });
+
   it("ignores the empty row a whole-line selection ends with", () => {
     expect(wrappedLinkOf(`${wrapped}\n`, [URL_A])).toBe(URL_A);
   });
