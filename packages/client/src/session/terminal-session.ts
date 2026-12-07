@@ -68,7 +68,7 @@ export class TerminalSession {
   private started = false;
   /** State where no terminal is attached because there are 0 cockpit terminals (suppresses respawn). */
   private suspended = false;
-  /** Control went down while attached, so a select or resize may never have reached the server. */
+  /** Control went down while a term was held, or refused a send, so a select or resize may never have reached the server. */
   private viewStateUnsynced = false;
   private readonly dataListeners = new Set<(data: string) => void>();
   private readonly statusListeners = new Set<(s: TermAttachStatus) => void>();
