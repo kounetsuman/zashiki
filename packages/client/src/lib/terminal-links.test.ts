@@ -211,6 +211,15 @@ describe("trackLinkTargets on a real terminal", () => {
     links.dispose();
   });
 
+  it("ignores an OSC 8 sequence without the separator xterm requires", async () => {
+    term = new Terminal({ cols: 50, rows: 10, allowProposedApi: true });
+    const links = trackLinkTargets(term);
+    await write(term, `\x1b]8;${URL_B}\x07b`);
+
+    expect([...links.uris()]).toEqual([]);
+    links.dispose();
+  });
+
   it("reads the URI after the parameters of an OSC 8 sequence", async () => {
     term = new Terminal({ cols: 50, rows: 10, allowProposedApi: true });
     const links = trackLinkTargets(term);

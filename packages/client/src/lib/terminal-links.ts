@@ -27,7 +27,8 @@ export function trackLinkTargets(
 ): LinkTargets {
   const seen = new Set<string>();
   const handler = term.parser.registerOscHandler(OSC_HYPERLINK, (data) => {
-    const uri = data.slice(data.indexOf(";") + 1);
+    const paramsEnd = data.indexOf(";");
+    const uri = paramsEnd === -1 ? "" : data.slice(paramsEnd + 1);
     if (uri) {
       seen.delete(uri);
       seen.add(uri);
