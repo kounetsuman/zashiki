@@ -14,5 +14,4 @@ playwright-report/
 .env.local
 
 # コンタミ防止スキャンのローカル専用設定（コミット禁止）
-.githooks/deny-terms.local.txt
 .gitleaks.local.toml

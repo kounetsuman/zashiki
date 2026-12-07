@@ -253,6 +253,7 @@
     "code": "コード",
     "preview": "プレビュー",
     "loadRemoteImage": "{{host}} から画像を読み込む",
+    "wikiLinkMissing": "このリポに「{{target}}」というファイルは見つかりません",
     "remoteDiagram": "この図は {{hosts}} からコンテンツを読み込みます",
     "renderRemoteDiagram": "クリックで描画",
     "mermaidDiagram": "Mermaid 図",
