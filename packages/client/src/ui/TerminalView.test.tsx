@@ -2095,6 +2095,24 @@ describe("TerminalView", () => {
       expect(container.querySelector(".past-screen")).toBeNull();
     });
 
+    it("does not pull the view back down on later output once scrolled up again after the jump", () => {
+      const f = fakeSession();
+      render(<TerminalView session={f.session} />);
+      const term = MockTerminal.instances[0];
+      if (!term) throw new Error("terminal not created");
+      term.buffer.active.viewportY = 120;
+      term.buffer.active.baseY = 400;
+      act(() => term.emitScroll());
+      const tag = document.querySelector<HTMLButtonElement>(".past-screen-tag");
+      if (!tag) throw new Error("tag not shown");
+      fireEvent.click(tag);
+      const jumps = term.scrollToBottomSmoothness.length;
+
+      act(() => term.emitScroll());
+      act(() => f.emitData("later output\r\n"));
+      expect(term.scrollToBottomSmoothness).toHaveLength(jumps);
+    });
+
     it("clears the mark once typing brings the view back to the latest output", () => {
       const { term, container } = scrolledTo(120, 400);
       act(() => term.emitData("y"));

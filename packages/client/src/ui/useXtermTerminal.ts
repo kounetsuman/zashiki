@@ -195,7 +195,7 @@ export function useXtermTerminal({
     const detachPastePreview = pastePreview.attach(term);
     const detachPastScreen = pastScreen.attach(term, () => {
       restoreRef.current = null;
-      followLatest = true;
+      if (replaysInFlight.current > 0) followLatest = true;
     });
     window.zkImeInputLog = () => imeInputLog.entries();
     const imeInputRecorder =
