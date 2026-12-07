@@ -28,6 +28,7 @@ import {
   paintScreen,
   type ScreenSnapshot,
 } from "../lib/terminal-screen-snapshot.js";
+import { SCROLL_RESTORE_WINDOW_MS } from "../lib/terminal-scroll-memory.js";
 import { wheelDeltaToLines } from "../lib/terminal-wheel.js";
 import { buildTerminalOptions } from "./terminal-options.js";
 import type { XtermRenderer } from "./xterm-renderer.js";
@@ -62,7 +63,7 @@ export interface LoadWait {
 }
 
 /** A replay that never comes (the terminal ended meanwhile) stops holding the live terminal back. */
-const GIVE_UP_MS = 5000;
+const GIVE_UP_MS = SCROLL_RESTORE_WINDOW_MS;
 
 const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock"]);
 

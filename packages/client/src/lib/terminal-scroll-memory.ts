@@ -5,7 +5,7 @@ export interface TerminalViewport {
 }
 
 /** How long after a switch the replayed history may take to reach the remembered line. */
-export const SCROLL_RESTORE_WINDOW_MS = 2000;
+export const SCROLL_RESTORE_WINDOW_MS = 5000;
 
 /**
  * The history line at the top of the viewport, to bring a Cockpit Terminal back to on return so it
