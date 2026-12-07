@@ -157,6 +157,68 @@ describe("TerminalSession", () => {
     ]);
   });
 
+  it("resends a select that control could not send once control reopens", () => {
+    const { control, sockets, session } = setup();
+    session.start(80, 24);
+    sockets[0]?.handlers.onOpen?.();
+    session.select("@1");
+    control.sent.length = 0;
+
+    control.sendResult = false;
+    control.setStatus("closed");
+    session.select("@2");
+    session.select("@3");
+    expect(sentOfType(control, "term.select")).toHaveLength(0);
+
+    control.sendResult = true;
+    control.setStatus("open");
+    expect(sentOfType(control, "term.select")).toEqual([
+      { t: "term.select", termId: "term-1", cockpitTerminalId: "@3" },
+    ]);
+  });
+
+  it("resends the selection after control drops, even when the last send looked delivered", () => {
+    const { control, sockets, session } = setup();
+    session.start(80, 24);
+    sockets[0]?.handlers.onOpen?.();
+    session.select("@2");
+    control.sent.length = 0;
+
+    control.setStatus("closed");
+    control.setStatus("open");
+    expect(sentOfType(control, "term.select")).toEqual([
+      { t: "term.select", termId: "term-1", cockpitTerminalId: "@2" },
+    ]);
+  });
+
+  it("resends a resize that control could not send once control reopens", () => {
+    const { control, sockets, session } = setup();
+    session.start(80, 24);
+    sockets[0]?.handlers.onOpen?.();
+    control.sent.length = 0;
+
+    control.sendResult = false;
+    control.setStatus("closed");
+    session.resize(132, 50);
+
+    control.sendResult = true;
+    control.setStatus("open");
+    expect(sentOfType(control, "term.resize")).toEqual([
+      { t: "term.resize", termId: "term-1", cols: 132, rows: 50 },
+    ]);
+  });
+
+  it("sends nothing extra when control reopens without having dropped", () => {
+    const { control, sockets, session } = setup();
+    session.start(80, 24);
+    sockets[0]?.handlers.onOpen?.();
+    session.select("@2");
+    control.sent.length = 0;
+
+    control.setStatus("open");
+    expect(control.sent).toEqual([]);
+  });
+
   it("select remembers the window and carries it over to term.open on reconnect", () => {
     const { control, sockets, session } = setup();
     session.start(80, 24);
