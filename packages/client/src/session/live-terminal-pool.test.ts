@@ -133,4 +133,16 @@ describe("LiveTerminalPool", () => {
     pool.markLive("a");
     expect(pool.isLive("a")).toBe(true);
   });
+
+  it("keeps no terminal again once let go for a crashed view, until it is closed", () => {
+    const { pool, sessions, ids } = setup();
+    pool.show("a");
+    pool.forget("a");
+    pool.show("a");
+    expect(ids()).toEqual([]);
+    expect(sessions).toHaveLength(1);
+    pool.keepOnly(new Set());
+    pool.show("a");
+    expect(sessions).toHaveLength(2);
+  });
 });

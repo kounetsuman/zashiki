@@ -33,6 +33,7 @@ interface Entry {
  */
 export class LiveTerminalPool {
   private readonly entries = new Map<string, Entry>();
+  private readonly forgotten = new Set<string>();
   private snapshot: readonly LiveTerminal[] = [];
   private shown: string | null = null;
   private budgetBytes = Number.POSITIVE_INFINITY;
@@ -66,6 +67,7 @@ export class LiveTerminalPool {
       this.releaseOverBudget(false);
       return;
     }
+    if (this.forgotten.has(cockpitTerminalId)) return;
     const session = this.options.createSession();
     session.select(cockpitTerminalId);
     this.entries.set(cockpitTerminalId, {
@@ -107,6 +109,9 @@ export class LiveTerminalPool {
 
   /** Lets go of every kept terminal not in `cockpitTerminalIds`. */
   keepOnly(cockpitTerminalIds: ReadonlySet<string>): void {
+    for (const id of [...this.forgotten]) {
+      if (!cockpitTerminalIds.has(id)) this.forgotten.delete(id);
+    }
     const gone = [...this.entries.keys()].filter(
       (id) => !cockpitTerminalIds.has(id),
     );
@@ -114,8 +119,9 @@ export class LiveTerminalPool {
     if (gone.length > 0) this.publish();
   }
 
-  /** Lets go of `cockpitTerminalId`, as when its view can no longer draw it. */
+  /** Lets go of `cockpitTerminalId` for as long as it exists, as when its view can no longer draw it. */
   forget(cockpitTerminalId: string): void {
+    this.forgotten.add(cockpitTerminalId);
     if (!this.entries.has(cockpitTerminalId)) return;
     this.release(cockpitTerminalId);
     this.publish();
