@@ -15,6 +15,7 @@ import {
   DEFAULT_DASHBOARD_SETTINGS,
   DEFAULT_FILE_SIZE_LIMITS,
   DEFAULT_FOOTER_THRESHOLDS,
+  DEFAULT_LIVE_TERMINAL_MEMORY_PERCENT,
   DEFAULT_NOTIFICATION_SETTINGS,
   type ServerMessage,
 } from "@zashiki/shared";
@@ -368,6 +369,8 @@ describe("App", () => {
         memoEnabled: false,
         dashboard: DEFAULT_DASHBOARD_SETTINGS,
         fileSizeLimits: DEFAULT_FILE_SIZE_LIMITS,
+        liveTerminalMemoryPercent: DEFAULT_LIVE_TERMINAL_MEMORY_PERCENT,
+        machineMemoryBytes: null,
       }),
     );
     expect(i18n.language).toBe("en");
@@ -1234,6 +1237,8 @@ describe("App", () => {
       memoEnabled: false,
       dashboard: DEFAULT_DASHBOARD_SETTINGS,
       fileSizeLimits: DEFAULT_FILE_SIZE_LIMITS,
+      liveTerminalMemoryPercent: DEFAULT_LIVE_TERMINAL_MEMORY_PERCENT,
+      machineMemoryBytes: null,
     });
     act(() => control.emit(configSync(false)));
     expect(notifier.isEnabled()).toBe(false);
@@ -2005,6 +2010,8 @@ describe("App dashboard on launch", () => {
     notifications: DEFAULT_NOTIFICATION_SETTINGS,
     dashboard,
     fileSizeLimits: DEFAULT_FILE_SIZE_LIMITS,
+    liveTerminalMemoryPercent: DEFAULT_LIVE_TERMINAL_MEMORY_PERCENT,
+    machineMemoryBytes: null,
   });
 
   it("puts the configured page in front of the cockpit once the settings arrive, and Escape dismisses it", async () => {

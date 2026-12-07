@@ -3,6 +3,7 @@ import {
   dashboardSettingsSchema,
   fileSizeLimitsSchema,
   footerThresholdsSchema,
+  liveTerminalMemoryPercentSchema,
   notificationSettingsSchema,
 } from "./config.js";
 import { notificationSchema } from "./notifications.js";
@@ -394,6 +395,15 @@ export const configSetFileSizeLimitsSchema = z.object({
 });
 
 /**
+ * Share of the machine's memory for terminals kept live in the background, from SETTINGS. The server
+ * persists it to config.json and distributes config.sync.
+ */
+export const configSetLiveTerminalMemoryPercentSchema = z.object({
+  t: z.literal("config.setLiveTerminalMemoryPercent"),
+  liveTerminalMemoryPercent: liveTerminalMemoryPercentSchema,
+});
+
+/**
  * Install zashiki's Claude Code hooks + statusLine into ~/.claude/settings.json (first-run wizard
  * or SETTINGS). Idempotent; the server broadcasts the resulting `hooks.status`.
  */
@@ -487,6 +497,7 @@ export const clientMessageSchema = z.discriminatedUnion("t", [
   configSetNotificationsSchema,
   configSetDashboardSchema,
   configSetFileSizeLimitsSchema,
+  configSetLiveTerminalMemoryPercentSchema,
   hooksRegisterSchema,
   hooksUnregisterSchema,
   updateCheckSchema,
@@ -603,6 +614,16 @@ export const configSyncSchema = z.object({
   dashboard: dashboardSettingsSchema,
   /** How large a file the Viewer opens (defaults to 20 MiB / 200 MiB; omitted by old servers). */
   fileSizeLimits: fileSizeLimitsSchema,
+  /** Share of this machine's memory for terminals kept live in the background (defaults to 5; omitted by old servers). */
+  liveTerminalMemoryPercent: liveTerminalMemoryPercentSchema,
+  /** This machine's physical memory in bytes (null when the server cannot tell; omitted by old servers). */
+  machineMemoryBytes: z
+    .number()
+    .int()
+    .positive()
+    .nullable()
+    .catch(null)
+    .default(null),
 });
 
 /**

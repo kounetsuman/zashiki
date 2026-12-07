@@ -49,6 +49,8 @@ pub struct ConfigView {
     pub dashboard: crate::protocol::DashboardSettings,
     /// How large a file the Viewer opens (SETTINGS); `/api/file` refuses a read over `max_bytes`.
     pub file_size_limits: crate::protocol::FileSizeLimits,
+    /// Share of the machine's memory for terminals kept live in the background (SETTINGS).
+    pub live_terminal_memory_percent: crate::protocol::LiveTerminalMemoryPercent,
 }
 
 /// An immediate re-evaluation request to the poller. If `reply` is present, the
@@ -501,6 +503,39 @@ mod tests {
             assert_eq!(msg["fileSizeLimits"]["maxBytes"], 200 * MIB); // over the ceiling
             let c = crate::config::read_config(&path);
             assert_eq!(c.file_size_limits.confirm_bytes, 4 * MIB);
+            assert!(c.notify_sound); // existing fields are preserved
+        }
+
+        /// config.setLiveTerminalMemoryPercent: persists the percent clamped into range (preserving
+        /// existing fields) and broadcasts config.sync with it and the machine's memory.
+        #[tokio::test]
+        async fn config_set_live_terminal_memory_percent_writes_clamped_value_and_broadcasts() {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("config.json");
+            std::fs::write(&path, r#"{"notifySound": true}"#).unwrap();
+            let port = serve(services_with_config_path(path.clone())).await;
+            let mut ws = connect(port).await;
+
+            send(
+                &mut ws,
+                serde_json::json!({
+                    "t": "config.setLiveTerminalMemoryPercent",
+                    "liveTerminalMemoryPercent": 90
+                }),
+            )
+            .await;
+
+            let msg = next_json(&mut ws)
+                .await
+                .expect("config.sync should follow config.setLiveTerminalMemoryPercent");
+            assert_eq!(msg["t"], "config.sync");
+            assert_eq!(msg["liveTerminalMemoryPercent"], 50);
+            assert_eq!(
+                msg["machineMemoryBytes"].as_u64(),
+                crate::machine_memory::machine_memory_bytes()
+            );
+            let c = crate::config::read_config(&path);
+            assert_eq!(c.live_terminal_memory_percent.get(), 50);
             assert!(c.notify_sound); // existing fields are preserved
         }
 

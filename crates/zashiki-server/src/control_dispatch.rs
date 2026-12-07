@@ -188,6 +188,27 @@ pub(crate) async fn handle_client_message(
             }
             true
         }
+        // Persist the clamped share of memory for background terminals and broadcast config.sync.
+        ClientMessage::ConfigSetLiveTerminalMemoryPercent { live_terminal_memory_percent } => {
+            if let Some(path) = &services.config_path {
+                let percent = crate::protocol::LiveTerminalMemoryPercent::clamped(
+                    live_terminal_memory_percent,
+                );
+                if let Err(e) =
+                    crate::config::write_config_live_terminal_memory_percent(path, percent)
+                {
+                    return report_error(
+                        socket,
+                        &services.hub,
+                        "config_write_failed",
+                        &format!("config の書き込みに失敗しました: {e}"),
+                    )
+                    .await;
+                }
+                services.hub.publish_config(crate::config::read_config(path));
+            }
+            true
+        }
         // Install/remove zashiki's Claude Code integration in ~/.claude/settings.json, then broadcast
         // the fresh status to every connection.
         ClientMessage::HooksRegister => apply_hooks_change(socket, services, true).await,

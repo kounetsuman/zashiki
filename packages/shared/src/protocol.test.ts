@@ -7,6 +7,7 @@ import {
   DEFAULT_DASHBOARD_SETTINGS,
   DEFAULT_FILE_SIZE_LIMITS,
   DEFAULT_FOOTER_THRESHOLDS,
+  DEFAULT_LIVE_TERMINAL_MEMORY_PERCENT,
   DEFAULT_NOTIFICATION_SETTINGS,
 } from "./config.js";
 import {
@@ -342,6 +343,12 @@ describe("clientMessageSchema", () => {
         fileSizeLimits: { confirmBytes: 1_048_576, maxBytes: 2_097_152 },
       },
     ],
+    [
+      {
+        t: "config.setLiveTerminalMemoryPercent",
+        liveTerminalMemoryPercent: 12,
+      },
+    ],
     [{ t: "update.check" }],
     [{ t: "update.perform" }],
     [{ t: "account.refresh", restartSessions: true }],
@@ -483,6 +490,8 @@ describe("serverMessageSchema", () => {
         notifications: DEFAULT_NOTIFICATION_SETTINGS,
         dashboard: DEFAULT_DASHBOARD_SETTINGS,
         fileSizeLimits: DEFAULT_FILE_SIZE_LIMITS,
+        liveTerminalMemoryPercent: DEFAULT_LIVE_TERMINAL_MEMORY_PERCENT,
+        machineMemoryBytes: 34_359_738_368,
       },
     ],
     [
@@ -523,6 +532,8 @@ describe("serverMessageSchema", () => {
           frequency: "once_per_day",
         },
         fileSizeLimits: { confirmBytes: 5_242_880, maxBytes: 52_428_800 },
+        liveTerminalMemoryPercent: 20,
+        machineMemoryBytes: null,
       },
     ],
     [{ t: "update.check.result", status: "available", version: "0.2.0" }],
@@ -576,7 +587,7 @@ describe("serverMessageSchema", () => {
     });
   });
 
-  it("defaults omitted config.sync updateCheck/language/accountUsage/memoEnabled/editor/footerThresholds/notifications/dashboard/fileSizeLimits (compatible with old servers)", () => {
+  it("defaults omitted config.sync updateCheck/language/accountUsage/memoEnabled/editor/footerThresholds/notifications/dashboard/fileSizeLimits/liveTerminalMemoryPercent/machineMemoryBytes (compatible with old servers)", () => {
     expect(
       serverMessageSchema.parse({
         t: "config.sync",
@@ -594,6 +605,8 @@ describe("serverMessageSchema", () => {
       notifications: DEFAULT_NOTIFICATION_SETTINGS,
       dashboard: DEFAULT_DASHBOARD_SETTINGS,
       fileSizeLimits: DEFAULT_FILE_SIZE_LIMITS,
+      liveTerminalMemoryPercent: DEFAULT_LIVE_TERMINAL_MEMORY_PERCENT,
+      machineMemoryBytes: null,
     });
   });
 

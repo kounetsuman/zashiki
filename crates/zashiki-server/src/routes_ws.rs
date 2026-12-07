@@ -249,6 +249,7 @@ mod ws_control_tests {
                 notifications: Default::default(),
                 dashboard: Default::default(),
                 file_size_limits: Default::default(),
+                live_terminal_memory_percent: Default::default(),
             },
             vec![],
             snapshot("@1"),

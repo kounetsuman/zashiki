@@ -18,7 +18,7 @@ use crate::control::{ConfigView, ControlHub};
 use crate::protocol::{
     DashboardFrequency, DashboardSettings, DashboardShowOn, ElapsedBands, FileSizeLimits,
     FooterBand, FooterThresholds, NotificationSettings, NotifyCategories, NotifyCategoryPref, SoundPreset,
-    TokenBands, UsageBands,
+    LiveTerminalMemoryPercent, TokenBands, UsageBands,
 };
 
 /// Polling interval for config watching.
@@ -64,7 +64,19 @@ fn parse_config(input: Option<&serde_json::Value>) -> ConfigView {
         notifications: parse_notifications(obj),
         dashboard: parse_dashboard(obj),
         file_size_limits: parse_file_size_limits(obj),
+        live_terminal_memory_percent: parse_live_terminal_memory_percent(obj),
     }
+}
+
+/// Parse `liveTerminalMemoryPercent`. A whole number is clamped into range (one too large for i64
+/// clamps to the maximum); anything else falls back to the default.
+fn parse_live_terminal_memory_percent(
+    obj: Option<&serde_json::Map<String, serde_json::Value>>,
+) -> LiveTerminalMemoryPercent {
+    obj.and_then(|o| o.get("liveTerminalMemoryPercent"))
+        .and_then(|v| v.as_i64().or_else(|| v.as_u64().map(|_| i64::MAX)))
+        .map(LiveTerminalMemoryPercent::clamped)
+        .unwrap_or_default()
 }
 
 /// Parse `fileSizeLimits`. A size that is not a whole number of bytes in range falls back on its
@@ -274,6 +286,13 @@ pub fn write_config_file_size_limits(
 ) -> std::io::Result<()> {
     let value = serde_json::to_value(limits).unwrap_or(serde_json::Value::Null);
     write_config_field(path, "fileSizeLimits", value)
+}
+
+pub fn write_config_live_terminal_memory_percent(
+    path: &Path,
+    percent: LiveTerminalMemoryPercent,
+) -> std::io::Result<()> {
+    write_config_field(path, "liveTerminalMemoryPercent", serde_json::Value::from(percent.get()))
 }
 
 /// Read the live-applied settings along with whether they were read successfully.
@@ -575,6 +594,38 @@ mod tests {
 
         let c = read_config(&path);
         assert_eq!(c.file_size_limits, limits);
+        assert_eq!(c.language, Some("en".into())); // existing fields are preserved
+    }
+
+    #[test]
+    fn parse_config_live_terminal_memory_percent_defaults_to_5_and_clamps_whole_numbers() {
+        let percent = |v: serde_json::Value| {
+            parse(json!({ "liveTerminalMemoryPercent": v }))
+                .live_terminal_memory_percent
+                .get()
+        };
+        assert_eq!(parse(json!({})).live_terminal_memory_percent.get(), 5);
+        assert_eq!(percent(json!(12)), 12);
+        assert_eq!(percent(json!(0)), 1);
+        assert_eq!(percent(json!(-4)), 1);
+        assert_eq!(percent(json!(80)), 50);
+        assert_eq!(percent(json!(u64::MAX)), 50);
+        assert_eq!(percent(json!(7.5)), 5);
+        assert_eq!(percent(json!("10")), 5);
+        assert_eq!(percent(json!(null)), 5);
+    }
+
+    #[test]
+    fn write_config_live_terminal_memory_percent_round_trips_and_preserves_other_fields() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        std::fs::write(&path, r#"{"language": "en"}"#).unwrap();
+
+        write_config_live_terminal_memory_percent(&path, LiveTerminalMemoryPercent::clamped(20))
+            .unwrap();
+
+        let c = read_config(&path);
+        assert_eq!(c.live_terminal_memory_percent.get(), 20);
         assert_eq!(c.language, Some("en".into())); // existing fields are preserved
     }
 

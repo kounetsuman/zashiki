@@ -16,6 +16,7 @@ import { type Locale, SUPPORTED_LOCALES } from "../i18n/detect.js";
 import { DashboardSettingsField } from "./DashboardSettingsField.js";
 import { FileSizeLimitsField } from "./FileSizeLimitsField.js";
 import { FooterThresholdsField } from "./FooterThresholdsField.js";
+import { LiveTerminalMemoryField } from "./LiveTerminalMemoryField.js";
 import { Modal } from "./Modal.js";
 import { NotificationSettingsField } from "./NotificationSettingsField.js";
 import { OrgAppearanceEditor } from "./OrgAppearanceEditor.js";
@@ -107,6 +108,12 @@ export interface SettingsModalProps {
   fileSizeLimits?: FileSizeLimits;
   /** Persist the Viewer file-size limits (Save). */
   onSaveFileSizeLimits?(limits: FileSizeLimits): void;
+  /** Share of this machine's memory for terminals kept live in the background. Omit (with the handler) to hide the field. */
+  liveTerminalMemoryPercent?: number;
+  /** This machine's physical memory; null when unknown. */
+  machineMemoryBytes?: number | null;
+  /** Persist the share of memory for background terminals (Save). */
+  onSaveLiveTerminalMemoryPercent?(percent: number): void;
   /** Current dashboard page settings. Omit (with the handler) to hide the section. */
   dashboard?: DashboardSettings;
   /** Persist the dashboard page settings (Save). A blank address turns the feature off. */
@@ -189,6 +196,9 @@ export function SettingsModal({
   onSaveEditor,
   fileSizeLimits,
   onSaveFileSizeLimits,
+  liveTerminalMemoryPercent,
+  machineMemoryBytes = null,
+  onSaveLiveTerminalMemoryPercent,
   dashboard,
   onSaveDashboard,
   footerThresholds,
@@ -489,6 +499,14 @@ export function SettingsModal({
                 <FileSizeLimitsField
                   value={fileSizeLimits}
                   onSave={onSaveFileSizeLimits}
+                />
+              )}
+            {onSaveLiveTerminalMemoryPercent !== undefined &&
+              liveTerminalMemoryPercent !== undefined && (
+                <LiveTerminalMemoryField
+                  value={liveTerminalMemoryPercent}
+                  machineMemoryBytes={machineMemoryBytes}
+                  onSave={onSaveLiveTerminalMemoryPercent}
                 />
               )}
             {onSaveDashboard !== undefined && dashboard !== undefined && (

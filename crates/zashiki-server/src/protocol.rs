@@ -252,6 +252,32 @@ impl Default for FileSizeLimits {
     }
 }
 
+/// Share of the machine's memory, in percent, that terminals kept live in the background may use.
+/// Always within `MIN..=MAX`. Mirrors the shared `liveTerminalMemoryPercentSchema`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct LiveTerminalMemoryPercent(u8);
+
+impl LiveTerminalMemoryPercent {
+    pub const MIN: u8 = 1;
+    pub const MAX: u8 = 50;
+    pub const DEFAULT: Self = Self(5);
+
+    pub fn clamped(percent: i64) -> Self {
+        Self(percent.clamp(i64::from(Self::MIN), i64::from(Self::MAX)) as u8)
+    }
+
+    pub fn get(self) -> u8 {
+        self.0
+    }
+}
+
+impl Default for LiveTerminalMemoryPercent {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
 /// Session status-footer material: token totals plus the epoch-ms starting points for live elapsed.
 /// `turn` is measured from the most recent human prompt; `session` from the most recent compaction
 /// (the whole transcript when it was never compacted).
@@ -435,6 +461,10 @@ pub enum ClientMessage {
     /// config.sync, like the dashboard change.
     #[serde(rename = "config.setFileSizeLimits", rename_all = "camelCase")]
     ConfigSetFileSizeLimits { file_size_limits: FileSizeLimits },
+    /// Share of the machine's memory for terminals kept live in the background, from SETTINGS.
+    /// Clamped into range, persisted to config.json and distributed via config.sync.
+    #[serde(rename = "config.setLiveTerminalMemoryPercent", rename_all = "camelCase")]
+    ConfigSetLiveTerminalMemoryPercent { live_terminal_memory_percent: i64 },
     /// Install zashiki's Claude Code hooks + statusLine into ~/.claude/settings.json (first-run
     /// wizard or SETTINGS). Idempotent merge; the resulting hooks.status is broadcast.
     #[serde(rename = "hooks.register")]
@@ -924,6 +954,9 @@ pub enum ServerMessage {
         notifications: NotificationSettings,
         dashboard: DashboardSettings,
         file_size_limits: FileSizeLimits,
+        live_terminal_memory_percent: LiveTerminalMemoryPercent,
+        /// This machine's physical memory in bytes; null when it cannot be read.
+        machine_memory_bytes: Option<u64>,
     },
     /// Full distribution of in-app notifications (to all control connections right after connecting
     /// and on changes; a full replacement, not a diff).
@@ -1580,6 +1613,8 @@ mod tests {
                 confirm_bytes: 5 * 1024 * 1024,
                 max_bytes: 50 * 1024 * 1024,
             },
+            live_terminal_memory_percent: LiveTerminalMemoryPercent::clamped(12),
+            machine_memory_bytes: Some(34_359_738_368),
         };
         let json = concat!(
             r#"{"t":"config.sync","notifySound":true,"updateCheck":true,"language":"ja","accountUsage":false,"memoEnabled":false,"editor":"cursor -g","footerThresholds":"#,
@@ -1588,7 +1623,8 @@ mod tests {
             r#""elapsedMs":{"crit":{"enabled":true,"value":86400000}}},"#,
             r#""notifications":{"enabled":true,"categories":{"waiting":{"notify":true,"sound":true,"soundType":"descend"},"done":{"notify":true,"sound":true,"soundType":"chime"},"subagentStart":{"notify":false,"sound":false,"soundType":"ping"},"subagentEnd":{"notify":false,"sound":false,"soundType":"pong"},"shellStart":{"notify":false,"sound":false,"soundType":"tick"},"shellEnd":{"notify":false,"sound":false,"soundType":"tock"}}},"#,
             r#""dashboard":{"url":"file:///Users/me/board.html","showOn":"both","frequency":"once_per_day"},"#,
-            r#""fileSizeLimits":{"confirmBytes":5242880,"maxBytes":52428800}"#,
+            r#""fileSizeLimits":{"confirmBytes":5242880,"maxBytes":52428800},"#,
+            r#""liveTerminalMemoryPercent":12,"machineMemoryBytes":34359738368"#,
             r#"}"#
         );
         assert_eq!(to_json(&msg), json);
@@ -1608,6 +1644,8 @@ mod tests {
             notifications: NotificationSettings::default(),
             dashboard: DashboardSettings::default(),
             file_size_limits: FileSizeLimits::default(),
+            live_terminal_memory_percent: LiveTerminalMemoryPercent::default(),
+            machine_memory_bytes: None,
         };
         let json = concat!(
             r#"{"t":"config.sync","notifySound":true,"updateCheck":false,"language":null,"accountUsage":true,"memoEnabled":true,"editor":null,"footerThresholds":"#,
@@ -1616,7 +1654,8 @@ mod tests {
             r#""elapsedMs":{"crit":{"enabled":true,"value":86400000}}},"#,
             r#""notifications":{"enabled":true,"categories":{"waiting":{"notify":true,"sound":true,"soundType":"descend"},"done":{"notify":true,"sound":true,"soundType":"chime"},"subagentStart":{"notify":false,"sound":false,"soundType":"ping"},"subagentEnd":{"notify":false,"sound":false,"soundType":"pong"},"shellStart":{"notify":false,"sound":false,"soundType":"tick"},"shellEnd":{"notify":false,"sound":false,"soundType":"tock"}}},"#,
             r#""dashboard":{"url":"","showOn":"launch","frequency":"every_time"},"#,
-            r#""fileSizeLimits":{"confirmBytes":20971520,"maxBytes":209715200}"#,
+            r#""fileSizeLimits":{"confirmBytes":20971520,"maxBytes":209715200},"#,
+            r#""liveTerminalMemoryPercent":5,"machineMemoryBytes":null"#,
             r#"}"#
         );
         assert_eq!(to_json(&msg), json);
@@ -1681,6 +1720,27 @@ mod tests {
             }
         );
         assert_eq!(to_json(&msg), json);
+    }
+
+    #[test]
+    fn config_set_live_terminal_memory_percent_roundtrips_and_matches_wire() {
+        let json = r#"{"t":"config.setLiveTerminalMemoryPercent","liveTerminalMemoryPercent":12}"#;
+        let msg: ClientMessage = serde_json::from_str(json).unwrap();
+        assert_eq!(
+            msg,
+            ClientMessage::ConfigSetLiveTerminalMemoryPercent { live_terminal_memory_percent: 12 }
+        );
+        assert_eq!(to_json(&msg), json);
+    }
+
+    #[test]
+    fn live_terminal_memory_percent_defaults_to_5_and_clamps_into_1_to_50() {
+        assert_eq!(LiveTerminalMemoryPercent::default().get(), 5);
+        assert_eq!(LiveTerminalMemoryPercent::clamped(12).get(), 12);
+        assert_eq!(LiveTerminalMemoryPercent::clamped(0).get(), 1);
+        assert_eq!(LiveTerminalMemoryPercent::clamped(-7).get(), 1);
+        assert_eq!(LiveTerminalMemoryPercent::clamped(51).get(), 50);
+        assert_eq!(LiveTerminalMemoryPercent::clamped(i64::MAX).get(), 50);
     }
 
     #[test]

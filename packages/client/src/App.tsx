@@ -6,6 +6,7 @@ import {
   type DashboardSettings,
   DEFAULT_FILE_SIZE_LIMITS,
   DEFAULT_FOOTER_THRESHOLDS,
+  DEFAULT_LIVE_TERMINAL_MEMORY_PERCENT,
   DEFAULT_NOTIFICATION_SETTINGS,
   type FileSizeLimits,
   type FooterThresholds,
@@ -326,6 +327,11 @@ export function App({
     useState<DashboardSettings | null>(null);
   const [fileSizeLimits, setFileSizeLimits] = useState<FileSizeLimits>(
     DEFAULT_FILE_SIZE_LIMITS,
+  );
+  const [liveTerminalMemoryPercent, setLiveTerminalMemoryPercent] =
+    useState<number>(DEFAULT_LIVE_TERMINAL_MEMORY_PERCENT);
+  const [machineMemoryBytes, setMachineMemoryBytes] = useState<number | null>(
+    null,
   );
   const [accountUsageModalOpen, setAccountUsageModalOpen] = useState(false);
   const [hooksStatus, setHooksStatus] = useState<HooksStatusMessage | null>(
@@ -1173,6 +1179,8 @@ export function App({
       setFooterThresholds(m.footerThresholds);
       setDashboardSettings(m.dashboard);
       setFileSizeLimits(m.fileSizeLimits);
+      setLiveTerminalMemoryPercent(m.liveTerminalMemoryPercent);
+      setMachineMemoryBytes(m.machineMemoryBytes);
       // Apply the display language if the config file has one (unset = null keeps browser detection).
       if (m.language) void i18n.changeLanguage(m.language);
     });
@@ -1242,6 +1250,17 @@ export function App({
     (limits: FileSizeLimits): void => {
       setFileSizeLimits(limits);
       control.send({ t: "config.setFileSizeLimits", fileSizeLimits: limits });
+    },
+    [control],
+  );
+
+  const saveLiveTerminalMemoryPercent = useCallback(
+    (percent: number): void => {
+      setLiveTerminalMemoryPercent(percent);
+      control.send({
+        t: "config.setLiveTerminalMemoryPercent",
+        liveTerminalMemoryPercent: percent,
+      });
     },
     [control],
   );
@@ -1844,6 +1863,9 @@ export function App({
           onSaveDashboard={saveDashboard}
           fileSizeLimits={fileSizeLimits}
           onSaveFileSizeLimits={saveFileSizeLimits}
+          liveTerminalMemoryPercent={liveTerminalMemoryPercent}
+          machineMemoryBytes={machineMemoryBytes}
+          onSaveLiveTerminalMemoryPercent={saveLiveTerminalMemoryPercent}
           onSaveFooterThresholds={saveFooterThresholds}
           stallRules={stallRules}
           onSaveStallRules={saveStallRules}
