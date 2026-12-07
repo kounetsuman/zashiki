@@ -84,4 +84,11 @@ describe("resolveWikiLink", () => {
     expect(resolveWikiLink("A", "c.md", files)).toBe("notes/a.md");
     expect(resolveWikiLink("b", "c.md", [...files, "B.md"])).toBe("other/b.md");
   });
+
+  it("matches a name whose accented letters are stored decomposed, returning the path as listed", () => {
+    const stored = `notes/${"ガイド".normalize("NFD")}.md`;
+    expect(resolveWikiLink("ガイド".normalize("NFC"), "c.md", [stored])).toBe(
+      stored,
+    );
+  });
 });

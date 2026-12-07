@@ -42,26 +42,44 @@ function pickClosest(
   );
 }
 
+const composed = new WeakMap<readonly string[], Map<string, string>>();
+
+/** Each listed path keyed by its composed form, built once per list. */
+function composedPaths(relPaths: readonly string[]): Map<string, string> {
+  let byComposed = composed.get(relPaths);
+  if (byComposed === undefined) {
+    byComposed = new Map(relPaths.map((path) => [path.normalize("NFC"), path]));
+    composed.set(relPaths, byComposed);
+  }
+  return byComposed;
+}
+
 /**
  * The repo-relative path a wiki link target names, among `relPaths`: `target.md` is tried before
  * `target` itself, and a target with folders matches the end of the path. A file
  * in the linking file's own folder wins, then the shallowest path; the case as written wins over
- * a match that ignores case.
+ * a match that ignores case. Names compare in composed Unicode, as macOS may store them decomposed.
  */
 export function resolveWikiLink(
   target: string,
   fromRelPath: string,
   relPaths: readonly string[],
 ): string | null {
-  for (const suffix of [`${target}.md`, target]) {
-    const exact = relPaths.filter((path) => endsAtSegment(path, suffix));
-    if (exact.length > 0) return pickClosest(exact, fromRelPath);
+  const listed = composedPaths(relPaths);
+  const paths = [...listed.keys()];
+  const from = fromRelPath.normalize("NFC");
+  const name = target.normalize("NFC");
+  const found = (path: string | null) =>
+    path === null ? null : (listed.get(path) ?? null);
+  for (const suffix of [`${name}.md`, name]) {
+    const exact = paths.filter((path) => endsAtSegment(path, suffix));
+    if (exact.length > 0) return found(pickClosest(exact, from));
   }
-  for (const suffix of [`${target}.md`, target].map((s) => s.toLowerCase())) {
-    const loose = relPaths.filter((path) =>
+  for (const suffix of [`${name}.md`, name].map((s) => s.toLowerCase())) {
+    const loose = paths.filter((path) =>
       endsAtSegment(path.toLowerCase(), suffix),
     );
-    if (loose.length > 0) return pickClosest(loose, fromRelPath);
+    if (loose.length > 0) return found(pickClosest(loose, from));
   }
   return null;
 }
