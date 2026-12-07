@@ -361,16 +361,16 @@ export function useXtermTerminal({
       }
     };
     const onReplayEnd = (replayedId?: string): void => {
-      const restore = restoreRef.current;
-      // The line left at had nothing below it yet: there is no newer output to hold the view above.
-      if (restore && term.buffer.active.baseY <= restore.line) {
-        restoreRef.current = null;
-      }
       if (
         replayedId !== undefined &&
         replayedId !== shownCockpitTerminalId.current
       ) {
         return;
+      }
+      const restore = restoreRef.current;
+      // The line left at had nothing below it yet: there is no newer output to hold the view above.
+      if (restore && term.buffer.active.baseY <= restore.line) {
+        restoreRef.current = null;
       }
       redraw = "ended";
       redrawFor = shownCockpitTerminalId.current;

@@ -621,6 +621,20 @@ describe("TerminalView", () => {
       expect(term.scrollToLineArg).toBe(50);
     });
 
+    it("keeps a terminal's line through the end of another terminal's replay arriving first", async () => {
+      const { f, term, switchTo } = renderTerminal("a");
+      leaveAt(term, 400, 400);
+      switchTo("b");
+      switchTo("a");
+      leaveAt(term, 0, 100);
+      await act(async () => {
+        f.emitData(`${REPLAY}\x1b]7790;end;b\x07`);
+      });
+      leaveAt(term, 0, 500);
+      f.emitData(REPLAY);
+      expect(term.scrollToLineArg).toBe(400);
+    });
+
     it("keeps following the latest output for a terminal left at the bottom", () => {
       const { f, term, switchTo } = renderTerminal("a");
       leaveAt(term, 400, 400);
