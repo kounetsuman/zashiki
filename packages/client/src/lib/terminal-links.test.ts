@@ -125,9 +125,15 @@ describe("wrappedLinkOf", () => {
     expect(wrappedLinkOf(selection, uris)).toBeNull();
   });
 
+  it("prefers the link the selection spells out in full over longer links it starts", () => {
+    const longer = `${URL_A}2`;
+    expect(wrappedLinkOf(wrapped, [longer, URL_A])).toBe(URL_A);
+  });
+
   it("returns null when the selection fits more than one link (ambiguous)", () => {
     const longer = `${URL_A}/more`;
-    expect(wrappedLinkOf(wrapped, [URL_A, longer])).toBeNull();
+    const start = `${URL_A.slice(0, 40)}\n  ${URL_A.slice(40, 50)}`;
+    expect(wrappedLinkOf(start, [URL_A, longer])).toBeNull();
   });
 });
 
