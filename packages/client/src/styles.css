@@ -2446,18 +2446,6 @@ textarea {
   white-space: nowrap;
 }
 
-.account-usage-mode {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 0;
-  border: none;
-  background: none;
-  color: inherit;
-  cursor: pointer;
-  font: inherit;
-}
-
 .account-usage-cell {
   display: inline-flex;
   flex-direction: column;

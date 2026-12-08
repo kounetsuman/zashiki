@@ -347,7 +347,6 @@
       "turn": "turn",
       "session": "session",
       "percentRemaining": "{{percent}}% · {{time}} left",
-      "percentElapsed": "{{percent}}% · {{time}} elapsed",
       "percentStale": "{{percent}}% · stale",
       "tokensTitle": "Tokens the API touched — this turn / this session",
       "agents": "agents",
@@ -367,10 +366,7 @@
       "weekTitle": "Claude Code current week usage",
       "enableTitle": "Show Claude Code account usage (click to enable)",
       "resetsAt": "until {{time}}",
-      "lastUpdated": "updated {{time}}",
-      "modeRemaining": "remaining",
-      "modeElapsed": "elapsed",
-      "modeToggleTitle": "Toggle usage time — remaining / elapsed (now: {{mode}})"
+      "lastUpdated": "updated {{time}}"
     },
     "links": {
       "title": "Links in this session",
