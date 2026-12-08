@@ -257,8 +257,32 @@ struct Held {
 /// A line read before the chain reached it, kept in case a line older than it names it as parent.
 struct Passed {
     message_id: Option<String>,
-    next: Vec<String>,
+    next: Next,
     held: Held,
+}
+
+/// What continues the chain below a line.
+enum Next {
+    Parent(String),
+    /// A compaction: its logical parent if that line was written, else the newest preserved line.
+    Compaction { logical: Option<String>, preserved: Vec<String> },
+    End,
+}
+
+impl Next {
+    fn of(line: &Line) -> Self {
+        if let Some(parent) = line.parent_uuid.as_deref() {
+            return Next::Parent(parent.to_string());
+        }
+        if !is_compact_boundary(line) {
+            return Next::End;
+        }
+        let preserved = line.compact_metadata.as_ref().and_then(|m| m.preserved_messages.as_ref());
+        Next::Compaction {
+            logical: line.logical_parent_uuid.as_deref().map(str::to_string),
+            preserved: preserved.map(|p| p.all_uuids.iter().map(|u| u.to_string()).collect()).unwrap_or_default(),
+        }
+    }
 }
 
 /// Follows the conversation through transcript lines fed newest first.
@@ -267,28 +291,13 @@ pub(crate) struct ConversationWalk {
     started: bool,
     /// The uuids that continue the chain; the first of them met wins.
     wanted: HashSet<String>,
+    /// Where a compaction waiting for its logical parent is, and the lines it preserved.
+    preserved_if_no_logical: Option<(u64, Vec<String>)>,
     chain_message_ids: HashSet<String>,
     replies_by_message: HashMap<String, Vec<Held>>,
     results_by_parent: HashMap<String, Vec<Held>>,
     passed: HashMap<String, Passed>,
     found: Vec<(u64, ConversationItem)>,
-}
-
-/// The uuids that may continue the chain below a line.
-fn next_uuids(line: &Line) -> Vec<String> {
-    if let Some(parent) = line.parent_uuid.as_deref() {
-        return vec![parent.to_string()];
-    }
-    if !is_compact_boundary(line) {
-        return Vec::new();
-    }
-    let preserved = line
-        .compact_metadata
-        .as_ref()
-        .and_then(|m| m.preserved_messages.as_ref())
-        .map(|p| p.all_uuids.as_slice())
-        .unwrap_or_default();
-    line.logical_parent_uuid.iter().chain(preserved).map(|u| u.to_string()).collect()
 }
 
 impl ConversationWalk {
@@ -311,7 +320,7 @@ impl ConversationWalk {
         let message_id = line.message.as_ref().and_then(|m| m.id.as_deref()).map(str::to_string);
         let held = |items| Held { offset, uuid: uuid.to_string(), items };
         if self.wanted.contains(uuid) {
-            self.join_chain(message_id, held(items), next_uuids(&line));
+            self.join_chain(Passed { message_id, next: Next::of(&line), held: held(items) }, false);
             return;
         }
         let unclaimed = match (role, message_id.as_deref(), line.parent_uuid.as_deref()) {
@@ -330,31 +339,63 @@ impl ConversationWalk {
             }
             _ => items,
         };
-        let passed = Passed { message_id, next: next_uuids(&line), held: held(unclaimed) };
+        let passed = Passed { message_id, next: Next::of(&line), held: held(unclaimed) };
         self.passed.insert(uuid.to_string(), passed);
     }
 
-    /// Adds a line to the chain, then any lines read earlier that continue it.
-    fn join_chain(&mut self, mut message_id: Option<String>, mut held: Held, mut next: Vec<String>) {
+    /// Adds a line to the chain, then any lines read earlier that continue it. With `all_read`, every
+    /// line of the transcript has been fed, so a compaction's logical parent is known to be missing.
+    fn join_chain(&mut self, mut line: Passed, all_read: bool) {
         loop {
             self.wanted.clear();
-            if let Some(id) = message_id {
+            self.preserved_if_no_logical = None;
+            if let Some(id) = line.message_id {
                 for reply in self.replies_by_message.remove(&id).unwrap_or_default() {
                     self.keep_with_results(reply);
                 }
                 self.chain_message_ids.insert(id);
             }
-            self.keep_with_results(held);
-            let passed = match next.as_slice() {
-                [parent] => self.passed.remove(parent),
-                _ => None,
+            let offset = line.held.offset;
+            self.keep_with_results(line.held);
+            let below = match line.next {
+                Next::Parent(parent) => self.passed.remove(&parent).or_else(|| {
+                    self.wanted.insert(parent);
+                    None
+                }),
+                Next::Compaction { logical, preserved } if all_read => {
+                    let logical = logical.filter(|uuid| self.passed_before(uuid, offset));
+                    let below = logical.or_else(|| self.newest_passed_before(&preserved, offset));
+                    below.and_then(|uuid| self.passed.remove(&uuid))
+                }
+                Next::Compaction { logical: Some(logical), preserved } if !self.passed.contains_key(&logical) => {
+                    self.wanted.insert(logical);
+                    self.preserved_if_no_logical = Some((offset, preserved));
+                    None
+                }
+                Next::Compaction { preserved, .. } => {
+                    self.wanted.extend(preserved);
+                    None
+                }
+                Next::End => None,
             };
-            let Some(passed) = passed else {
-                self.wanted.extend(next);
+            let Some(below) = below else {
                 return;
             };
-            Passed { message_id, held, next } = passed;
+            line = below;
         }
+    }
+
+    fn passed_before(&self, uuid: &str, offset: u64) -> bool {
+        self.passed.get(uuid).is_some_and(|p| p.held.offset < offset)
+    }
+
+    fn newest_passed_before(&self, uuids: &[String], offset: u64) -> Option<String> {
+        uuids
+            .iter()
+            .filter_map(|uuid| self.passed.get(uuid).map(|p| (p.held.offset, uuid)))
+            .filter(|(at, _)| *at < offset)
+            .max_by_key(|(at, _)| *at)
+            .map(|(_, uuid)| uuid.clone())
     }
 
     fn keep_with_results(&mut self, held: Held) {
@@ -366,6 +407,12 @@ impl ConversationWalk {
 
     /// The conversation, oldest first.
     pub(crate) fn finish(mut self) -> Vec<ConversationItem> {
+        if let Some((offset, preserved)) = self.preserved_if_no_logical.take() {
+            let below = self.newest_passed_before(&preserved, offset);
+            if let Some(below) = below.and_then(|uuid| self.passed.remove(&uuid)) {
+                self.join_chain(below, true);
+            }
+        }
         self.found.sort_by_key(|(offset, _)| *offset);
         self.found.into_iter().map(|(_, item)| item).collect()
     }
@@ -553,6 +600,19 @@ mod tests {
         let items = conversation_of(&text);
         assert_eq!(texts(&items), vec!["before", "old answer", "", "after"]);
         assert_eq!(items[2].kind, ConversationItemKind::Compact);
+    }
+
+    #[test]
+    fn a_compaction_continues_through_its_logical_parent_even_when_preserved_lines_come_after_it() {
+        let text = transcript(&[
+            prompt("p1", None, "before"),
+            reply("a1", "p1", "m1", "old answer"),
+            prompt("p8", Some("a1"), "left behind"),
+            reply("a8", "p8", "m8", "left behind answer"),
+            compact_boundary("b1", Some("a1"), &["p8", "a8"]),
+            prompt("p2", Some("b1"), "after"),
+        ]);
+        assert_eq!(texts(&conversation_of(&text)), vec!["before", "old answer", "", "after"]);
     }
 
     #[test]
