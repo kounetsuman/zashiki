@@ -132,7 +132,9 @@ fn is_written_by_claude_code(line: &Line) -> bool {
 fn typed_prompt(text: &str) -> String {
     static COMMAND: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<command-name>([^<]*)</command-name>").unwrap());
     static ARGS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)<command-args>(.*?)</command-args>").unwrap());
-    let Some(command) = COMMAND.captures(text) else {
+    let start = text.trim_start();
+    let is_command = start.starts_with("<command-message>") || start.starts_with("<command-name>");
+    let Some(command) = COMMAND.captures(text).filter(|_| is_command) else {
         return strip_command_tags(text).trim().to_string();
     };
     let args = ARGS.captures(text).map_or("", |c| c.get(1).map_or("", |m| m.as_str().trim()));
@@ -697,6 +699,14 @@ mod tests {
             prompt("c2", Some("c1"), "<command-name>/clear</command-name><command-message>clear</command-message><command-args></command-args>"),
         ]);
         assert_eq!(texts(&conversation_of(&text)), vec!["/loop 5m check CI", "/clear"]);
+    }
+
+    #[test]
+    fn a_prompt_quoting_a_command_tag_is_kept_whole() {
+        let typed = "why does this line show up?\n{\"content\":\"<command-name>/loop</command-name><command-args>5m</command-args>\"}";
+        let text = transcript(&[prompt("p1", None, typed)]);
+        assert_eq!(texts(&conversation_of(&text)), vec![strip_command_tags(typed).trim()]);
+        assert!(conversation_of(&text)[0].text.starts_with("why does this line show up?"));
     }
 
     #[test]
