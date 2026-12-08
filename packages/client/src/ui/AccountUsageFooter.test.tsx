@@ -90,6 +90,17 @@ describe("AccountUsageFooter", () => {
     expect(captions).toEqual(["今週"]);
   });
 
+  it("renders nothing while no window has a reading", () => {
+    const { container } = render(
+      <AccountUsageFooter
+        limits={null}
+        enabled
+        onRequestEnable={() => undefined}
+      />,
+    );
+    expect(container.innerHTML).toBe("");
+  });
+
   it("puts each caption before its value", () => {
     const { container } = render(
       <AccountUsageFooter

@@ -64,6 +64,10 @@ export function AccountUsageFooter({
     );
   }
 
+  if (limits?.fiveHour === undefined && limits?.week === undefined) {
+    return null;
+  }
+
   const cell = (
     limit: UsageLimit | undefined,
     label: string,
