@@ -8,7 +8,9 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::io::{self, Read, Seek, SeekFrom};
+use std::sync::LazyLock;
 
+use regex::Regex;
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use serde_json::Value;
@@ -126,6 +128,17 @@ fn is_written_by_claude_code(line: &Line) -> bool {
     line.is_meta || line.is_compact_summary || not_human || line.prompt_source.as_deref() == Some("system")
 }
 
+/// A prompt as the user typed it: a slash command with what followed it, without the tags around them.
+fn typed_prompt(text: &str) -> String {
+    static COMMAND: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<command-name>([^<]*)</command-name>").unwrap());
+    static ARGS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)<command-args>(.*?)</command-args>").unwrap());
+    let Some(command) = COMMAND.captures(text) else {
+        return strip_command_tags(text).trim().to_string();
+    };
+    let args = ARGS.captures(text).map_or("", |c| c.get(1).map_or("", |m| m.as_str().trim()));
+    [command[1].trim(), args].iter().filter(|part| !part.is_empty()).copied().collect::<Vec<_>>().join(" ")
+}
+
 fn clip_chars(text: &str, max_chars: usize) -> String {
     match text.char_indices().nth(max_chars) {
         Some((end, _)) => format!("{}{CLIPPED}", &text[..end]),
@@ -214,7 +227,7 @@ fn line_items(line: &Line) -> (Role, Vec<ConversationItem>) {
                 return (Role::ToolResult, results);
             }
             let (text, images) = text_and_images(content);
-            let text = strip_command_tags(&text).trim().to_string();
+            let text = typed_prompt(&text);
             if text.is_empty() && images == 0 {
                 return (Role::Other, Vec::new());
             }
@@ -675,6 +688,15 @@ mod tests {
             prompt("o1", Some("c1"), "<local-command-stdout>Set model</local-command-stdout>"),
         ]);
         assert_eq!(texts(&conversation_of(&text)), vec!["hello", "/model"]);
+    }
+
+    #[test]
+    fn a_slash_command_prompt_keeps_what_was_typed_after_it() {
+        let text = transcript(&[
+            prompt("c1", None, "<command-message>loop</command-message>\n<command-name>/loop</command-name>\n<command-args>5m check CI</command-args>"),
+            prompt("c2", Some("c1"), "<command-name>/clear</command-name><command-message>clear</command-message><command-args></command-args>"),
+        ]);
+        assert_eq!(texts(&conversation_of(&text)), vec!["/loop 5m check CI", "/clear"]);
     }
 
     #[test]
