@@ -4,7 +4,6 @@ import {
   type UsageLimit,
   type UsageLimits,
 } from "@zashiki/shared";
-import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -12,10 +11,6 @@ import {
   fmtResetClock,
   fmtResetCountdown,
   fmtWeekResetCountdown,
-  loadUsageTimeMode,
-  nextUsageTimeMode,
-  saveUsageTimeMode,
-  usageDisplayMs,
   usageFreshness,
   usageSeverity,
   WEEK_WINDOW_MS,
@@ -23,12 +18,6 @@ import {
 import { StatusCell } from "./StatusCell.js";
 import { Tooltip } from "./Tooltip.js";
 import { useNow } from "./useNow.js";
-
-type StoragePart = Pick<Storage, "getItem" | "setItem">;
-
-function defaultStorage(): StoragePart | null {
-  return typeof localStorage === "undefined" ? null : localStorage;
-}
 
 export interface AccountUsageFooterProps {
   /**
@@ -42,29 +31,22 @@ export interface AccountUsageFooterProps {
   onRequestEnable(): void;
   /** Configured usage-percent severity thresholds. Defaults to the built-in bands (isolated tests). */
   thresholds?: FooterThresholds["usagePercent"];
-  /** Persistence target for the elapsed/remaining time mode (defaults to localStorage; injectable for tests). */
-  storage?: StoragePart | null;
 }
-
-const DASH = "–";
 
 /**
  * Claude Code account usage — the current 5-hour session and the current week — pinned to the left of
  * the global status-bar, independent of the active tab. While opted out, only the gauge icon shows,
- * clickable to open the opt-in modal. While opted in, clicking the gauge flips every cell between the
- * remaining and elapsed time; each cell's meter tracks that time as a fraction of the
- * window, so the bar fills in elapsed mode and drains in remaining mode.
+ * clickable to open the opt-in modal. While opted in, each window with a reading shows the used percent
+ * with the time left until its reset, over a meter of the used percent; a window without one is hidden.
  */
 export function AccountUsageFooter({
   limits,
   enabled,
   onRequestEnable,
   thresholds = DEFAULT_FOOTER_THRESHOLDS.usagePercent,
-  storage = defaultStorage(),
 }: AccountUsageFooterProps) {
   const { t } = useTranslation();
   const now = useNow(1_000);
-  const [mode, setMode] = useState(() => loadUsageTimeMode(storage));
 
   if (!enabled) {
     return (
@@ -82,17 +64,9 @@ export function AccountUsageFooter({
     );
   }
 
-  const toggleMode = () =>
-    setMode((prev) => {
-      const next = nextUsageTimeMode(prev);
-      saveUsageTimeMode(storage, next);
-      return next;
-    });
-
-  const percentTimeKey =
-    mode === "elapsed"
-      ? "footer.status.percentElapsed"
-      : "footer.status.percentRemaining";
+  if (limits?.fiveHour === undefined && limits?.week === undefined) {
+    return null;
+  }
 
   const cell = (
     limit: UsageLimit | undefined,
@@ -101,36 +75,27 @@ export function AccountUsageFooter({
     windowMs: number,
     fmtCountdown: (ms: number) => string = fmtResetCountdown,
   ) => {
-    const severity = limit
-      ? usageSeverity(limit.usedPercent, thresholds)
-      : undefined;
+    if (limit === undefined) return null;
+    const severity = usageSeverity(limit.usedPercent, thresholds);
     const freshness = usageFreshness(limit, limits?.capturedAt, now);
     const stale = freshness !== "live";
-    const displayMs =
-      limit?.resetsAt !== undefined
-        ? usageDisplayMs(mode, limit.resetsAt, now, windowMs)
-        : undefined;
+    const remainingMs =
+      limit.resetsAt !== undefined ? limit.resetsAt - now : undefined;
     const value =
-      limit === undefined
-        ? DASH
-        : freshness === "expired"
-          ? t("footer.status.percentStale", { percent: limit.usedPercent })
-          : displayMs !== undefined
-            ? t(percentTimeKey, {
-                percent: limit.usedPercent,
-                time: fmtCountdown(displayMs),
-              })
-            : `${limit.usedPercent}%`;
-    const meterPercent =
-      displayMs !== undefined
-        ? (displayMs / windowMs) * 100
-        : (limit?.usedPercent ?? 0);
-    const widest = t(percentTimeKey, {
+      freshness === "expired"
+        ? t("footer.status.percentStale", { percent: limit.usedPercent })
+        : remainingMs !== undefined
+          ? t("footer.status.percentRemaining", {
+              percent: limit.usedPercent,
+              time: fmtCountdown(remainingMs),
+            })
+          : `${limit.usedPercent}%`;
+    const widest = t("footer.status.percentRemaining", {
       percent: 100,
       time: fmtCountdown(windowMs),
     });
     const resetNote =
-      freshness !== "expired" && limit?.resetsAt !== undefined
+      freshness !== "expired" && limit.resetsAt !== undefined
         ? ` · ${t("footer.account.resetsAt", {
             time: fmtResetClock(limit.resetsAt, { now }),
           })}`
@@ -161,47 +126,28 @@ export function AccountUsageFooter({
               </span>
             }
             caption={label}
+            captionFirst
             severity={severity}
           />
-          {limit && (
-            <span className="account-usage-meter" aria-hidden="true">
-              <span
-                className={
-                  severity
-                    ? `account-usage-meter-fill ss-${severity}`
-                    : "account-usage-meter-fill"
-                }
-                style={{
-                  width: `${Math.max(0, Math.min(100, meterPercent))}%`,
-                }}
-              />
-            </span>
-          )}
+          <span className="account-usage-meter" aria-hidden="true">
+            <span
+              className={
+                severity
+                  ? `account-usage-meter-fill ss-${severity}`
+                  : "account-usage-meter-fill"
+              }
+              style={{
+                width: `${Math.max(0, Math.min(100, limit.usedPercent))}%`,
+              }}
+            />
+          </span>
         </span>
       </Tooltip>
     );
   };
 
-  const modeLabel = t(
-    mode === "elapsed"
-      ? "footer.account.modeElapsed"
-      : "footer.account.modeRemaining",
-  );
-
   return (
     <span className="account-usage">
-      <button
-        type="button"
-        className="account-usage-mode"
-        title={t("footer.account.modeToggleTitle", { mode: modeLabel })}
-        aria-label={t("footer.account.modeToggleTitle", { mode: modeLabel })}
-        aria-pressed={mode === "elapsed"}
-        onClick={toggleMode}
-      >
-        <span className="material-symbols-outlined ss-icon" aria-hidden="true">
-          speed
-        </span>
-      </button>
       {cell(
         limits?.fiveHour,
         t("footer.account.session"),

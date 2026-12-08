@@ -6,17 +6,21 @@ import type { Severity } from "../session/status-footer.js";
 export function StatusCell({
   value,
   caption,
+  captionFirst = false,
   severity,
 }: {
   value: ReactNode;
   caption: string;
+  captionFirst?: boolean;
   severity?: Severity;
 }) {
   const cls = severity ? `ss-val ss-${severity}` : "ss-val";
+  const cap = <span className="ss-cap">{caption}</span>;
   return (
     <span className={cls}>
+      {captionFirst && cap}
       {value}
-      <span className="ss-cap">{caption}</span>
+      {!captionFirst && cap}
     </span>
   );
 }
