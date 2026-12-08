@@ -52,7 +52,7 @@ describe("AccountUsageFooter", () => {
     const { container } = render(
       <AccountUsageFooter
         limits={{
-          fiveHour: { usedPercent: 20, resetsAt: now + 60 * 60_000 },
+          fiveHour: { usedPercent: 20, resetsAt: now + 2 * 60 * 60_000 },
           week: { usedPercent: 80, resetsAt: now + 86_400_000 },
         }}
         enabled
