@@ -1,5 +1,5 @@
 import type { ConversationItem } from "@zashiki/shared";
-import { memo, type UIEvent, useEffect, useMemo, useRef } from "react";
+import { memo, type UIEvent, useLayoutEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { NumberedItem } from "../lib/conversation-window.js";
 import {
@@ -94,7 +94,7 @@ export function HistoryView({
   const latest = useRef({ onLoadOlder, onClose });
   latest.current = { onLoadOlder, onClose };
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
     el.focus({ preventScroll: true });
