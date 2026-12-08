@@ -1677,6 +1677,7 @@ export function App({
                     selectedCockpitTerminalId !== null
                   }
                   onSize={setTerminalSize}
+                  historyApi={cockpitTerminalsApi}
                 />
               </ErrorBoundary>
             </div>
@@ -1718,6 +1719,7 @@ export function App({
                     loadFullHistory={() =>
                       live?.pool.reloadHistory(kept.cockpitTerminalId)
                     }
+                    historyApi={cockpitTerminalsApi}
                   />
                 </ErrorBoundary>
               </div>

@@ -48,6 +48,7 @@ function apiReturning(
     tail: vi.fn(async () => []),
     links: vi.fn(async () => []),
     stats: vi.fn(async () => []),
+    history: vi.fn(async () => ({ items: [], nextBefore: null })),
     faviconUrl: (origin) => origin,
     backgroundTasks: vi.fn(async () => []),
   };

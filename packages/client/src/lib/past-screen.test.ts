@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { hasHistoryAbove, showsPastScreen } from "./past-screen.js";
+import {
+  hasHistoryAbove,
+  showsPastScreen,
+  wheelsPastTop,
+} from "./past-screen.js";
 
 describe("showsPastScreen", () => {
   it("is true once the view is scrolled up from the latest output, even by a line", () => {
@@ -45,5 +49,24 @@ describe("hasHistoryAbove", () => {
     expect(
       hasHistoryAbove({ type: "alternate", viewportY: 3, baseY: 400 }),
     ).toBe(false);
+  });
+});
+
+describe("wheelsPastTop", () => {
+  const top = { type: "normal", viewportY: 0, baseY: 400 } as const;
+
+  it("is true for a wheel up at the top of the history, also with no history at all", () => {
+    expect(wheelsPastTop({ deltaY: -3 }, top)).toBe(true);
+    expect(
+      wheelsPastTop({ deltaY: -3 }, { type: "normal", viewportY: 0, baseY: 0 }),
+    ).toBe(true);
+  });
+
+  it("is false below the top, for a wheel down, and for a full-screen program", () => {
+    expect(wheelsPastTop({ deltaY: -3 }, { ...top, viewportY: 1 })).toBe(false);
+    expect(wheelsPastTop({ deltaY: 3 }, top)).toBe(false);
+    expect(wheelsPastTop({ deltaY: -3 }, { ...top, type: "alternate" })).toBe(
+      false,
+    );
   });
 });

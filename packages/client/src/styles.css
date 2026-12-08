@@ -2214,6 +2214,142 @@ textarea {
   color: #4c8df6;
 }
 
+/* The earlier conversation of the Claude Session, laid over the terminal scrolled past its top. */
+.conversation-history {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  background: #141414;
+  color: #ddd;
+}
+
+.conversation-history-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid #333;
+  color: #aaa;
+  font-size: 12px;
+}
+
+.conversation-history-close {
+  padding: 3px 10px;
+  border: 1px solid #4c8df6;
+  border-radius: 999px;
+  background: #1e1e1e;
+  color: #e6e6e6;
+  font: inherit;
+  cursor: pointer;
+}
+
+.conversation-history-close:hover {
+  background: #2a2a2a;
+}
+
+.conversation-history-scroll {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column-reverse;
+  overflow-y: auto;
+  padding: 8px 16px 16px;
+  line-height: 1.6;
+}
+
+.conversation-history-content {
+  flex: none;
+}
+
+.conversation-history-scroll:focus {
+  outline: none;
+}
+
+.conversation-history-edge {
+  min-height: 24px;
+  color: #777;
+  font-size: 12px;
+  text-align: center;
+}
+
+.conversation-entry {
+  padding: 4px 0;
+  overflow-wrap: anywhere;
+}
+
+.conversation-entry[data-kind="compact"] {
+  margin: 8px 0;
+  border-top: 1px dashed #444;
+  color: #777;
+  font-size: 12px;
+  text-align: center;
+}
+
+.conversation-prompt {
+  padding: 6px 10px;
+  border-left: 3px solid #4c8df6;
+  background: #1e1e1e;
+  white-space: pre-wrap;
+}
+
+.conversation-reply pre,
+.conversation-tool-result {
+  margin: 4px 0;
+  padding: 8px;
+  border: 1px solid #333;
+  border-radius: 4px;
+  background: #171717;
+  overflow-x: auto;
+}
+
+.conversation-reply code {
+  background: #171717;
+  border-radius: 3px;
+  padding: 0 3px;
+}
+
+.conversation-reply a {
+  color: #6cb6ff;
+}
+
+.conversation-tool {
+  display: flex;
+  gap: 8px;
+  color: #aaa;
+  font-family: monospace;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.conversation-tool-name {
+  color: #8fd48f;
+  font-weight: 600;
+}
+
+.conversation-tool-input {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.conversation-tool-result {
+  color: #999;
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+
+.conversation-images {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 1px 8px;
+  border: 1px dashed #555;
+  border-radius: 4px;
+  color: #aaa;
+  font-size: 12px;
+}
+
 /* Offers a redraw when the program draws wider than the view and its lines wrap. */
 .program-width-notice {
   position: absolute;

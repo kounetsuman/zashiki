@@ -86,6 +86,16 @@
       "close": "Close (Esc)",
       "noMatches": "No matches"
     },
+    "history": {
+      "title": "Earlier conversation",
+      "back": "Back to the terminal",
+      "backHint": "Return to the terminal (Esc, or scroll down past the end)",
+      "start": "Start of the conversation",
+      "loading": "Loading earlier messages…",
+      "compacted": "Conversation compacted",
+      "images_one": "{{count}} image",
+      "images_other": "{{count}} images"
+    },
     "pastScreen": {
       "label": "Latest",
       "jumpHint": "Jump to the latest output"

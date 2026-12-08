@@ -7,3 +7,13 @@ export function hasHistoryAbove(viewport: TerminalViewport): boolean {
 export function showsPastScreen(viewport: TerminalViewport): boolean {
   return viewport.type === "normal" && viewport.viewportY < viewport.baseY;
 }
+
+/** A wheel turned up over a view already at the top of its history: the reader wants what came before. */
+export function wheelsPastTop(
+  wheel: Pick<WheelEvent, "deltaY">,
+  viewport: TerminalViewport,
+): boolean {
+  return (
+    wheel.deltaY < 0 && viewport.type === "normal" && viewport.viewportY === 0
+  );
+}

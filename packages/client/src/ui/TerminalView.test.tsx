@@ -185,6 +185,15 @@ const { MockTerminal } = vi.hoisted(() => {
     attachCustomKeyEventHandler(fn: (e: KeyboardEvent) => boolean): void {
       this.keyHandler = fn;
     }
+    private wheelHandler: ((e: WheelEvent) => boolean) | null = null;
+    attachCustomWheelEventHandler(fn: (e: WheelEvent) => boolean): void {
+      this.wheelHandler = fn;
+    }
+    emitWheel(deltaY: number): boolean {
+      return (
+        this.wheelHandler?.({ deltaY, deltaMode: 0 } as WheelEvent) ?? true
+      );
+    }
     getSelection(): string {
       return this.selection;
     }
@@ -487,6 +496,59 @@ describe("TerminalView", () => {
     f.emitData("hello");
     expect(term.written).toEqual(["hello"]);
     expect(notify).toHaveBeenCalledWith(5);
+  });
+
+  describe("scrolled up past the top of a resumed Claude Session", () => {
+    function renderWithHistory(texts: string[]) {
+      const history = vi.fn(async () => ({
+        items: texts.map((text) => ({ kind: "prompt" as const, text })),
+        nextBefore: null,
+      }));
+      const f = fakeSession();
+      fitTarget = { cols: 80, rows: 24 };
+      render(
+        <TerminalView
+          session={f.session}
+          cockpitTerminalId="t1"
+          historyApi={{ history }}
+        />,
+      );
+      const term = MockTerminal.instances[0];
+      if (!term) throw new Error("terminal not created");
+      term.setLines(["Claude Code v2.1.0", "", "> latest prompt", ""]);
+      return { term, history };
+    }
+
+    it("asks for nothing until the wheel turns up at the top", async () => {
+      const { term, history } = renderWithHistory([
+        "earlier prompt",
+        "latest prompt",
+      ]);
+      term.buffer.active.viewportY = 3;
+      await act(async () => {
+        term.emitWheel(-3);
+        term.emitWheel(3);
+      });
+      term.buffer.active.viewportY = 0;
+      await act(async () => {
+        term.emitWheel(3);
+      });
+      expect(history).not.toHaveBeenCalled();
+      expect(document.querySelector(".conversation-history")).toBeNull();
+    });
+
+    it("shows the earlier conversation above the terminal, and returns to it", async () => {
+      const { term } = renderWithHistory(["earlier prompt", "latest prompt"]);
+      await act(async () => {
+        term.emitWheel(-3);
+      });
+      expect(screen.getByText("earlier prompt")).toBeTruthy();
+      expect(screen.queryByText("latest prompt")).toBeNull();
+      act(() => {
+        fireEvent.click(screen.getByText("ターミナルに戻る"));
+      });
+      expect(document.querySelector(".conversation-history")).toBeNull();
+    });
   });
 
   // A switch replays the incoming terminal's history into a cleared scrollback. The scrolled-up state

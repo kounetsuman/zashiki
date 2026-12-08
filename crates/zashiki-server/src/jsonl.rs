@@ -124,7 +124,7 @@ fn has_schedule_wakeup(event: &Value) -> bool {
 /// Strips meta tags emitted when running skills/slash commands (command-name keeps its inner /foo),
 /// along with whole local-command and `!` shell blocks, whose output may itself contain `<`.
 /// The opening and closing block tags match independently.
-fn strip_command_tags(text: &str) -> String {
+pub(crate) fn strip_command_tags(text: &str) -> String {
     static COMMAND_ARGS: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"<command-args>[^<]*</command-args>").unwrap());
     static COMMAND_MESSAGE: LazyLock<Regex> =
