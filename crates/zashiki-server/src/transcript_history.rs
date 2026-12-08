@@ -58,6 +58,12 @@ struct CompactMetadata<'a> {
 }
 
 #[derive(Deserialize)]
+struct Origin<'a> {
+    #[serde(borrow, default)]
+    kind: Option<Cow<'a, str>>,
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Line<'a> {
     #[serde(borrow, default, rename = "type")]
@@ -76,6 +82,10 @@ struct Line<'a> {
     is_meta: bool,
     #[serde(default)]
     is_compact_summary: bool,
+    #[serde(borrow, default)]
+    prompt_source: Option<Cow<'a, str>>,
+    #[serde(borrow, default)]
+    origin: Option<Origin<'a>>,
     #[serde(borrow, default)]
     timestamp: Option<Cow<'a, str>>,
     #[serde(borrow, default)]
@@ -108,6 +118,12 @@ enum Role {
 
 fn is_compact_boundary(line: &Line) -> bool {
     line.line_type.as_deref() == Some("system") && line.subtype.as_deref() == Some("compact_boundary")
+}
+
+/// Whether Claude Code wrote a user line on its own rather than passing on what the user sent.
+fn is_written_by_claude_code(line: &Line) -> bool {
+    let not_human = line.origin.as_ref().and_then(|o| o.kind.as_deref()).is_some_and(|kind| kind != "human");
+    line.is_meta || line.is_compact_summary || not_human || line.prompt_source.as_deref() == Some("system")
 }
 
 fn clip_chars(text: &str, max_chars: usize) -> String {
@@ -176,7 +192,7 @@ fn line_items(line: &Line) -> (Role, Vec<ConversationItem>) {
         return (Role::Other, Vec::new());
     };
     match line.line_type.as_deref() {
-        Some("user") if line.is_meta || line.is_compact_summary => (Role::Other, Vec::new()),
+        Some("user") if is_written_by_claude_code(line) => (Role::Other, Vec::new()),
         Some("user") => {
             let blocks = if content.get().starts_with('[') { blocks_of(content) } else { Vec::new() };
             if blocks.iter().any(|b| b.block_type == "tool_result") {
@@ -599,6 +615,23 @@ mod tests {
             prompt("o1", Some("c1"), "<local-command-stdout>Set model</local-command-stdout>"),
         ]);
         assert_eq!(texts(&conversation_of(&text)), vec!["hello", "/model"]);
+    }
+
+    #[test]
+    fn notices_claude_code_sends_in_the_user_s_place_are_not_prompts() {
+        let notice = "<task-notification><task-id>t1</task-id><status>completed</status></task-notification>";
+        let text = transcript(&[
+            prompt("p1", None, "hello"),
+            json!({"type": "user", "uuid": "n1", "parentUuid": "p1", "promptSource": "system",
+                "origin": {"kind": "task-notification"}, "message": {"role": "user", "content": notice}}),
+            json!({"type": "user", "uuid": "n2", "parentUuid": "n1", "promptSource": "system",
+                "message": {"role": "user", "content": "scheduled check"}}),
+            json!({"type": "user", "uuid": "n3", "parentUuid": "n2", "origin": {"kind": "task-notification"},
+                "message": {"role": "user", "content": notice}}),
+            json!({"type": "user", "uuid": "p2", "parentUuid": "n3", "origin": {"kind": "human"},
+                "message": {"role": "user", "content": "typed by hand"}}),
+        ]);
+        assert_eq!(texts(&conversation_of(&text)), vec!["hello", "typed by hand"]);
     }
 
     #[test]
