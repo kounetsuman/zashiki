@@ -71,8 +71,8 @@ function distanceFromOldest(el: HTMLElement): number {
  * older page. The wheel gesture that opened it, trackpad momentum included, runs out without moving it.
  *
  * The scroller is laid out from its bottom (`column-reverse`), so it opens at the newest end and stays
- * on the same lines when older pages are prepended or entries above are first drawn, without moving
- * the scroll position by hand.
+ * on the same lines when older pages are prepended, without moving the scroll position by hand. Entries
+ * are drawn at their real height: one growing below the reader would push the lines being read up.
  */
 export function HistoryView({
   items,

@@ -2276,8 +2276,6 @@ textarea {
 }
 
 .conversation-entry {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 48px;
   padding: 4px 0;
   overflow-wrap: anywhere;
 }
