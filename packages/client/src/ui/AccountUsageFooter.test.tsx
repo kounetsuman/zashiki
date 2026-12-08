@@ -88,6 +88,8 @@ describe("AccountUsageFooter", () => {
       (c) => c.textContent,
     );
     expect(captions).toEqual(["今週"]);
+    expect(container.querySelectorAll(".account-usage-meter")).toHaveLength(1);
+    expect(container.textContent).not.toContain("–");
   });
 
   it("renders nothing while no window has a reading", () => {
