@@ -515,12 +515,15 @@ describe("TerminalView", () => {
       );
       const term = MockTerminal.instances[0];
       if (!term) throw new Error("terminal not created");
-      term.setLines(["Claude Code v2.1.0", "", "> latest", ""]);
+      term.setLines(["Claude Code v2.1.0", "", "> latest prompt", ""]);
       return { term, history };
     }
 
     it("asks for nothing until the wheel turns up at the top", async () => {
-      const { term, history } = renderWithHistory(["earlier", "latest"]);
+      const { term, history } = renderWithHistory([
+        "earlier prompt",
+        "latest prompt",
+      ]);
       term.buffer.active.viewportY = 3;
       await act(async () => {
         term.emitWheel(-3);
@@ -535,12 +538,12 @@ describe("TerminalView", () => {
     });
 
     it("shows the earlier conversation above the terminal, and returns to it", async () => {
-      const { term } = renderWithHistory(["earlier", "latest"]);
+      const { term } = renderWithHistory(["earlier prompt", "latest prompt"]);
       await act(async () => {
         term.emitWheel(-3);
       });
-      expect(screen.getByText("earlier")).toBeTruthy();
-      expect(screen.queryByText("latest")).toBeNull();
+      expect(screen.getByText("earlier prompt")).toBeTruthy();
+      expect(screen.queryByText("latest prompt")).toBeNull();
       act(() => {
         fireEvent.click(screen.getByText("ターミナルに戻る"));
       });

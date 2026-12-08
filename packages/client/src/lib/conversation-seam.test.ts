@@ -47,12 +47,70 @@ describe("seamNeedles", () => {
   });
 
   it("reads the prompt marker of newer releases", () => {
-    expect(seamNeedles([BANNER, "❯ fix it"])).toEqual(["fixit"]);
+    expect(seamNeedles([BANNER, "❯ fix the failing test"])).toEqual([
+      "fixthefailingtest",
+    ]);
   });
 
   it("keeps only the start of a long message", () => {
     const [needle] = seamNeedles([BANNER, `● ${"word ".repeat(40)}`]);
     expect(needle).toBe("word".repeat(10));
+  });
+});
+
+describe("the seam of a terminal resumed in the middle of a run of tool calls", () => {
+  const rows = [
+    BANNER,
+    "",
+    '  └ 20:} from "./terminal-options.js";',
+    "",
+    '● Bash(cd ../app/packages/client && grep -n -E "onSelectionChange|copyText" src/ui/a.ts)',
+    "  ⎿  12:  term.onSelectionChange(scheduleCopy),",
+    "",
+    "● Bash(cd ../app/packages/client && sed -n 160,172p src/ui/a.test.tsx)",
+    "  ⎿  160:    onData(fn) {",
+    "",
+    "● Update(~/workspace/app/packages/client/src/ui/a.test.tsx)",
+    "  ⎿  Added 3 lines",
+    "",
+    "● Read 1 file (ctrl+o to expand)",
+    "",
+    "● Build, lint, and tests all pass. Committing next.",
+    "",
+    "● Bash(git commit -q -m done)",
+    "",
+    "❯ ",
+  ];
+  const items: ConversationItem[] = [
+    prompt("Links look clickable but do nothing. Any concerns?"),
+    tool("git grep -n onSelectionChange"),
+    { kind: "tool_result", text: "src/ui/a.ts:12" },
+    reply("I looked into it. **Both links can be fixed**: …"),
+    prompt("1 OK\n2 A"),
+    tool(
+      'cd ../app/packages/client && grep -n -E "onSelectionChange|copyText" src/ui/a.ts',
+    ),
+    { kind: "tool_result", text: "12:  term.onSelectionChange(scheduleCopy)," },
+    tool("cd ../app/packages/client && sed -n 160,172p src/ui/a.test.tsx"),
+    { kind: "tool_use", tool: "Read", text: "/app/src/ui/a.ts" },
+    reply("Build, lint, and tests all pass. Committing next."),
+    tool("git commit -q -m done"),
+  ];
+
+  it("is the first reply drawn after the tool calls, so nothing before it is left out", () => {
+    const needles = seamNeedles(rows);
+    expect(needles).toEqual(["Build,lint,andtestsallpass.Committingnex"]);
+    const seam = seamIndex(items, needles);
+    expect(seam).toBe(9);
+    const older = items.slice(0, seam ?? items.length).map((i) => i.text);
+    expect(older).toContain("1 OK\n2 A");
+    expect(older).toContain("I looked into it. **Both links can be fixed**: …");
+  });
+
+  it("does not take a reply too short to tell apart as the seam", () => {
+    expect(seamNeedles([BANNER, "● OK.", "● Done, all set now."])).toEqual([
+      "Done,allsetnow.",
+    ]);
   });
 });
 

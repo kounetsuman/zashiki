@@ -44,11 +44,13 @@ function apiServing(items: ConversationItem[]) {
   };
 }
 
-const RESUMED = ["Claude Code v2.1.0", "", "> third", "", "⏺ ok"];
+const RESUMED = ["Claude Code v2.1.0", "", "> third prompt", "", "⏺ ok"];
 
 describe("useConversationHistory", () => {
   it("asks nothing of the server until opened, then shows what is older than the terminal", async () => {
-    const api = apiServing(prompts("first", "second", "third"));
+    const api = apiServing(
+      prompts("first prompt", "second prompt", "third prompt"),
+    );
     const { result } = renderHook(() =>
       useConversationHistory(api, "t1", terminalShowing(RESUMED)),
     );
@@ -56,15 +58,15 @@ describe("useConversationHistory", () => {
     await act(async () => result.current.open());
     expect(api.history).toHaveBeenCalledWith("t1", { limit: 200 });
     expect(result.current.conversation?.items.map((i) => i.text)).toEqual([
-      "first",
-      "second",
-      "third",
+      "first prompt",
+      "second prompt",
+      "third prompt",
     ]);
     expect(result.current.conversation?.end).toBe(2);
   });
 
   it("does not ask again right away when nothing is older", async () => {
-    const api = apiServing(prompts("third"));
+    const api = apiServing(prompts("third prompt"));
     const { result } = renderHook(() =>
       useConversationHistory(api, "t1", terminalShowing(RESUMED)),
     );
@@ -75,7 +77,7 @@ describe("useConversationHistory", () => {
   });
 
   it("closes, and drops the conversation when another terminal is shown", async () => {
-    const api = apiServing(prompts("first", "third"));
+    const api = apiServing(prompts("first prompt", "third prompt"));
     const term = terminalShowing(RESUMED);
     const { result, rerender } = renderHook(
       ({ id }) => useConversationHistory(api, id, term),

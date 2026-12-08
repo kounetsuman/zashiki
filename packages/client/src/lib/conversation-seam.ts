@@ -4,8 +4,12 @@ const BANNER = /Claude Code v\d/;
 const REPLY_BULLETS = ["⏺", "●"];
 const PROMPT_MARKERS = [">", "❯"];
 const TOOL_HEADER = /^[\w.:-]+\(/;
+/** A run of tool calls folded into one line, such as `Read 1 file (ctrl+o to expand)`. */
+const FOLDED_TOOLS = /\(ctrl\+o to expand\)\s*$/;
 const MARKDOWN_MARKS = /[\s*`#_~]/g;
 const NEEDLE_CHARS = 40;
+/** Shorter starts (`OK.`) could match an older message, which would leave a gap. */
+const MIN_NEEDLE_CHARS = 8;
 const MAX_NEEDLES = 5;
 
 export function normalizeForSeam(text: string): string {
@@ -18,7 +22,11 @@ function messageStart(row: string): string | null {
   );
   if (marker === undefined) return null;
   const rest = row.slice(marker.length + 1);
-  if (REPLY_BULLETS.includes(marker) && TOOL_HEADER.test(rest)) return null;
+  if (
+    REPLY_BULLETS.includes(marker) &&
+    (TOOL_HEADER.test(rest) || FOLDED_TOOLS.test(rest))
+  )
+    return null;
   return rest;
 }
 
@@ -42,7 +50,7 @@ export function seamNeedles(rows: readonly string[]): string[] {
       text += rows[j];
     }
     const needle = normalizeForSeam(text).slice(0, NEEDLE_CHARS);
-    if (needle !== "") needles.push(needle);
+    if (needle.length >= MIN_NEEDLE_CHARS) needles.push(needle);
   }
   return needles;
 }
