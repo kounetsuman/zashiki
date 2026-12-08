@@ -8,7 +8,7 @@ use crate::background_tasks::{read_output_facts, task_phase, TaskRecord};
 use crate::control_hub::ClaudeSessionSource;
 use crate::lsof::LsofAdapter;
 use crate::protocol::{
-    BackgroundTask, BackgroundTaskPhase, BackgroundTasksResponse, CockpitTerminalLastActivity, CockpitTerminalLastActivityResponse, CockpitTerminalTailResponse,
+    BackgroundTask, BackgroundTaskPhase, BackgroundTasksResponse, CockpitTerminalHistoryResponse, CockpitTerminalLastActivity, CockpitTerminalLastActivityResponse, CockpitTerminalTailResponse,
     SessionLinksResponse, SessionStatsResponse,
 };
 use crate::session_persist;
@@ -203,6 +203,54 @@ pub(crate) async fn cockpit_terminal_stats(
     Json(SessionStatsResponse { events }).into_response()
 }
 
+const HISTORY_PAGE_ITEMS: usize = 50;
+const HISTORY_MAX_PAGE_ITEMS: usize = 500;
+
+#[derive(Deserialize)]
+pub(crate) struct HistoryQuery {
+    id: String,
+    before: Option<usize>,
+    limit: Option<usize>,
+}
+
+/// The page of `total` items that ends just before `before` (the newest when omitted), and where the
+/// next older page ends.
+fn history_page(total: usize, before: Option<usize>, limit: Option<usize>) -> (std::ops::Range<usize>, Option<usize>) {
+    let end = before.map_or(total, |b| b.min(total));
+    let limit = limit.unwrap_or(HISTORY_PAGE_ITEMS).clamp(1, HISTORY_MAX_PAGE_ITEMS);
+    let start = end.saturating_sub(limit);
+    (start..end, (start > 0).then_some(start))
+}
+
+/// `GET /api/cockpit-terminals/history?id=[&before=][&limit=]`. A page of the conversation of the
+/// Claude Session running in a Cockpit Terminal, read from its transcript, oldest first. Items are
+/// numbered from the first, so `nextBefore` keeps pointing at the same item while the conversation
+/// grows.
+pub(crate) async fn cockpit_terminal_history(
+    State(state): State<AppState>,
+    Query(query): Query<HistoryQuery>,
+) -> Response {
+    let Some(control) = state.control.as_ref() else {
+        return json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "session services not available",
+        );
+    };
+    if control.sessions.get(&query.id).await.is_none() {
+        return json_error(StatusCode::NOT_FOUND, "no such cockpit terminal");
+    }
+    let items = match control.hub.claude_session_of(&query.id) {
+        Some((cwd, sid)) => control.projects.conversation(&cwd, &sid).await,
+        None => Default::default(),
+    };
+    let (page, next_before) = history_page(items.len(), query.before, query.limit);
+    Json(CockpitTerminalHistoryResponse {
+        items: items[page].to_vec(),
+        next_before,
+    })
+    .into_response()
+}
+
 /// `GET /api/background-tasks`. The background Bash tasks of every Cockpit Terminal's most recent
 /// Claude Session, running or not.
 pub(crate) async fn background_tasks(State(state): State<AppState>) -> Response {
@@ -318,6 +366,7 @@ pub(crate) async fn session_link_favicon(
 
 #[cfg(test)]
 mod sessions_persist_rest_tests {
+    use super::history_page;
     use crate::control::{ConfigView, ControlHub, ControlServices};
     use crate::github_details::{GithubDetails, GithubDetailsCache};
     use crate::page_details::{Favicon, PageDetails, PageDetailsCache};
@@ -951,6 +1000,87 @@ mod sessions_persist_rest_tests {
         )
         .await;
         assert_eq!(s, StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    fn history_transcript(prompts: usize) -> String {
+        (0..prompts)
+            .map(|n| {
+                let parent = if n == 0 { "null".to_string() } else { format!(r#""p{}""#, n - 1) };
+                format!(
+                    r#"{{"type":"user","uuid":"p{n}","parentUuid":{parent},"timestamp":"2000-01-01T00:00:00Z","message":{{"role":"user","content":"prompt {n}"}}}}"#
+                ) + "\n"
+            })
+            .collect()
+    }
+
+    async fn history(uri: &str, sid: Option<&str>, transcript: &str) -> (StatusCode, serde_json::Value) {
+        let dir = tempfile::tempdir().unwrap();
+        let projects = tempfile::tempdir().unwrap();
+        write_links_transcript(projects.path(), transcript);
+        let sessions = sessions_running("sleep 5").await;
+        let (s, b) = send(
+            links_app(dir.path(), sessions.clone(), snapshot_with_claude("t1", sid), projects.path()),
+            "GET",
+            uri,
+            "",
+        )
+        .await;
+        sessions.shutdown_all().await;
+        (s, serde_json::from_str(&b).unwrap())
+    }
+
+    #[tokio::test]
+    async fn history_returns_the_newest_page_of_the_conversation_in_wire_shape() {
+        let (s, body) =
+            history("/api/cockpit-terminals/history?id=t1&limit=2", Some(LINKS_SID), &history_transcript(3)).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(
+            body,
+            serde_json::json!({
+                "items": [
+                    {"kind": "prompt", "text": "prompt 1", "at": 946_684_800_000u64},
+                    {"kind": "prompt", "text": "prompt 2", "at": 946_684_800_000u64},
+                ],
+                "nextBefore": 1,
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn history_pages_back_to_the_first_prompt() {
+        let (_, body) = history(
+            "/api/cockpit-terminals/history?id=t1&before=1&limit=50",
+            Some(LINKS_SID),
+            &history_transcript(3),
+        )
+        .await;
+        assert_eq!(body["items"][0]["text"], "prompt 0");
+        assert_eq!(body["items"].as_array().unwrap().len(), 1);
+        assert_eq!(body["nextBefore"], serde_json::Value::Null);
+    }
+
+    #[tokio::test]
+    async fn history_of_a_terminal_without_a_claude_session_is_empty() {
+        let (s, body) = history("/api/cockpit-terminals/history?id=t1", None, &history_transcript(3)).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(body, serde_json::json!({"items": [], "nextBefore": null}));
+    }
+
+    #[tokio::test]
+    async fn history_of_an_unknown_terminal_is_404() {
+        let dir = tempfile::tempdir().unwrap();
+        let sessions = Arc::new(SessionRegistry::new());
+        let (s, _b) = send(app(dir.path(), sessions), "GET", "/api/cockpit-terminals/history?id=missing", "").await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
+    }
+
+    #[test]
+    fn a_history_page_is_clamped_to_the_conversation() {
+        assert_eq!(history_page(10, None, None), (0..10, None));
+        assert_eq!(history_page(120, None, None), (70..120, Some(70)));
+        assert_eq!(history_page(120, Some(500), Some(10)), (110..120, Some(110)));
+        assert_eq!(history_page(120, Some(30), Some(10_000)), (0..30, None));
+        assert_eq!(history_page(120, Some(30), Some(0)), (29..30, Some(29)));
     }
 
     fn example_pages() -> Arc<PageDetailsCache> {

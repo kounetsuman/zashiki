@@ -13,7 +13,7 @@ serde = { version = "1", features = ["derive"] }
 # rg --json（JSONL）のパース。transcript(jsonl) のイベント読みにも使う。
 # preserve_order: ~/.claude/settings.json をユーザーのキー順のまま読み書きするため（無変更登録が
 # バイト同一の no-op になる前提。claude_settings のマージ・冪等性の要）。
-serde_json = { version = "1", features = ["preserve_order"] }
+serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
 # jsonl タイトル抽出でのスラッシュコマンドのメタタグ除去。
 regex = "1"
 # 静的配信（client dist）+ CORS（dev の webview は localhost:5173 から 127.0.0.1:8790 を叩く＝
@@ -55,6 +55,8 @@ trash = "5"
 encoding_rs = "0.8"
 # Turns a file read chunk by chunk into the body of a streamed `/api/file` response.
 futures-util = "0.3"
+# Finds line ends while a transcript is read backward in chunks.
+memchr = "2"
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

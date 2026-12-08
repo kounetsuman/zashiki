@@ -863,6 +863,46 @@ pub struct SessionStatsResponse {
     pub events: Vec<SessionEvent>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConversationItemKind {
+    Prompt,
+    AssistantText,
+    ToolUse,
+    ToolResult,
+    Compact,
+}
+
+/// One entry of a Claude Session's conversation as its transcript recorded it, with images left out
+/// and long text cut.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversationItem {
+    pub kind: ConversationItemKind,
+    /// For a tool call, a one-line summary of what it was given.
+    pub text: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
+    /// How many images were left out.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub images: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub at: Option<u64>,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
+/// Response for `GET /api/cockpit-terminals/history?id=&before=&limit=`: one page, oldest first, and
+/// where the next older page ends (None once the page reaches the first entry).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CockpitTerminalHistoryResponse {
+    pub items: Vec<ConversationItem>,
+    pub next_before: Option<usize>,
+}
+
 /// In-app notification level.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

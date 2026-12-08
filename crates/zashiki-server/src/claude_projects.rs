@@ -17,10 +17,11 @@ use crate::jsonl::{
     SubagentTokens,
     TitleScan, user_prompt_ms, TranscriptTitle,
 };
-use crate::protocol::{SessionEvent, SessionLink};
+use crate::protocol::{ConversationItem, SessionEvent, SessionLink};
 use crate::session_links::session_links;
 use crate::session_stats::session_events;
 use crate::status_poller::Slices;
+use crate::transcript_history::{conversation, READ_CHUNK_BYTES};
 use zashiki_core::session_state::SubagentTranscript;
 
 const DEFAULT_MAX_SLICE_BYTES: u64 = 64 * 1024;
@@ -62,6 +63,8 @@ type LineScans<S> = Arc<Mutex<HashMap<PathBuf, ScanProgress<S>>>>;
 
 /// How many transcripts' parses are held at once per cache; the least recently read is dropped first.
 const TRANSCRIPT_CACHE_CAPACITY: usize = 32;
+/// A conversation is read only for a terminal scrolled back past its top, so few are held.
+const CONVERSATION_CACHE_CAPACITY: usize = 4;
 
 /// What a whole transcript parsed to at the size and mtime it was read at.
 struct CachedParse<T> {
@@ -74,11 +77,18 @@ struct CachedParse<T> {
 struct TranscriptCacheEntries<T> {
     entries: HashMap<PathBuf, CachedParse<T>>,
     reads: u64,
+    capacity: usize,
 }
 
 impl<T> Default for TranscriptCacheEntries<T> {
     fn default() -> Self {
-        Self { entries: HashMap::new(), reads: 0 }
+        Self::holding(TRANSCRIPT_CACHE_CAPACITY)
+    }
+}
+
+impl<T> TranscriptCacheEntries<T> {
+    fn holding(capacity: usize) -> Self {
+        Self { entries: HashMap::new(), reads: 0, capacity }
     }
 }
 
@@ -99,7 +109,7 @@ impl<T: Clone> TranscriptCacheEntries<T> {
             path.to_path_buf(),
             CachedParse { len, mtime_ms, value, last_read: self.reads },
         );
-        if self.entries.len() > TRANSCRIPT_CACHE_CAPACITY {
+        if self.entries.len() > self.capacity {
             let oldest = self
                 .entries
                 .iter()
@@ -125,6 +135,7 @@ pub struct ClaudeProjectsAdapter {
     prompt_scans: LineScans<Option<u64>>,
     link_cache: TranscriptCache<Vec<SessionLink>>,
     stats_cache: TranscriptCache<Vec<SessionEvent>>,
+    conversation_cache: TranscriptCache<Arc<Vec<ConversationItem>>>,
 }
 
 fn real_now_ms() -> u64 {
@@ -157,6 +168,7 @@ impl ClaudeProjectsAdapter {
             prompt_scans: LineScans::default(),
             link_cache: TranscriptCache::default(),
             stats_cache: TranscriptCache::default(),
+            conversation_cache: Arc::new(Mutex::new(TranscriptCacheEntries::holding(CONVERSATION_CACHE_CAPACITY))),
             max_slice_bytes: DEFAULT_MAX_SLICE_BYTES,
             now_ms: Box::new(real_now_ms),
         }
@@ -317,6 +329,21 @@ impl ClaudeProjectsAdapter {
         .unwrap_or_default()
     }
 
+    /// The conversation the session transcript records, oldest first (empty when it is missing or
+    /// unreadable). Read from the end, and only again once its size or mtime moves.
+    pub async fn conversation(&self, cwd: &str, sid: &str) -> Arc<Vec<ConversationItem>> {
+        let path = self.transcript_path(cwd, sid);
+        let cache = Arc::clone(&self.conversation_cache);
+        tokio::task::spawn_blocking(move || {
+            read_cached_with_sync(&path, &cache, |path| {
+                let mut file = fs::File::open(path).ok()?;
+                conversation(&mut file, READ_CHUNK_BYTES).ok().map(Arc::new)
+            })
+        })
+        .await
+        .unwrap_or_default()
+    }
+
     /// The set of `toolUseResult.backgroundTaskId` in the transcript (empty when the file is missing
     /// or has none). Unlike `read_slices`, this reads the whole file: a still-live background shell
     /// may have been launched far from the tail, so its launch line must not be sliced away.
@@ -383,6 +410,16 @@ fn read_cached_sync<T: Clone + Default>(
     cache: &Mutex<TranscriptCacheEntries<T>>,
     parse: impl FnOnce(&str) -> T,
 ) -> T {
+    read_cached_with_sync(path, cache, |path| {
+        fs::read(path).ok().map(|bytes| parse(&String::from_utf8_lossy(&bytes)))
+    })
+}
+
+fn read_cached_with_sync<T: Clone + Default>(
+    path: &Path,
+    cache: &Mutex<TranscriptCacheEntries<T>>,
+    read: impl FnOnce(&Path) -> Option<T>,
+) -> T {
     let Ok(meta) = fs::metadata(path) else {
         if let Ok(mut cache) = cache.lock() {
             cache.entries.remove(path);
@@ -393,10 +430,9 @@ fn read_cached_sync<T: Clone + Default>(
     if let Some(value) = cache.lock().ok().and_then(|mut c| c.fresh(path, len, mtime)) {
         return value;
     }
-    let Ok(bytes) = fs::read(path) else {
+    let Some(value) = read(path) else {
         return T::default();
     };
-    let value = parse(&String::from_utf8_lossy(&bytes));
     if let Ok(mut cache) = cache.lock() {
         cache.insert(path, len, mtime, value.clone());
     }
@@ -801,6 +837,35 @@ mod tests {
         write_jsonl(tmp.path(), SID, &link_line("https://example.com/ccccc"), BASE_SEC + 1);
         let grown = adapter.session_links(CWD, SID).await;
         assert_eq!(link_urls(&grown), vec!["https://example.com/ccccc"]);
+    }
+
+    fn prompt_line(text: &str) -> String {
+        format!(r#"{{"type":"user","uuid":"u","parentUuid":null,"message":{{"role":"user","content":"{text}"}}}}"#) + "\n"
+    }
+
+    fn conversation_texts(items: &[crate::protocol::ConversationItem]) -> Vec<&str> {
+        items.iter().map(|i| i.text.as_str()).collect()
+    }
+
+    #[tokio::test]
+    async fn the_conversation_is_read_again_only_when_the_size_or_mtime_changed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let adapter = ClaudeProjectsAdapter::new(tmp.path().to_path_buf());
+        write_jsonl(tmp.path(), SID, &prompt_line("aaaa"), BASE_SEC);
+        adapter.conversation(CWD, SID).await;
+
+        write_jsonl(tmp.path(), SID, &prompt_line("bbbb"), BASE_SEC);
+        assert_eq!(conversation_texts(&adapter.conversation(CWD, SID).await), vec!["aaaa"]);
+
+        write_jsonl(tmp.path(), SID, &prompt_line("bbbb"), BASE_SEC + 1);
+        assert_eq!(conversation_texts(&adapter.conversation(CWD, SID).await), vec!["bbbb"]);
+    }
+
+    #[tokio::test]
+    async fn the_conversation_of_a_missing_transcript_is_empty() {
+        let tmp = tempfile::tempdir().unwrap();
+        let adapter = ClaudeProjectsAdapter::new(tmp.path().to_path_buf());
+        assert!(adapter.conversation(CWD, SID).await.is_empty());
     }
 
     #[tokio::test]
@@ -1312,6 +1377,7 @@ mod tests {
             prompt_scans: LineScans::default(),
             link_cache: TranscriptCache::default(),
             stats_cache: TranscriptCache::default(),
+            conversation_cache: TranscriptCache::default(),
             max_slice_bytes: 64 * 1024,
             now_ms: Box::new(|| (BASE_SEC + 3) * 1000),
         };
