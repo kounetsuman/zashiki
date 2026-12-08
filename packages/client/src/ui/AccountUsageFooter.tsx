@@ -33,13 +33,11 @@ export interface AccountUsageFooterProps {
   thresholds?: FooterThresholds["usagePercent"];
 }
 
-const DASH = "–";
-
 /**
  * Claude Code account usage — the current 5-hour session and the current week — pinned to the left of
  * the global status-bar, independent of the active tab. While opted out, only the gauge icon shows,
- * clickable to open the opt-in modal. While opted in, each cell shows the used percent with the time left
- * until its reset, over a meter of the used percent.
+ * clickable to open the opt-in modal. While opted in, each window with a reading shows the used percent
+ * with the time left until its reset, over a meter of the used percent; a window without one is hidden.
  */
 export function AccountUsageFooter({
   limits,
@@ -73,30 +71,27 @@ export function AccountUsageFooter({
     windowMs: number,
     fmtCountdown: (ms: number) => string = fmtResetCountdown,
   ) => {
-    const severity = limit
-      ? usageSeverity(limit.usedPercent, thresholds)
-      : undefined;
+    if (limit === undefined) return null;
+    const severity = usageSeverity(limit.usedPercent, thresholds);
     const freshness = usageFreshness(limit, limits?.capturedAt, now);
     const stale = freshness !== "live";
     const remainingMs =
-      limit?.resetsAt !== undefined ? limit.resetsAt - now : undefined;
+      limit.resetsAt !== undefined ? limit.resetsAt - now : undefined;
     const value =
-      limit === undefined
-        ? DASH
-        : freshness === "expired"
-          ? t("footer.status.percentStale", { percent: limit.usedPercent })
-          : remainingMs !== undefined
-            ? t("footer.status.percentRemaining", {
-                percent: limit.usedPercent,
-                time: fmtCountdown(remainingMs),
-              })
-            : `${limit.usedPercent}%`;
+      freshness === "expired"
+        ? t("footer.status.percentStale", { percent: limit.usedPercent })
+        : remainingMs !== undefined
+          ? t("footer.status.percentRemaining", {
+              percent: limit.usedPercent,
+              time: fmtCountdown(remainingMs),
+            })
+          : `${limit.usedPercent}%`;
     const widest = t("footer.status.percentRemaining", {
       percent: 100,
       time: fmtCountdown(windowMs),
     });
     const resetNote =
-      freshness !== "expired" && limit?.resetsAt !== undefined
+      freshness !== "expired" && limit.resetsAt !== undefined
         ? ` · ${t("footer.account.resetsAt", {
             time: fmtResetClock(limit.resetsAt, { now }),
           })}`
@@ -130,20 +125,18 @@ export function AccountUsageFooter({
             captionFirst
             severity={severity}
           />
-          {limit && (
-            <span className="account-usage-meter" aria-hidden="true">
-              <span
-                className={
-                  severity
-                    ? `account-usage-meter-fill ss-${severity}`
-                    : "account-usage-meter-fill"
-                }
-                style={{
-                  width: `${Math.max(0, Math.min(100, limit.usedPercent))}%`,
-                }}
-              />
-            </span>
-          )}
+          <span className="account-usage-meter" aria-hidden="true">
+            <span
+              className={
+                severity
+                  ? `account-usage-meter-fill ss-${severity}`
+                  : "account-usage-meter-fill"
+              }
+              style={{
+                width: `${Math.max(0, Math.min(100, limit.usedPercent))}%`,
+              }}
+            />
+          </span>
         </span>
       </Tooltip>
     );

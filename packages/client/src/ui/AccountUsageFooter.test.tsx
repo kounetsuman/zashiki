@@ -76,6 +76,20 @@ describe("AccountUsageFooter", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
+  it("hides a window that has no reading", () => {
+    const { container } = render(
+      <AccountUsageFooter
+        limits={{ week: { usedPercent: 80 } }}
+        enabled
+        onRequestEnable={() => undefined}
+      />,
+    );
+    const captions = [...container.querySelectorAll(".ss-cap")].map(
+      (c) => c.textContent,
+    );
+    expect(captions).toEqual(["今週"]);
+  });
+
   it("puts each caption before its value", () => {
     const { container } = render(
       <AccountUsageFooter
