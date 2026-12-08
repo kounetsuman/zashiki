@@ -1,10 +1,8 @@
 import type { ConversationItem } from "@zashiki/shared";
 import {
   memo,
-  type RefObject,
   type UIEvent,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   type WheelEvent,
@@ -61,47 +59,23 @@ const ConversationEntry = memo(function ConversationEntry({
   );
 });
 
-/**
- * Keeps what the reader looks at in place while entries above it change height, as entries skipped
- * by `content-visibility` do once first drawn. WebKit has no scroll anchoring of its own.
- */
-function useScrollAnchor(
-  scrollRef: RefObject<HTMLDivElement | null>,
-  items: readonly NumberedItem[],
-): void {
-  const observerRef = useRef<ResizeObserver | null>(null);
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (el === null || typeof ResizeObserver === "undefined") return;
-    const heights = new WeakMap<Element, number>();
-    const observer = new ResizeObserver((entries) => {
-      let shift = 0;
-      for (const entry of entries) {
-        const target = entry.target as HTMLElement;
-        const height = target.offsetHeight;
-        const before = heights.get(target);
-        heights.set(target, height);
-        if (before !== undefined && target.offsetTop + before <= el.scrollTop)
-          shift += height - before;
-      }
-      if (shift !== 0) el.scrollTop += shift;
-    });
-    observerRef.current = observer;
-    return () => observer.disconnect();
-  }, [scrollRef]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: each new page brings entries to watch.
-  useEffect(() => {
-    const el = scrollRef.current;
-    const observer = observerRef.current;
-    if (el === null || observer === null) return;
-    for (const entry of el.querySelectorAll(".conversation-entry"))
-      observer.observe(entry);
-  }, [items]);
+/** How far up the reader has scrolled from the newest end; the scroller is laid out from its bottom. */
+function distanceFromNewest(el: HTMLElement): number {
+  return Math.abs(el.scrollTop);
+}
+
+function distanceFromOldest(el: HTMLElement): number {
+  return el.scrollHeight - el.clientHeight - distanceFromNewest(el);
 }
 
 /**
  * The earlier conversation of a Claude Session, read-only and laid over its terminal. Opens at its
- * newest end; scrolling down past it returns to the terminal, scrolling up loads older pages.
+ * newest end; scrolling down past it returns to the terminal, scrolling up to the top loads the next
+ * older page.
+ *
+ * The scroller is laid out from its bottom (`column-reverse`), so it opens at the newest end and stays
+ * on the same lines when older pages are prepended or entries above are first drawn, without moving
+ * the scroll position by hand.
  */
 export function HistoryView({
   items,
@@ -118,29 +92,21 @@ export function HistoryView({
 }) {
   const { t } = useTranslation();
   const scrollRef = useRef<HTMLDivElement | null>(null);
-  // Kept across prepends so the reader stays on the same line; null opens at the newest end.
-  const fromBottomRef = useRef<number | null>(null);
-  useScrollAnchor(scrollRef, items);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a prepended page is what moves the content under the reader.
-  useLayoutEffect(() => {
-    const el = scrollRef.current;
-    if (el === null) return;
-    el.scrollTop = el.scrollHeight - (fromBottomRef.current ?? el.clientHeight);
-    if (fromBottomRef.current === null) el.focus();
-    if (el.scrollTop < LOAD_OLDER_WITHIN_PX) onLoadOlder();
-  }, [items]);
+  useEffect(() => {
+    scrollRef.current?.focus({ preventScroll: true });
+  }, []);
 
   const onScroll = (e: UIEvent<HTMLDivElement>): void => {
-    const el = e.currentTarget;
-    fromBottomRef.current = el.scrollHeight - el.scrollTop;
-    if (el.scrollTop < LOAD_OLDER_WITHIN_PX) onLoadOlder();
+    if (distanceFromOldest(e.currentTarget) < LOAD_OLDER_WITHIN_PX)
+      onLoadOlder();
   };
 
   const onWheel = (e: WheelEvent<HTMLDivElement>): void => {
     const el = e.currentTarget;
-    if (e.deltaY > 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - 1)
-      onClose();
+    if (e.deltaY > 0 && distanceFromNewest(el) < 1) onClose();
+    else if (e.deltaY < 0 && distanceFromOldest(el) < LOAD_OLDER_WITHIN_PX)
+      onLoadOlder();
   };
 
   return (
@@ -174,16 +140,18 @@ export function HistoryView({
           if (link?.getAttribute("href") === "#") e.preventDefault();
         }}
       >
-        <div className="conversation-history-edge">
-          {reachesFirst
-            ? t("terminal.history.start")
-            : loadingOlder
-              ? t("terminal.history.loading")
-              : ""}
+        <div className="conversation-history-content">
+          <div className="conversation-history-edge">
+            {reachesFirst
+              ? t("terminal.history.start")
+              : loadingOlder
+                ? t("terminal.history.loading")
+                : ""}
+          </div>
+          {items.map(({ number, item }) => (
+            <ConversationEntry key={number} item={item} />
+          ))}
         </div>
-        {items.map(({ number, item }) => (
-          <ConversationEntry key={number} item={item} />
-        ))}
       </div>
     </section>
   );

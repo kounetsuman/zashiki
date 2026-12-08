@@ -52,11 +52,18 @@ describe("HistoryView", () => {
     expect(screen.getByText("会話を圧縮しました")).toBeTruthy();
   });
 
-  it("asks for older entries while near the top, and marks the start once reached", () => {
-    const { onLoadOlder, rerender } = renderView(
+  it("asks for older entries only when the reader scrolls up to the top, and marks the start once reached", () => {
+    const { onLoadOlder, rerender, container } = renderView(
       numbered({ kind: "prompt", text: "a" }),
     );
-    expect(onLoadOlder).toHaveBeenCalled();
+    const scroll = container.querySelector(
+      ".conversation-history-scroll",
+    ) as HTMLElement;
+    expect(onLoadOlder).not.toHaveBeenCalled();
+    fireEvent.wheel(scroll, { deltaY: 40 });
+    expect(onLoadOlder).not.toHaveBeenCalled();
+    fireEvent.wheel(scroll, { deltaY: -40 });
+    expect(onLoadOlder).toHaveBeenCalledTimes(1);
     rerender(
       <HistoryView
         items={numbered({ kind: "prompt", text: "a" })}
@@ -81,6 +88,16 @@ describe("HistoryView", () => {
     fireEvent.click(screen.getByText("ターミナルに戻る"));
     fireEvent.wheel(scroll, { deltaY: -40 });
     expect(onClose).toHaveBeenCalledTimes(2);
+    Object.defineProperty(scroll, "scrollTop", {
+      value: -200,
+      configurable: true,
+    });
+    fireEvent.wheel(scroll, { deltaY: 40 });
+    expect(onClose).toHaveBeenCalledTimes(2);
+    Object.defineProperty(scroll, "scrollTop", {
+      value: 0,
+      configurable: true,
+    });
     fireEvent.wheel(scroll, { deltaY: 40 });
     expect(onClose).toHaveBeenCalledTimes(3);
   });
