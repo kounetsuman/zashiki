@@ -1,12 +1,21 @@
 import type { SearchAddon } from "@xterm/addon-search";
 import type { Terminal } from "@xterm/xterm";
-import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import type { ClipboardApi } from "../api/clipboard.js";
+import type { CockpitTerminalsApi } from "../api/cockpit-terminals.js";
 import {
   CLAUDE_EXIT_REPLAY_GAP_MS,
   type ExitKey,
 } from "../lib/claude-exit-guard.js";
+import { reachesFirstItem, shownItems } from "../lib/conversation-window.js";
 import {
   NO_PROGRAM_WIDTH_NOTICE,
   nextProgramWidthNotice,
@@ -15,12 +24,14 @@ import {
 import type { TerminalSize } from "../lib/terminal-fit.js";
 import { ClipboardEditModal } from "./ClipboardEditModal.js";
 import { ConfirmDialog } from "./ConfirmDialog.js";
+import { HistoryView } from "./HistoryView.js";
 import { PastePreviewPopover } from "./PastePreviewPopover.js";
 import { PastScreenIndicator } from "./PastScreenIndicator.js";
 import { ProgramWidthNotice } from "./ProgramWidthNotice.js";
 import { SwitchLoadIndicator } from "./SwitchLoadIndicator.js";
 import { TerminalFindBar } from "./TerminalFindBar.js";
 import { DEFAULT_TERMINAL_FONT_SIZE } from "./terminal-font-size.js";
+import { useConversationHistory } from "./useConversationHistory.js";
 import { usePastePreview } from "./usePastePreview.js";
 import { usePastScreen } from "./usePastScreen.js";
 import { useSwitchPreview } from "./useSwitchPreview.js";
@@ -71,6 +82,7 @@ export function TerminalView({
   onCells,
   onSize,
   loadFullHistory,
+  historyApi,
 }: {
   session: TerminalViewSession;
   /**
@@ -126,6 +138,11 @@ export function TerminalView({
    * in the background and loads the rest once scrolled up to the top of it.
    */
   loadFullHistory?(): void;
+  /**
+   * Reads the earlier conversation of its Claude Session, shown above the terminal once it is scrolled
+   * up past its top (omitted: nothing is shown there).
+   */
+  historyApi?: Pick<CockpitTerminalsApi, "history">;
 }) {
   const { t } = useTranslation();
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -155,6 +172,16 @@ export function TerminalView({
     onSlowLoad,
   });
   const liveTerminalShown = switchPreview.wait === null && !switchPreview.shown;
+  const history = useConversationHistory(
+    historyApi,
+    cockpitTerminalId,
+    termRef,
+  );
+  const historyItems = useMemo(
+    () =>
+      history.conversation === null ? [] : shownItems(history.conversation),
+    [history.conversation],
+  );
 
   const openClipboardEdit = useCallback((text: string): void => {
     setClipEdit({ open: true, text });
@@ -242,6 +269,7 @@ export function TerminalView({
     onSize,
     loadFullHistory,
     onProgramWiderThanView,
+    onScrollPastTop: liveTerminalShown ? history.open : undefined,
   });
 
   return (
@@ -279,6 +307,15 @@ export function TerminalView({
           }}
           onWheel={pastScreen.scrollByWheel}
         />
+        {history.conversation !== null && (
+          <HistoryView
+            items={historyItems}
+            reachesFirst={reachesFirstItem(history.conversation)}
+            loadingOlder={history.loadingOlder}
+            onLoadOlder={history.loadOlder}
+            onClose={history.close}
+          />
+        )}
         <SwitchLoadIndicator wait={switchPreview.wait} />
         <ProgramWidthNotice
           shown={showsProgramWidthNotice(widthNotice)}

@@ -28,6 +28,7 @@ import {
   dropCompositionEndWithoutStart,
   emptyTextareaAfterSend,
 } from "../lib/ime-leftover.js";
+import { wheelsPastTop } from "../lib/past-screen.js";
 import {
   isValidSize,
   shouldSendResize,
@@ -133,6 +134,8 @@ export interface XtermTerminalDeps {
   loadFullHistory?(): void;
   /** Whether the screen shows the program drawing wider than this view, checked once output settles. */
   onProgramWiderThanView?(shown: boolean): void;
+  /** The wheel turned up with the whole history already in view: the reader wants what came before it. */
+  onScrollPastTop?(): void;
 }
 
 const CELLS_REPORT_INTERVAL_MS = 1000;
@@ -173,6 +176,7 @@ export function useXtermTerminal({
   onSize,
   loadFullHistory,
   onProgramWiderThanView,
+  onScrollPastTop,
 }: XtermTerminalDeps): { fixProgramWidth(): void } {
   const activeRef = useRef(active);
   activeRef.current = active;
@@ -192,6 +196,8 @@ export function useXtermTerminal({
   onSizeRef.current = onSize;
   const onProgramWiderThanViewRef = useRef(onProgramWiderThanView);
   onProgramWiderThanViewRef.current = onProgramWiderThanView;
+  const onScrollPastTopRef = useRef(onScrollPastTop);
+  onScrollPastTopRef.current = onScrollPastTop;
   const fixProgramWidthRef = useRef<() => void>(() => undefined);
   const fontSizeRef = useRef(fontSize);
   fontSizeRef.current = fontSize;
@@ -413,26 +419,6 @@ export function useXtermTerminal({
       });
     });
 
-    // In the packaged Tauri app the webview is WKWebView, whose user agent has no "Safari" token, so
-    // xterm's user-agent-based wheel path is skipped and the wheel does not scroll the scrollback
-    // (issue #195). Only there do we take over: on the normal buffer, translate the wheel to a line
-    // count and scroll ourselves, returning false to cancel xterm's own handling (no double scroll).
-    // A served build in a real browser keeps xterm's native wheel, which already works there. On the
-    // alternate buffer we defer to xterm so a full-screen app still receives the wheel as input.
-    if (isTauri()) {
-      term.attachCustomWheelEventHandler((e) => {
-        if (term.buffer.active.type === "alternate") return true;
-        const el = term.element;
-        const cellHeightPx =
-          el && term.rows > 0
-            ? el.clientHeight / term.rows
-            : fontSizeRef.current;
-        const lines = wheelDeltaToLines(e, cellHeightPx, term.rows);
-        if (lines !== 0) term.scrollLines(lines);
-        return false;
-      });
-    }
-
     let copyTimer: ReturnType<typeof setTimeout> | null = null;
     const scheduleCopy = (): void => {
       if (copyTimer !== null) clearTimeout(copyTimer);
@@ -533,6 +519,29 @@ export function useXtermTerminal({
       load();
     };
     disposables.push(term.onScroll(loadEarlierHistory));
+    // A trimmed history is reloaded first; only then is the conversation before it asked for.
+    const scrollsPastTop = (e: WheelEvent): boolean =>
+      activeRef.current &&
+      wheelsPastTop(e, term.buffer.active) &&
+      !(loadFullHistoryRef.current !== undefined && historyTrimmed) &&
+      reload === null;
+    // In the packaged Tauri app the webview is WKWebView, whose user agent has no "Safari" token, so
+    // xterm's user-agent-based wheel path is skipped and the wheel does not scroll the scrollback
+    // (issue #195). Only there do we take over: on the normal buffer, translate the wheel to a line
+    // count and scroll ourselves, returning false to cancel xterm's own handling (no double scroll).
+    // A served build in a real browser keeps xterm's native wheel, which already works there. On the
+    // alternate buffer we defer to xterm so a full-screen app still receives the wheel as input.
+    term.attachCustomWheelEventHandler((e) => {
+      if (term.buffer.active.type === "alternate") return true;
+      if (scrollsPastTop(e)) onScrollPastTopRef.current?.();
+      if (!isTauri()) return true;
+      const el = term.element;
+      const cellHeightPx =
+        el && term.rows > 0 ? el.clientHeight / term.rows : fontSizeRef.current;
+      const lines = wheelDeltaToLines(e, cellHeightPx, term.rows);
+      if (lines !== 0) term.scrollLines(lines);
+      return false;
+    });
     const onReplayEnd = (replayedId?: string): void => {
       replaysInFlight.current = Math.max(0, replaysInFlight.current - 1);
       if (replayedId !== undefined) {

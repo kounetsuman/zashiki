@@ -16,6 +16,7 @@ import {
   canRestartCockpitTerminal,
   claudeSessionId,
   clientMessageSchema,
+  cockpitTerminalHistoryResponseSchema,
   cockpitTerminalIdSchema,
   cockpitTerminalInfoSchema,
   cockpitTerminalLastActivityResponseSchema,
@@ -947,6 +948,31 @@ describe("cockpit terminal REST responses", () => {
     expect(parsed.events[0]?.kind).toBe("tool");
     expect(parsed.events[0]?.outcome).toBeUndefined();
     expect(parsed.events[0]?.deniedBy).toBeUndefined();
+  });
+});
+
+describe("cockpitTerminalHistoryResponseSchema", () => {
+  it("parses the server's wire shape, with optional facts left out", () => {
+    const body = {
+      items: [
+        { kind: "prompt", text: "hi", images: 1, at: 1 },
+        { kind: "assistant_text", text: "hello", at: 2 },
+        { kind: "tool_use", text: "ls", tool: "Bash", at: 3 },
+        { kind: "tool_result", text: "a.txt", at: 4 },
+        { kind: "compact", text: "" },
+      ],
+      nextBefore: 10,
+    };
+    expect(cockpitTerminalHistoryResponseSchema.parse(body)).toEqual(body);
+  });
+
+  it("keeps an item of a kind a newer server added, and a last page", () => {
+    const parsed = cockpitTerminalHistoryResponseSchema.parse({
+      items: [{ kind: "teleport", text: "x" }],
+      nextBefore: null,
+    });
+    expect(parsed.items[0]?.kind).toBe("tool_result");
+    expect(parsed.nextBefore).toBeNull();
   });
 });
 

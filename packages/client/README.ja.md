@@ -20,6 +20,7 @@ Main Area
           ├ Background Activity — runningSubagents / shellsRunning / monitorsRunning / vitestRunning / limited（直交フラグ）
           ├ menuOpen — 直交フラグ。Claude Code のメニュー/オーバーレイ表示中は状態グリフを歯車に差し替える
           ├ apiError — 直交フラグ。直前のターンが API エラーで終わった idle セッションは状態グリフを差し替える
+          ├ History View — read-only。ターミナルを先頭より上へスクロールすると重ねて出す。Claude Session の transcript から、ターミナルが持っている所より前の会話を見せる（`src/lib/conversation-window.test.ts`, `src/lib/conversation-seam.test.ts`）
           └ term / termId — xterm.js の描画スロット（Cockpit Terminal に張り付く）
 
 Sub Area

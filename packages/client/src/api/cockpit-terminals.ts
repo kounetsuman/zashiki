@@ -1,7 +1,9 @@
 import {
   type BackgroundTask,
   backgroundTasksResponseSchema,
+  type CockpitTerminalHistoryResponse,
   type CockpitTerminalLastActivityResponse,
+  cockpitTerminalHistoryResponseSchema,
   cockpitTerminalLastActivityResponseSchema,
   cockpitTerminalTailResponseSchema,
   type SessionEvent,
@@ -33,6 +35,13 @@ export interface CockpitTerminalsApi {
     cockpitTerminalId: string,
     signal?: AbortSignal,
   ): Promise<SessionEvent[]>;
+  /** A page of the Claude Session's conversation read from its transcript, oldest first: the
+   * newest page when `before` is omitted, else the one ending just before that item. */
+  history(
+    cockpitTerminalId: string,
+    page: { before?: number; limit?: number },
+    signal?: AbortSignal,
+  ): Promise<CockpitTerminalHistoryResponse>;
   /** The image URL for a link's `faviconOrigin`. */
   faviconUrl(origin: string): string;
   /** Every Cockpit Terminal's background tasks, running or not. */
@@ -79,6 +88,14 @@ export function createCockpitTerminalsApi(
         await getJson(`/api/cockpit-terminals/stats?${query}`, signal),
       );
       return body.events;
+    },
+    async history(cockpitTerminalId, page, signal) {
+      const query = new URLSearchParams({ id: cockpitTerminalId });
+      if (page.before !== undefined) query.set("before", String(page.before));
+      if (page.limit !== undefined) query.set("limit", String(page.limit));
+      return cockpitTerminalHistoryResponseSchema.parse(
+        await getJson(`/api/cockpit-terminals/history?${query}`, signal),
+      );
     },
     faviconUrl(origin) {
       return sessionLinkFaviconUrl(base, origin, token);

@@ -1044,6 +1044,45 @@ export const sessionStatsResponseSchema = z.object({
 
 export type SessionStatsResponse = z.infer<typeof sessionStatsResponseSchema>;
 
+export const conversationItemKindSchema = z.enum([
+  "prompt",
+  "assistant_text",
+  "tool_use",
+  "tool_result",
+  "compact",
+]);
+
+export type ConversationItemKind = z.infer<typeof conversationItemKindSchema>;
+
+/**
+ * One entry of a Claude Session's conversation as its transcript recorded it, with images left out
+ * and long text cut. A kind this client does not know is shown as a tool result.
+ */
+export const conversationItemSchema = z.object({
+  kind: conversationItemKindSchema.catch("tool_result"),
+  /** For a tool call, a one-line summary of what it was given. */
+  text: z.string(),
+  tool: z.string().optional(),
+  /** How many images were left out. */
+  images: z.number().optional(),
+  at: z.number().optional(),
+});
+
+export type ConversationItem = z.infer<typeof conversationItemSchema>;
+
+/**
+ * `GET /api/cockpit-terminals/history?id=&before=&limit=`: one page, oldest first, and where the next
+ * older page ends (null once the page reaches the first entry).
+ */
+export const cockpitTerminalHistoryResponseSchema = z.object({
+  items: z.array(conversationItemSchema),
+  nextBefore: z.number().nullable(),
+});
+
+export type CockpitTerminalHistoryResponse = z.infer<
+  typeof cockpitTerminalHistoryResponseSchema
+>;
+
 // ---- REST（save / restore）----
 
 export const sessionsSaveResponseSchema = z.object({

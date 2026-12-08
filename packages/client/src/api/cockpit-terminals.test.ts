@@ -48,6 +48,31 @@ describe("createCockpitTerminalsApi.links", () => {
   });
 });
 
+describe("createCockpitTerminalsApi.history", () => {
+  it("GETs a page of the conversation with the token header", async () => {
+    const body = { items: [{ kind: "prompt", text: "go" }], nextBefore: 3 };
+    const fetchFn = vi.fn(async () => new Response(JSON.stringify(body)));
+    const api = createCockpitTerminalsApi(
+      "http://host",
+      "tok",
+      fetchFn as unknown as typeof fetch,
+    );
+    expect(await api.history("@1", { before: 53, limit: 50 })).toEqual(body);
+    await api.history("@1", {});
+    const [url, init] = fetchFn.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ];
+    expect(url).toBe(
+      "http://host/api/cockpit-terminals/history?id=%401&before=53&limit=50",
+    );
+    expect(init.headers).toEqual({ "x-zashiki-token": "tok" });
+    expect((fetchFn.mock.calls[1] as unknown[])[0]).toBe(
+      "http://host/api/cockpit-terminals/history?id=%401",
+    );
+  });
+});
+
 describe("createCockpitTerminalsApi.stats", () => {
   it("GETs the terminal's session events with the token header", async () => {
     const event = { at: 1, kind: "prompt", text: "go" };
