@@ -238,6 +238,13 @@ struct Held {
     items: Vec<ConversationItem>,
 }
 
+/// A line read before the chain reached it, kept in case a line older than it names it as parent.
+struct Passed {
+    message_id: Option<String>,
+    next: Vec<String>,
+    held: Held,
+}
+
 /// Follows the conversation through transcript lines fed newest first.
 #[derive(Default)]
 pub(crate) struct ConversationWalk {
@@ -247,7 +254,25 @@ pub(crate) struct ConversationWalk {
     chain_message_ids: HashSet<String>,
     replies_by_message: HashMap<String, Vec<Held>>,
     results_by_parent: HashMap<String, Vec<Held>>,
+    passed: HashMap<String, Passed>,
     found: Vec<(u64, ConversationItem)>,
+}
+
+/// The uuids that may continue the chain below a line.
+fn next_uuids(line: &Line) -> Vec<String> {
+    if let Some(parent) = line.parent_uuid.as_deref() {
+        return vec![parent.to_string()];
+    }
+    if !is_compact_boundary(line) {
+        return Vec::new();
+    }
+    let preserved = line
+        .compact_metadata
+        .as_ref()
+        .and_then(|m| m.preserved_messages.as_ref())
+        .map(|p| p.all_uuids.as_slice())
+        .unwrap_or_default();
+    line.logical_parent_uuid.iter().chain(preserved).map(|u| u.to_string()).collect()
 }
 
 impl ConversationWalk {
@@ -267,30 +292,52 @@ impl ConversationWalk {
             self.wanted.insert(uuid.to_string());
         }
         let (role, items) = line_items(&line);
-        let message_id = line.message.as_ref().and_then(|m| m.id.as_deref());
+        let message_id = line.message.as_ref().and_then(|m| m.id.as_deref()).map(str::to_string);
+        let held = |items| Held { offset, uuid: uuid.to_string(), items };
         if self.wanted.contains(uuid) {
+            self.join_chain(message_id, held(items), next_uuids(&line));
+            return;
+        }
+        let unclaimed = match (role, message_id.as_deref(), line.parent_uuid.as_deref()) {
+            _ if items.is_empty() => items,
+            (Role::Reply, Some(id), _) if self.chain_message_ids.contains(id) => {
+                self.keep_with_results(held(items));
+                Vec::new()
+            }
+            (Role::Reply, Some(id), _) => {
+                self.replies_by_message.entry(id.to_string()).or_default().push(held(items));
+                Vec::new()
+            }
+            (Role::ToolResult, _, Some(parent)) => {
+                self.results_by_parent.entry(parent.to_string()).or_default().push(held(items));
+                Vec::new()
+            }
+            _ => items,
+        };
+        let passed = Passed { message_id, next: next_uuids(&line), held: held(unclaimed) };
+        self.passed.insert(uuid.to_string(), passed);
+    }
+
+    /// Adds a line to the chain, then any lines read earlier that continue it.
+    fn join_chain(&mut self, mut message_id: Option<String>, mut held: Held, mut next: Vec<String>) {
+        loop {
             self.wanted.clear();
             if let Some(id) = message_id {
-                self.chain_message_ids.insert(id.to_string());
-                for reply in self.replies_by_message.remove(id).unwrap_or_default() {
+                for reply in self.replies_by_message.remove(&id).unwrap_or_default() {
                     self.keep_with_results(reply);
                 }
+                self.chain_message_ids.insert(id);
             }
-            self.keep_with_results(Held { offset, uuid: uuid.to_string(), items });
-            self.want_next(&line);
-            return;
-        }
-        if items.is_empty() {
-            return;
-        }
-        let held = Held { offset, uuid: uuid.to_string(), items };
-        match (role, message_id, line.parent_uuid.as_deref()) {
-            (Role::Reply, Some(id), _) if self.chain_message_ids.contains(id) => self.keep_with_results(held),
-            (Role::Reply, Some(id), _) => self.replies_by_message.entry(id.to_string()).or_default().push(held),
-            (Role::ToolResult, _, Some(parent)) => {
-                self.results_by_parent.entry(parent.to_string()).or_default().push(held)
-            }
-            _ => {}
+            self.keep_with_results(held);
+            let passed = match next.as_slice() {
+                [parent] => self.passed.remove(parent),
+                _ => None,
+            };
+            let Some(passed) = passed else {
+                self.wanted.extend(next);
+                return;
+            };
+            Passed { message_id, held, next } = passed;
         }
     }
 
@@ -298,20 +345,6 @@ impl ConversationWalk {
         let results = self.results_by_parent.remove(&held.uuid).unwrap_or_default();
         for kept in std::iter::once(held).chain(results) {
             self.found.extend(kept.items.into_iter().map(|item| (kept.offset, item)));
-        }
-    }
-
-    fn want_next(&mut self, line: &Line) {
-        if let Some(parent) = line.parent_uuid.as_deref() {
-            self.wanted.insert(parent.to_string());
-            return;
-        }
-        if !is_compact_boundary(line) {
-            return;
-        }
-        self.wanted.extend(line.logical_parent_uuid.iter().map(|u| u.to_string()));
-        if let Some(preserved) = line.compact_metadata.as_ref().and_then(|m| m.preserved_messages.as_ref()) {
-            self.wanted.extend(preserved.all_uuids.iter().map(|u| u.to_string()));
         }
     }
 
@@ -468,6 +501,29 @@ mod tests {
         assert_eq!(items[1].kind, ConversationItemKind::ToolUse);
         assert_eq!(items[1].tool.as_deref(), Some("Bash"));
         assert_eq!(items[3].kind, ConversationItemKind::ToolResult);
+    }
+
+    #[test]
+    fn a_parent_written_after_its_child_does_not_cut_the_conversation_short() {
+        let text = transcript(&[
+            prompt("p1", None, "first"),
+            reply("a1", "p1", "m1", "answer"),
+            prompt("p2", Some("f1"), "second"),
+            json!({"type": "system", "subtype": "scheduled_task_fire", "uuid": "f1", "parentUuid": "a1"}),
+            reply("a2", "p2", "m2", "later answer"),
+        ]);
+        assert_eq!(texts(&conversation_of(&text)), vec!["first", "answer", "second", "later answer"]);
+    }
+
+    #[test]
+    fn parents_pointing_at_each_other_end_the_walk() {
+        let text = transcript(&[
+            prompt("p1", None, "unreachable"),
+            json!({"type": "system", "subtype": "scheduled_task_fire", "uuid": "f1", "parentUuid": "p2"}),
+            prompt("p2", Some("f2"), "second"),
+            json!({"type": "system", "subtype": "scheduled_task_fire", "uuid": "f2", "parentUuid": "f1"}),
+        ]);
+        assert_eq!(texts(&conversation_of(&text)), vec!["second"]);
     }
 
     #[test]
