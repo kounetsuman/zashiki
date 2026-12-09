@@ -76,3 +76,11 @@ export function placeGoneRows(
   for (const g of pending) insertAt(Math.min(g.index, items.length), g);
   return items;
 }
+
+/** Keeps an org on screen while its last row's placeholder is shown, even if no row is left to list it. */
+export function withGoneRowOrgs(orgList: string[], gone: GoneRow[]): string[] {
+  const missing = [...new Set(gone.map((g) => g.org))].filter(
+    (org) => !orgList.includes(org),
+  );
+  return missing.length === 0 ? orgList : [...orgList, ...missing];
+}

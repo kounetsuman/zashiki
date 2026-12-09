@@ -18,7 +18,7 @@ import {
   reorderOrgs,
   reorderRowsWithinOrg,
 } from "./session-list-model.js";
-import { placeGoneRows } from "./trash-delete-model.js";
+import { placeGoneRows, withGoneRowOrgs } from "./trash-delete-model.js";
 import { useConfirmClose } from "./useConfirmClose.js";
 import { useRowRename } from "./useRowRename.js";
 import { useSessionContextMenu } from "./useSessionContextMenu.js";
@@ -125,9 +125,10 @@ export function CockpitTerminalListView({
   // Keep the just-dragged order on screen (the server round-trip, and orgs it cannot persist, would
   // otherwise snap the list back); reconcileOrgOrder drops it once the org set actually changes.
   const [optimisticOrder, setOptimisticOrder] = useState<string[] | null>(null);
+  const trash = useTrashDelete(cockpitTerminals, onClose);
   const orgList = reconcileOrgOrder(
     optimisticOrder,
-    displayOrgs(orgs, cockpitTerminals),
+    withGoneRowOrgs(displayOrgs(orgs, cockpitTerminals), trash.goneRows),
   );
 
   const [dragRow, setDragRow] = useState<CockpitTerminalInfo | null>(null);
@@ -181,7 +182,6 @@ export function CockpitTerminalListView({
   const rename = useRowRename(cockpitTerminals, conversationTitles, onRename);
   const { confirmingClose, requestClose, confirmClose, cancelClose } =
     useConfirmClose(cockpitTerminals, onClose);
-  const trash = useTrashDelete(cockpitTerminals, onClose);
   const { focused, setFocused, focusedRef, visibleKeys, moveFocus } =
     useSessionListFocus(
       orgList,

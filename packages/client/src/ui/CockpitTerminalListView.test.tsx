@@ -1656,6 +1656,18 @@ describe("CockpitTerminalListView: two-click trash button", () => {
     expect(rows[1]?.textContent).toContain("tango");
   });
 
+  it("keeps an org that only its rows listed on screen while the placeholder is shown", () => {
+    const props = renderView();
+    arm("charlie-app");
+    fireEvent.click(armed("charlie-app") as HTMLButtonElement);
+    props.update({ cockpitTerminals: without(SID3), orgs: ["kilo"] });
+    expect(screen.getByText("削除しました")).toBeTruthy();
+    act(() => {
+      vi.advanceTimersByTime(GONE_ROW_MS);
+    });
+    expect(screen.queryByText(/^charlie/)).toBeNull();
+  });
+
   it("stops showing Deleting… when the row never leaves the list", () => {
     renderView();
     arm("tango");
