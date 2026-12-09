@@ -8,6 +8,7 @@ import {
 } from "../lib/conversation-title.js";
 import { ActivityChips, StateIcon } from "./SessionStateIcons.js";
 import { isFresh } from "./session-list-model.js";
+import { ARMED_TRASH_CLASS, type TrashState } from "./useTrashDelete.js";
 
 export interface SessionRowProps {
   session: CockpitTerminalInfo;
@@ -30,7 +31,8 @@ export interface SessionRowProps {
   onCancelRename(): void;
   onFocusRow(cockpitTerminalId: string): void;
   onSelect(cockpitTerminalId: string): void;
-  onClose(cockpitTerminalId: string): void;
+  trashState: TrashState;
+  onTrash(cockpitTerminalId: string): void;
   onConfirmClose(cockpitTerminalId: string): void;
   onCancelConfirm(): void;
   /** Whether this row is a drag source for within-org reordering. Omit/false to disable row dragging. */
@@ -63,7 +65,8 @@ export function SessionRow({
   onCancelRename,
   onFocusRow,
   onSelect,
-  onClose,
+  trashState,
+  onTrash,
   onConfirmClose,
   onCancelConfirm,
   draggable,
@@ -85,7 +88,10 @@ export function SessionRow({
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: right-click menu + drag handle for reordering (keyboard is covered by Ctrl-X)
     <div
-      className={`session-row${isDropTarget ? " session-row-drop" : ""}`}
+      className={`session-row${isDropTarget ? " session-row-drop" : ""}${
+        trashState === "deleting" ? " session-row-deleting" : ""
+      }`}
+      aria-busy={trashState === "deleting" ? true : undefined}
       onContextMenu={onContextMenu}
       draggable={draggable}
       onDragStart={onRowDragStart ? () => onRowDragStart() : undefined}
@@ -160,20 +166,43 @@ export function SessionRow({
               </span>
             )}
           </button>
-          <button
-            type="button"
-            className="session-row-close"
-            aria-label={t("sessionList.closeRow", { name: s.name })}
-            title={t("common.close")}
-            onClick={(e) => {
-              e.stopPropagation();
-              onClose(s.cockpitTerminalId);
-            }}
-          >
-            <span className="material-symbols-outlined" aria-hidden="true">
-              delete
+          {trashState === "deleting" ? (
+            <span className="session-row-deleting-label">
+              {t("sessionList.deleting")}
             </span>
-          </button>
+          ) : trashState === "idle" ? (
+            <button
+              type="button"
+              className="session-row-close"
+              aria-label={t("sessionList.closeRow", { name: s.name })}
+              title={t("common.close")}
+              onClick={(e) => {
+                e.stopPropagation();
+                onTrash(s.cockpitTerminalId);
+              }}
+            >
+              <span className="material-symbols-outlined" aria-hidden="true">
+                delete
+              </span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              className={`session-row-close ${ARMED_TRASH_CLASS}`}
+              aria-label={t("sessionList.closeRowArmed", { name: s.name })}
+              title={t("sessionList.closeRowArmedHint")}
+              disabled={trashState === "settling"}
+              onClick={(e) => {
+                e.stopPropagation();
+                onTrash(s.cockpitTerminalId);
+              }}
+            >
+              <span className="material-symbols-outlined" aria-hidden="true">
+                delete
+              </span>
+              {t("common.delete")}
+            </button>
+          )}
           {confirming && (
             <span className="session-row-confirm">
               <button
@@ -198,6 +227,19 @@ export function SessionRow({
           )}
         </>
       )}
+    </div>
+  );
+}
+
+/** Holds a just-closed row's place for a moment so the rows below do not jump under the pointer. */
+export function GoneSessionRow() {
+  const { t } = useTranslation();
+  return (
+    <div className="session-row session-row-gone" role="status">
+      <span className="material-symbols-outlined" aria-hidden="true">
+        check
+      </span>
+      {t("sessionList.deleted")}
     </div>
   );
 }

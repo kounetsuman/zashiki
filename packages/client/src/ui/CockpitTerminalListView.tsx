@@ -9,7 +9,7 @@ import { useTranslation } from "react-i18next";
 import type { TitleMap } from "../lib/conversation-title.js";
 import { ReposConfGuide } from "./ReposConfGuide.js";
 import { SessionContextMenu } from "./SessionContextMenu.js";
-import { SessionRow } from "./SessionRow.js";
+import { GoneSessionRow, SessionRow } from "./SessionRow.js";
 import {
   applyRowOrder,
   displayOrgs,
@@ -18,10 +18,12 @@ import {
   reorderOrgs,
   reorderRowsWithinOrg,
 } from "./session-list-model.js";
+import { placeGoneRows } from "./trash-delete-model.js";
 import { useConfirmClose } from "./useConfirmClose.js";
 import { useRowRename } from "./useRowRename.js";
 import { useSessionContextMenu } from "./useSessionContextMenu.js";
 import { useSessionListFocus } from "./useSessionListFocus.js";
+import { useTrashDelete } from "./useTrashDelete.js";
 import { ViewHeader } from "./ViewHeader.js";
 
 export interface CockpitTerminalListViewProps {
@@ -91,7 +93,7 @@ export interface CockpitTerminalListViewProps {
  * ↑↓ moves flatly across org header rows and their child rows (a collapsed org skips only its
  * child rows), and Enter toggles collapse on an org header or switches the terminal on a session
  * row. Double-click also switches. New/close are handled via the right-click menu (org area -> new,
- * row -> Delete closes immediately) plus keybindings (Ctrl-N/X). Ctrl-X goes through an inline
+ * row -> Delete closes immediately), the row trash button (a second click confirms) plus keybindings (Ctrl-N/X). Ctrl-X goes through an inline
  * confirmation that does not depend on the native dialog.
  */
 export function CockpitTerminalListView({
@@ -179,6 +181,7 @@ export function CockpitTerminalListView({
   const rename = useRowRename(cockpitTerminals, conversationTitles, onRename);
   const { confirmingClose, requestClose, confirmClose, cancelClose } =
     useConfirmClose(cockpitTerminals, onClose);
+  const trash = useTrashDelete(cockpitTerminals, onClose);
   const { focused, setFocused, focusedRef, visibleKeys, moveFocus } =
     useSessionListFocus(
       orgList,
@@ -376,62 +379,76 @@ export function CockpitTerminalListView({
                 </button>
               </div>
               {!isCollapsed &&
-                orgSessions.map((s) => (
-                  <SessionRow
-                    key={s.cockpitTerminalId}
-                    session={s}
-                    orgColors={orgColors}
-                    conversationTitles={conversationTitles}
-                    selectedCockpitTerminalId={selectedCockpitTerminalId}
-                    poppedOut={poppedOutIds?.has(s.cockpitTerminalId) === true}
-                    shellStalled={
-                      stalledShellIds?.has(s.cockpitTerminalId) === true
-                    }
-                    isFocused={
-                      focused?.kind === "row" &&
-                      focused.cockpitTerminalId === s.cockpitTerminalId
-                    }
-                    focusedRef={focusedRef}
-                    isRenaming={
-                      rename.renaming?.cockpitTerminalId === s.cockpitTerminalId
-                    }
-                    renameDraft={rename.renameDraft}
-                    renameInputRef={rename.renameInputRef}
-                    confirming={confirmingClose === s.cockpitTerminalId}
-                    onContextMenu={openRowMenu(s)}
-                    onSetRenameDraft={rename.setRenameDraft}
-                    onCommitRename={rename.commitRename}
-                    onCancelRename={rename.cancelRename}
-                    onFocusRow={focusRow}
-                    onSelect={select}
-                    onClose={onClose}
-                    onConfirmClose={confirmClose}
-                    onCancelConfirm={cancelClose}
-                    draggable={onReorderRows !== undefined}
-                    isDropTarget={dropRow === s.cockpitTerminalId}
-                    onRowDragStart={() => setDragRow(s)}
-                    onRowDragOver={(e) => {
-                      if (
-                        dragRow !== null &&
-                        dragRow.org === s.org &&
-                        dragRow.cockpitTerminalId !== s.cockpitTerminalId
-                      ) {
+                placeGoneRows(
+                  orgSessions,
+                  trash.goneRows.filter((g) => g.org === org),
+                ).map((item) => {
+                  if (item.kind === "gone")
+                    return (
+                      <GoneSessionRow key={`gone:${item.cockpitTerminalId}`} />
+                    );
+                  const s = item.session;
+                  return (
+                    <SessionRow
+                      key={s.cockpitTerminalId}
+                      session={s}
+                      orgColors={orgColors}
+                      conversationTitles={conversationTitles}
+                      selectedCockpitTerminalId={selectedCockpitTerminalId}
+                      poppedOut={
+                        poppedOutIds?.has(s.cockpitTerminalId) === true
+                      }
+                      shellStalled={
+                        stalledShellIds?.has(s.cockpitTerminalId) === true
+                      }
+                      isFocused={
+                        focused?.kind === "row" &&
+                        focused.cockpitTerminalId === s.cockpitTerminalId
+                      }
+                      focusedRef={focusedRef}
+                      isRenaming={
+                        rename.renaming?.cockpitTerminalId ===
+                        s.cockpitTerminalId
+                      }
+                      renameDraft={rename.renameDraft}
+                      renameInputRef={rename.renameInputRef}
+                      confirming={confirmingClose === s.cockpitTerminalId}
+                      onContextMenu={openRowMenu(s)}
+                      onSetRenameDraft={rename.setRenameDraft}
+                      onCommitRename={rename.commitRename}
+                      onCancelRename={rename.cancelRename}
+                      onFocusRow={focusRow}
+                      onSelect={select}
+                      trashState={trash.trashState(s.cockpitTerminalId)}
+                      onTrash={(id) => trash.pressTrash(id, orgSessions)}
+                      onConfirmClose={confirmClose}
+                      onCancelConfirm={cancelClose}
+                      draggable={onReorderRows !== undefined}
+                      isDropTarget={dropRow === s.cockpitTerminalId}
+                      onRowDragStart={() => setDragRow(s)}
+                      onRowDragOver={(e) => {
+                        if (
+                          dragRow !== null &&
+                          dragRow.org === s.org &&
+                          dragRow.cockpitTerminalId !== s.cockpitTerminalId
+                        ) {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setDropRow(s.cockpitTerminalId);
+                        }
+                      }}
+                      onRowDrop={(e) => {
                         e.preventDefault();
                         e.stopPropagation();
-                        setDropRow(s.cockpitTerminalId);
-                      }
-                    }}
-                    onRowDrop={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      dropOnRow(s);
-                    }}
-                    onRowDragEnd={() => {
-                      setDragRow(null);
-                      setDropRow(null);
-                    }}
-                  />
-                ))}
+                        dropOnRow(s);
+                      }}
+                      onRowDragEnd={() => {
+                        setDragRow(null);
+                        setDropRow(null);
+                      }}
+                    />
+                  );
+                })}
             </section>
           );
         })}

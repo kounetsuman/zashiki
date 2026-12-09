@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -7,9 +8,14 @@ import {
   waitFor,
 } from "@testing-library/react";
 import type { CockpitTerminalInfo } from "@zashiki/shared";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CockpitTerminalListView } from "./CockpitTerminalListView.js";
 import { ARM_SETTLE_MS } from "./RestartConfirm.js";
+import {
+  DELETING_GIVE_UP_MS,
+  GONE_ROW_MS,
+  TRASH_ARM_TIMEOUT_MS,
+} from "./trash-delete-model.js";
 
 const SID1 = "0b6cbc45-83a9-4f2e-9c3d-1a2b3c4d5e6f";
 const SID2 = "11111111-2222-4333-8444-555566667777";
@@ -757,27 +763,10 @@ describe("CockpitTerminalListView: right-click menu", () => {
     ).toBeTruthy();
   });
 
-  it("calls onClose(cockpitTerminalId) immediately on clicking the row ✕ without a confirmation", () => {
-    const props = renderView();
-    fireEvent.click(screen.getByRole("button", { name: "tango を閉じる" }));
-    expect(props.onClose).toHaveBeenCalledWith(SID2);
-    // Does not show the confirmation bar (same behavior as right-click Delete)
-    expect(
-      screen.queryByRole("button", { name: "tango を閉じる（確定）" }),
-    ).toBeNull();
-  });
-
   it("clicking the row ✕ does not trigger row selection (onSelect)", () => {
     const props = renderView();
     fireEvent.click(screen.getByRole("button", { name: "tango を閉じる" }));
     expect(props.onSelect).not.toHaveBeenCalled();
-  });
-
-  it("wires each row's ✕ to its own row's cockpitTerminalId (no misconnection to another row)", () => {
-    const props = renderView();
-    fireEvent.click(screen.getByRole("button", { name: "zashiki を閉じる" }));
-    expect(props.onClose).toHaveBeenCalledTimes(1);
-    expect(props.onClose).toHaveBeenCalledWith(SID1);
   });
 
   it("right-clicking the org header and choosing 'New session' calls onNew(org)", () => {
@@ -1557,5 +1546,124 @@ describe("CockpitTerminalListView: row reorder via drag-and-drop", () => {
     renderView();
     const row = document.querySelector(".session-row") as HTMLElement;
     expect(row.getAttribute("draggable")).toBe("false");
+  });
+});
+
+describe("CockpitTerminalListView: two-click trash button", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const trash = (name: string) =>
+    screen.getByRole("button", { name: `${name} を閉じる` });
+  const armed = (name: string) =>
+    screen.queryByRole("button", {
+      name: `${name} を削除（もう一度押して確定）`,
+    }) as HTMLButtonElement | null;
+  const arm = (name: string): void => {
+    fireEvent.click(trash(name));
+    act(() => {
+      vi.advanceTimersByTime(ARM_SETTLE_MS);
+    });
+  };
+  const without = (id: string) =>
+    cockpitTerminals.filter((s) => s.cockpitTerminalId !== id);
+
+  it("the first click only arms the button; the second click closes that row", () => {
+    const props = renderView();
+    arm("tango");
+    expect(props.onClose).not.toHaveBeenCalled();
+    expect(armed("tango")?.textContent).toContain("削除");
+    fireEvent.click(armed("tango") as HTMLButtonElement);
+    expect(props.onClose).toHaveBeenCalledTimes(1);
+    expect(props.onClose).toHaveBeenCalledWith(SID2);
+  });
+
+  it("a double-click does not close (the second click lands while the armed button settles)", () => {
+    const props = renderView();
+    fireEvent.click(trash("tango"));
+    expect(armed("tango")?.disabled).toBe(true);
+    fireEvent.click(armed("tango") as HTMLButtonElement);
+    expect(props.onClose).not.toHaveBeenCalled();
+  });
+
+  it("disarms after the timeout without a second click", () => {
+    renderView();
+    arm("tango");
+    act(() => {
+      vi.advanceTimersByTime(TRASH_ARM_TIMEOUT_MS);
+    });
+    expect(armed("tango")).toBeNull();
+    expect(trash("tango")).toBeTruthy();
+  });
+
+  it("disarms on a press anywhere else", () => {
+    renderView();
+    arm("tango");
+    fireEvent.pointerDown(screen.getByText("issue #5 を実装して"));
+    expect(armed("tango")).toBeNull();
+  });
+
+  it("disarms on Escape", () => {
+    renderView();
+    arm("tango");
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(armed("tango")).toBeNull();
+  });
+
+  it("arming another row moves the armed state to that row", () => {
+    const props = renderView();
+    arm("tango");
+    fireEvent.pointerDown(trash("zashiki"));
+    fireEvent.click(trash("zashiki"));
+    expect(armed("tango")).toBeNull();
+    expect(armed("zashiki")).toBeTruthy();
+    expect(props.onClose).not.toHaveBeenCalled();
+  });
+
+  it("shows Deleting… in place of the button until the row leaves the list, then a placeholder for a moment", () => {
+    const props = renderView();
+    arm("tango");
+    fireEvent.click(armed("tango") as HTMLButtonElement);
+    expect(screen.getByText("削除中…")).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: /^tango を(閉じる|削除)/ }),
+    ).toBeNull();
+
+    props.update({ cockpitTerminals: without(SID2) });
+    expect(screen.queryByText("削除中…")).toBeNull();
+    expect(screen.getByText("削除しました")).toBeTruthy();
+    // The count already excludes the closed row.
+    expect(screen.getByText("kilo (1)")).toBeTruthy();
+
+    act(() => {
+      vi.advanceTimersByTime(GONE_ROW_MS);
+    });
+    expect(screen.queryByText("削除しました")).toBeNull();
+  });
+
+  it("keeps the placeholder in the closed row's place so the row below does not move up", () => {
+    const props = renderView();
+    arm("zashiki");
+    fireEvent.click(armed("zashiki") as HTMLButtonElement);
+    props.update({ cockpitTerminals: without(SID1) });
+    const kilo = screen.getByText("kilo (1)").closest("section") as HTMLElement;
+    const rows = Array.from(kilo.querySelectorAll(".session-row"));
+    expect(rows[0]?.textContent).toContain("削除しました");
+    expect(rows[1]?.textContent).toContain("tango");
+  });
+
+  it("stops showing Deleting… when the row never leaves the list", () => {
+    renderView();
+    arm("tango");
+    fireEvent.click(armed("tango") as HTMLButtonElement);
+    act(() => {
+      vi.advanceTimersByTime(DELETING_GIVE_UP_MS);
+    });
+    expect(screen.queryByText("削除中…")).toBeNull();
+    expect(trash("tango")).toBeTruthy();
   });
 });

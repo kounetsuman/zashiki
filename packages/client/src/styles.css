@@ -200,7 +200,7 @@ textarea {
   align-items: center;
 }
 
-/* 各行右端の可視クローズボタン（ゴミ箱アイコン。確認なし即クローズ。issue #119, #202）。
+/* 各行右端の可視クローズボタン（ゴミ箱アイコン。1回目で赤い「削除」に変わり、2回目でクローズ）。
  * 既定は控えめ、hover で赤系に立ち上げる（確認 OK ボタンと同系色）。 */
 .session-row-close {
   flex: none;
@@ -230,6 +230,41 @@ textarea {
     "opsz" 20;
 }
 
+.session-row-close-armed,
+.session-row-close-armed:hover {
+  gap: 2px;
+  background: #c4443c;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.session-row-close-armed:disabled {
+  cursor: default;
+}
+
+.session-row-deleting-label,
+.session-row-gone {
+  color: #777;
+  font-size: 11px;
+}
+
+.session-row-deleting-label {
+  flex: none;
+  padding: 2px 6px;
+}
+
+.session-row-gone {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 12px;
+}
+
+.session-row-gone .material-symbols-outlined {
+  font-size: 14px;
+}
+
 /* レイアウト（flex 内で伸縮する行本体）のみ。装飾は .view-row。非選択行は
  * 背景色と同色（ハイライトなし）で、選択行だけを目立たせる。 */
 .session-row-main {
@@ -240,6 +275,12 @@ textarea {
   min-width: 0;
   /* ダブルクリック展開（#136）時の単語選択ノイズを抑止。 */
   user-select: none;
+}
+
+.session-row-deleting .session-row-main {
+  opacity: 0.45;
+  text-decoration: line-through;
+  pointer-events: none;
 }
 
 /* 選択（＝現在表示中）のセッションだけを強めにハイライトし、左端に org カラーの帯を出す。
