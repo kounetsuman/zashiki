@@ -3,8 +3,8 @@
 #
 # 使い方（~/.claude/settings.json の hooks から。詳細は hooks/README.md）:
 #   notify-event.sh <kind>
-#   kind: prompt|tool|waiting|done|subagent_end（Claude Code の hook 名
-#         UserPromptSubmit|PostToolUse|Notification|Stop|SubagentStop でも可）
+#   kind: session_start|prompt|tool|waiting|done|subagent_end（Claude Code の hook 名
+#         SessionStart|UserPromptSubmit|PostToolUse|Notification|Stop|SubagentStop でも可）
 #
 # 鉄則: サーバ停止中でも Claude Code を絶対にブロック・失敗させない。
 # - curl は --max-time 1 + `|| true`（接続不可は即失敗して抜ける）
