@@ -208,6 +208,7 @@ export function CockpitTerminalListView({
   // Re-selecting the currently shown row is idempotent, but onSelect is not called to avoid side effects
   // (re-attach, etc.); focus is still returned to the terminal (ending the wrong behavior where the list stays active).
   const select = (cockpitTerminalId: string): void => {
+    if (trash.trashState(cockpitTerminalId) === "deleting") return;
     setFocused(null);
     if (cockpitTerminalId !== selectedCockpitTerminalId)
       onSelect(cockpitTerminalId);
@@ -412,7 +413,10 @@ export function CockpitTerminalListView({
                       }
                       renameDraft={rename.renameDraft}
                       renameInputRef={rename.renameInputRef}
-                      confirming={confirmingClose === s.cockpitTerminalId}
+                      confirming={
+                        confirmingClose === s.cockpitTerminalId &&
+                        trash.trashState(s.cockpitTerminalId) !== "deleting"
+                      }
                       onContextMenu={openRowMenu(s)}
                       onSetRenameDraft={rename.setRenameDraft}
                       onCommitRename={rename.commitRename}
@@ -423,7 +427,10 @@ export function CockpitTerminalListView({
                       onTrash={(id) => trash.pressTrash(id, orgSessions)}
                       onConfirmClose={confirmClose}
                       onCancelConfirm={cancelClose}
-                      draggable={onReorderRows !== undefined}
+                      draggable={
+                        onReorderRows !== undefined &&
+                        trash.trashState(s.cockpitTerminalId) !== "deleting"
+                      }
                       isDropTarget={dropRow === s.cockpitTerminalId}
                       onRowDragStart={() => setDragRow(s)}
                       onRowDragOver={(e) => {

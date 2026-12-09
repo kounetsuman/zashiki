@@ -1680,6 +1680,24 @@ describe("CockpitTerminalListView: two-click trash button", () => {
     expect(screen.queryByText(/^charlie/)).toBeNull();
   });
 
+  it("a row that is Deleting… can neither be closed again nor opened", () => {
+    const props = renderView({ selectedCockpitTerminalId: SID2 });
+    fireEvent.keyDown(screen.getByRole("complementary"), {
+      key: "x",
+      ctrlKey: true,
+    });
+    arm("tango");
+    fireEvent.click(armed("tango") as HTMLButtonElement);
+    expect(
+      screen.queryByRole("button", { name: "tango を閉じる（確定）" }),
+    ).toBeNull();
+    fireEvent.doubleClick(
+      screen.getByRole("button", { name: /^tango(?! を)/ }),
+    );
+    expect(props.onClose).toHaveBeenCalledTimes(1);
+    expect(props.onFocusTerminal).not.toHaveBeenCalled();
+  });
+
   it("stops showing Deleting… when the row never leaves the list", () => {
     renderView();
     arm("tango");
