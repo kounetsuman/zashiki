@@ -245,6 +245,12 @@ export function CockpitTerminalListView({
     if (e.key === "Enter") {
       // Don't use the Enter that confirms IME conversion for selection (same convention as the git view's ⌘Enter).
       if (e.nativeEvent.isComposing) return;
+      // Enter on a row's trash button presses that button; it must not open the focused row.
+      if (
+        e.target instanceof Element &&
+        e.target.closest(".session-row-close") !== null
+      )
+        return;
       if (focused !== null && visibleKeys.includes(focusKey(focused))) {
         // An org header toggles collapse; a session row opens the terminal. On an org header,
         // the native button's Enter also fires onClick. When the real DOM focus is on that button

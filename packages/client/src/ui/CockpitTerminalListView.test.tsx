@@ -1751,6 +1751,15 @@ describe("CockpitTerminalListView: two-click trash button", () => {
     ).toBeNull();
   });
 
+  it("Enter on a trash button does not open the row that has the focus ring", () => {
+    const props = renderView();
+    fireEvent.keyDown(screen.getByRole("complementary"), { key: "ArrowDown" });
+    fireEvent.keyDown(screen.getByRole("complementary"), { key: "ArrowDown" });
+    fireEvent.keyDown(trash("zashiki"), { key: "Enter" });
+    expect(props.onSelect).not.toHaveBeenCalled();
+    expect(props.onFocusTerminal).not.toHaveBeenCalled();
+  });
+
   it("stops showing Deleting… when the row never leaves the list", () => {
     renderView();
     arm("tango");
