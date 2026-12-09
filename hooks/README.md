@@ -2,13 +2,13 @@
 
 # hooks/ — Claude Code hook confluence point
 
-`notify-event.sh` is a thin shell called from Claude Code hooks (UserPromptSubmit / PostToolUse / Notification / Stop / SubagentStop) that forwards events to the zashiki server's `POST /api/hooks/event`. On receiving them, the server immediately re-evaluates state and delivers notifications.
+`notify-event.sh` is a thin shell called from Claude Code hooks (SessionStart / UserPromptSubmit / PostToolUse / Notification / Stop / SubagentStop) that forwards events to the zashiki server's `POST /api/hooks/event`. On receiving them, the server immediately re-evaluates state and delivers notifications.
 
 A `SubagentStop` is forwarded as `subagent_end`, carrying the `agent_id` of the agent that finished alongside the parent session's id. It notifies nothing on its own: it lets the server tell an agent tray still drawn on screen after its agents are done from one whose agents are still working. A payload without `agent_id` (older Claude Code) is not counted, and such a tray keeps reading as busy.
 
 A `Notification` is forwarded as `waiting` only when its `notification_type` puts a wizard / input dialog on screen (`permission_prompt`, `elicitation_dialog`); other types (`idle_prompt`, `auth_success`, elicitation completions) are dropped so an idle-but-finished session isn't marked waiting. A payload without `notification_type` (older Claude Code) is forwarded as before.
 
-When `jq` is available, each event also carries `cockpit_terminal_id` — the `ZK_COCKPIT_TERMINAL_ID` zashiki sets on the claude it launches, which Claude Code passes on to its hooks — and `hook_parent_pid`, from which the server finds the claude that fired the hook. Together they let a terminal follow its claude after an in-session `/resume` or `/clear`, which moves claude to a new session id, without being misled by another claude started inside it (such as `claude -p`). A claude zashiki did not launch sends neither.
+When `jq` is available, each event also carries `cockpit_terminal_id` — the `ZK_COCKPIT_TERMINAL_ID` zashiki sets on the claude it launches, which Claude Code passes on to its hooks — and `hook_parent_pid`, from which the server finds the claude that fired the hook. Together they let a terminal follow its claude after an in-session `/resume` or `/clear`, which moves claude to a new session id, without being misled by another claude started inside it (such as `claude -p`). A `SessionStart` (forwarded as `session_start`) fires as soon as `/resume` or `/clear` completes, so the terminal follows the new session before the next prompt; it notifies nothing on its own. A claude zashiki did not launch sends neither.
 
 `statusline.sh` is the companion for Claude Code's `statusLine`: it forwards the payload to `POST /api/hooks/statusline` so the session status footer can show account usage limits and the model. Both reach the statusLine command only: `rate_limits` never appears in the transcript, and the model appears there no earlier than the session's first reply. It is optional — the footer's tokens and elapsed time work without it; the usage-limit segments need it, and without it the model cell stays a dash until the first reply.
 
@@ -31,6 +31,9 @@ Register it in `~/.claude/settings.json` (adjust the path to your own repository
 ```json
 {
   "hooks": {
+    "SessionStart": [
+      { "hooks": [{ "type": "command", "command": "/path/to/zashiki/hooks/notify-event.sh session_start" }] }
+    ],
     "UserPromptSubmit": [
       { "hooks": [{ "type": "command", "command": "/path/to/zashiki/hooks/notify-event.sh prompt" }] }
     ],

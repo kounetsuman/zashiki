@@ -25,6 +25,7 @@ run_legacy() {
 
 # Claude Code の hook 名 → サーバの kind へ写像（未知の kind は POST せず終了）
 case "$kind" in
+  SessionStart | session_start) kind=session_start ;;
   UserPromptSubmit | prompt) kind=prompt ;;
   PostToolUse | tool) kind=tool ;;
   Notification | waiting)

@@ -196,9 +196,10 @@ fn notify_kind_of(kind: HookKind) -> Option<NotifyKind> {
 }
 
 /// Maps a wire hook kind to its domain [`HookEvent`] for the shared store (a crossing of the
-/// web-adapter / domain seam). `subagent_end` has no counterpart — it says nothing about whether the
-/// main session is waiting on the user — and the intake route takes it down its own path before
-/// reaching here, so the `None` is what makes this total rather than what enforces that.
+/// web-adapter / domain seam). `subagent_end` and `session_start` have no counterpart — neither says
+/// whether the main session is waiting on the user. The intake route takes `subagent_end` down its
+/// own path before reaching here, so for it the `None` is what makes this total rather than what
+/// enforces that.
 pub fn hook_event_of(kind: HookKind) -> Option<zashiki_core::session_state::HookEvent> {
     use zashiki_core::session_state::HookEvent;
     match kind {
@@ -206,7 +207,7 @@ pub fn hook_event_of(kind: HookKind) -> Option<zashiki_core::session_state::Hook
         HookKind::Done => Some(HookEvent::Done),
         HookKind::Prompt => Some(HookEvent::Prompt),
         HookKind::Tool => Some(HookEvent::Tool),
-        HookKind::SubagentEnd => None,
+        HookKind::SubagentEnd | HookKind::SessionStart => None,
     }
 }
 
@@ -419,6 +420,13 @@ mod tests {
     fn decide_tool_only_marks_git_dirty() {
         let a = decide(HookKind::Tool, None, NotifyMode::Web, true, None);
         assert!(a.git_dirty && !a.matched && a.record.is_none() && a.notify.is_none());
+    }
+
+    #[test]
+    fn decide_session_start_does_nothing() {
+        let a = decide(HookKind::SessionStart, None, NotifyMode::Web, true, None);
+        assert_eq!(a, HookActions::default());
+        assert_eq!(hook_event_of(HookKind::SessionStart), None);
     }
 
     #[test]
