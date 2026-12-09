@@ -72,7 +72,7 @@ export function useTrashDelete(
       disarm();
     };
     const onKeyDown = (e: KeyboardEvent): void => {
-      if (e.key === "Escape") disarm();
+      if (e.key === "Escape" && !e.defaultPrevented) disarm();
     };
     window.addEventListener("pointerdown", onPointerDown, true);
     window.addEventListener("keydown", onKeyDown);
