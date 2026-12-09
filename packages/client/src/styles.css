@@ -200,8 +200,8 @@ textarea {
   align-items: center;
 }
 
-/* 各行右端の可視クローズボタン（ゴミ箱アイコン。1回目で赤い「削除」に変わり、2回目でクローズ）。
- * 既定は控えめ、hover で赤系に立ち上げる（確認 OK ボタンと同系色）。 */
+/* Trash button at the right end of each row: the first click turns it into a red "Delete", the
+ * second closes the row. Muted by default, red on hover (same hue as the confirm OK button). */
 .session-row-close {
   flex: none;
   display: inline-flex;
