@@ -2,13 +2,13 @@
 
 # hooks/ — Claude Code hook 合流点
 
-`notify-event.sh` は Claude Code の hook（UserPromptSubmit / PostToolUse / Notification / Stop / SubagentStop）から呼ばれ、zashiki サーバの `POST /api/hooks/event` へイベントを転送する薄いシェル。サーバはこれを受けて状態の即時再評価と通知配送を行う。
+`notify-event.sh` は Claude Code の hook（SessionStart / UserPromptSubmit / PostToolUse / Notification / Stop / SubagentStop）から呼ばれ、zashiki サーバの `POST /api/hooks/event` へイベントを転送する薄いシェル。サーバはこれを受けて状態の即時再評価と通知配送を行う。
 
 `SubagentStop` は `subagent_end` として転送する。親セッションの id に加え、終わったエージェント自身の `agent_id` を送る。これ単体では何も通知せず、終わった後も画面に残り続けるトレイと、まだ動いているトレイを区別するために使う。`agent_id` を持たないペイロード（旧 Claude Code）は数に入れず、その場合トレイは実行中のままになる。
 
 `Notification` を `waiting` として転送するのは、その `notification_type` が画面にウィザード／入力ダイアログを出すもの（`permission_prompt`・`elicitation_dialog`）のときだけ。他の型（`idle_prompt`・`auth_success`・elicitation の完了系）は落とし、アイドルで完了済みのセッションが応答待ちにならないようにする。`notification_type` を持たないペイロード（旧 Claude Code）は従来どおり転送する。
 
-`jq` がある場合、各イベントに `cockpit_terminal_id` と `hook_parent_pid` も付ける。前者は zashiki が起動した claude に渡す `ZK_COCKPIT_TERMINAL_ID` を Claude Code が hook へ受け継いだもの、後者はサーバがこの hook を発火した claude を辿るための親 pid。会話内で `/resume` や `/clear` をすると claude は新しいセッション id に移るが、これによりターミナルはその claude の会話に追従し、ターミナル内で起動された別の claude（`claude -p` など）には引きずられない。zashiki が起動していない claude からはどちらも送られない。
+`jq` がある場合、各イベントに `cockpit_terminal_id` と `hook_parent_pid` も付ける。前者は zashiki が起動した claude に渡す `ZK_COCKPIT_TERMINAL_ID` を Claude Code が hook へ受け継いだもの、後者はサーバがこの hook を発火した claude を辿るための親 pid。会話内で `/resume` や `/clear` をすると claude は新しいセッション id に移るが、これによりターミナルはその claude の会話に追従し、ターミナル内で起動された別の claude（`claude -p` など）には引きずられない。zashiki が起動していない claude からはこの2つの欄はどちらも送られない。`SessionStart`（`session_start` として転送）は `/resume` や `/clear` が終わった時点で飛ぶので、次のプロンプトを待たずにターミナルが新しいセッションへ追従する。これ自体は何も通知しない。
 
 `statusline.sh` は Claude Code の `statusLine` 用の相棒で、そのペイロードを `POST /api/hooks/statusline` へ転送し、セッション状態フッタが使用率とモデルを表示できるようにする。どちらも statusLine コマンドにのみ渡るもので、`rate_limits` は transcript に載らず、モデルも transcript には最初の応答以降しか現れない。任意設定であり、フッタのトークン・経過時間は無しでも動く。使用率のセグメントはこれを必要とし、無い場合はモデルの表示が最初の応答まで「–」のままになる。
 
@@ -31,6 +31,9 @@ hooks/statusLine を保持する（既存 statusLine は `ZK_LEGACY_STATUSLINE` 
 ```json
 {
   "hooks": {
+    "SessionStart": [
+      { "hooks": [{ "type": "command", "command": "/path/to/zashiki/hooks/notify-event.sh session_start" }] }
+    ],
     "UserPromptSubmit": [
       { "hooks": [{ "type": "command", "command": "/path/to/zashiki/hooks/notify-event.sh prompt" }] }
     ],

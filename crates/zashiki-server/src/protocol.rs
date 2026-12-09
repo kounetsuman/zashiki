@@ -580,10 +580,14 @@ pub enum NotifyKind {
 
 /// The kind of Claude Code hook event.
 /// prompt only refreshes (no notification), tool triggers git.dirty, waiting/done deliver
-/// notifications, and subagent_end names one finished agent for the poller to account for.
+/// notifications, subagent_end names one finished agent for the poller to account for, and
+/// session_start tells which session a terminal's claude moved to on startup, `/resume` or `/clear`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum HookKind {
+    /// `SessionStart` — fired on startup, `--resume`/`--continue`, `/resume` and `/clear`.
+    #[serde(rename = "session_start")]
+    SessionStart,
     Prompt,
     Tool,
     Waiting,

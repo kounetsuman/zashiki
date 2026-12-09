@@ -791,10 +791,11 @@ export type RuntimeUpdateState = RuntimeUpdateStatusMessage["state"];
 
 /**
  * Hook event kind (hooks/notify-event.sh maps it from Claude Code's hook name).
- * prompt=UserPromptSubmit / tool=PostToolUse / waiting=Notification / done=Stop /
- * subagent_end=SubagentStop.
+ * session_start=SessionStart / prompt=UserPromptSubmit / tool=PostToolUse /
+ * waiting=Notification / done=Stop / subagent_end=SubagentStop.
  */
 export const hookEventKindSchema = z.enum([
+  "session_start",
   "prompt",
   "tool",
   "waiting",
