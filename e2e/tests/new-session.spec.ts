@@ -26,7 +26,12 @@ async function closeAllRows(
     n > 0;
     n = await closeButtons.count()
   ) {
+    // The trash button asks for a second click; the armed button settles briefly before it accepts one.
     await closeButtons.first().click();
+    await page
+      .getByRole("button", { name: `Delete ${org} (click again to confirm)` })
+      .click();
+    await expect(page.getByText("Deleting…")).toHaveCount(0);
     await expect(closeButtons).toHaveCount(n - 1);
   }
 }
