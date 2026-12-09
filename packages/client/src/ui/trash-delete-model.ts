@@ -13,6 +13,8 @@ export interface GoneRow {
   org: string;
   /** The row above it at deletion time; null when it was the first row of its org. */
   afterId: string | null;
+  /** Its position in the org at deletion time, used when the row above has gone without a placeholder. */
+  index: number;
 }
 
 export type OrgListItem =
@@ -46,18 +48,31 @@ export function placeGoneRows(
     kind: "row",
     session,
   }));
-  for (const g of gone) {
-    const item: OrgListItem = {
+  // Placeholders stacked on the same anchor keep their deletion order: each goes below the ones
+  // already there.
+  const insertAt = (start: number, g: GoneRow): void => {
+    let at = start;
+    while (items[at]?.kind === "gone") at++;
+    items.splice(at, 0, {
       kind: "gone",
       cockpitTerminalId: g.cockpitTerminalId,
-    };
-    if (g.afterId === null) {
-      items.unshift(item);
-      continue;
-    }
-    const anchor = items.findIndex((i) => itemId(i) === g.afterId);
-    if (anchor === -1) items.push(item);
-    else items.splice(anchor + 1, 0, item);
+    });
+  };
+  const anchorIndex = (g: GoneRow): number =>
+    g.afterId === null ? -1 : items.findIndex((i) => itemId(i) === g.afterId);
+
+  // A placeholder can be anchored on another placeholder, so place those whose anchor is on the
+  // list first, and repeat until no more can be placed.
+  let pending = gone;
+  for (;;) {
+    const blocked = pending.filter(
+      (g) => g.afterId !== null && anchorIndex(g) === -1,
+    );
+    if (blocked.length === pending.length) break;
+    for (const g of pending)
+      if (!blocked.includes(g)) insertAt(anchorIndex(g) + 1, g);
+    pending = blocked;
   }
+  for (const g of pending) insertAt(Math.min(g.index, items.length), g);
   return items;
 }

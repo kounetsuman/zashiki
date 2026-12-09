@@ -120,6 +120,7 @@ export function useTrashDelete(
       cockpitTerminalId,
       org: row.org,
       afterId: rowAbove(orgRows, cockpitTerminalId),
+      index: orgRows.indexOf(row),
     };
     setDeleting((prev) => new Map(prev).set(cockpitTerminalId, entry));
     later(
