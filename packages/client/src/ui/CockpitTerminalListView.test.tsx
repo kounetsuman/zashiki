@@ -1730,6 +1730,27 @@ describe("CockpitTerminalListView: two-click trash button", () => {
     ]);
   });
 
+  it("right-click Delete and Ctrl-X do not close a Deleting… row again", () => {
+    const props = renderView({ selectedCockpitTerminalId: SID2 });
+    arm("tango");
+    fireEvent.click(armed("tango") as HTMLButtonElement);
+    fireEvent.contextMenu(
+      screen.getByRole("button", { name: /^tango(?! を)/ }),
+    );
+    fireEvent.click(screen.getByRole("menuitem", { name: "削除" }));
+    fireEvent.keyDown(screen.getByRole("complementary"), {
+      key: "x",
+      ctrlKey: true,
+    });
+    act(() => {
+      vi.advanceTimersByTime(DELETING_GIVE_UP_MS);
+    });
+    expect(props.onClose).toHaveBeenCalledTimes(1);
+    expect(
+      screen.queryByRole("button", { name: "tango を閉じる（確定）" }),
+    ).toBeNull();
+  });
+
   it("stops showing Deleting… when the row never leaves the list", () => {
     renderView();
     arm("tango");

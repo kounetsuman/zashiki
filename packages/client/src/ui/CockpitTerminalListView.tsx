@@ -207,6 +207,11 @@ export function CockpitTerminalListView({
   // Terminal switch (double-click/Enter). Once committed, collapse the focus ring (delegated to the selection highlight).
   // Re-selecting the currently shown row is idempotent, but onSelect is not called to avoid side effects
   // (re-attach, etc.); focus is still returned to the terminal (ending the wrong behavior where the list stays active).
+  const closeUnlessDeleting = (cockpitTerminalId: string): void => {
+    if (trash.trashState(cockpitTerminalId) !== "deleting")
+      onClose(cockpitTerminalId);
+  };
+
   const select = (cockpitTerminalId: string): void => {
     if (trash.trashState(cockpitTerminalId) === "deleting") return;
     setFocused(null);
@@ -264,7 +269,11 @@ export function CockpitTerminalListView({
       if (org !== undefined) onNew(org);
     } else if (e.key === "x") {
       e.preventDefault();
-      if (selected) requestClose(selected.cockpitTerminalId);
+      if (
+        selected &&
+        trash.trashState(selected.cockpitTerminalId) !== "deleting"
+      )
+        requestClose(selected.cockpitTerminalId);
     }
   };
 
@@ -467,7 +476,7 @@ export function CockpitTerminalListView({
           menu={menu}
           cockpitTerminals={cockpitTerminals}
           onNew={onNew}
-          onClose={onClose}
+          onClose={closeUnlessDeleting}
           isRenamable={rename.isRenamable}
           startRename={rename.startRename}
           closeMenu={closeMenu}
