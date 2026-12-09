@@ -239,7 +239,7 @@ textarea {
   font-weight: 600;
 }
 
-.session-row-close-armed:disabled {
+.session-row-close-armed[aria-disabled="true"] {
   cursor: default;
 }
 

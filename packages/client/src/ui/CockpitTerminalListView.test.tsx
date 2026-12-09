@@ -1585,9 +1585,21 @@ describe("CockpitTerminalListView: two-click trash button", () => {
   it("a double-click does not close (the second click lands while the armed button settles)", () => {
     const props = renderView();
     fireEvent.click(trash("tango"));
-    expect(armed("tango")?.disabled).toBe(true);
+    expect(armed("tango")?.getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(armed("tango") as HTMLButtonElement);
     expect(props.onClose).not.toHaveBeenCalled();
+  });
+
+  it("keeps keyboard focus on the button while it settles, so a second Enter reaches it", () => {
+    const props = renderView();
+    trash("tango").focus();
+    fireEvent.click(trash("tango"));
+    expect(document.activeElement).toBe(armed("tango"));
+    act(() => {
+      vi.advanceTimersByTime(ARM_SETTLE_MS);
+    });
+    fireEvent.click(document.activeElement as HTMLElement);
+    expect(props.onClose).toHaveBeenCalledWith(SID2);
   });
 
   it("disarms after the timeout without a second click", () => {

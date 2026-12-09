@@ -191,7 +191,9 @@ export function SessionRow({
               className={`session-row-close ${ARMED_TRASH_CLASS}`}
               aria-label={t("sessionList.closeRowArmed", { name: s.name })}
               title={t("sessionList.closeRowArmedHint")}
-              disabled={trashState === "settling"}
+              // aria-disabled rather than disabled: a disabled button drops keyboard focus, and the
+              // second Enter/Space would go nowhere. The click itself is ignored until it settles.
+              aria-disabled={trashState === "settling" ? true : undefined}
               onClick={(e) => {
                 e.stopPropagation();
                 onTrash(s.cockpitTerminalId);
