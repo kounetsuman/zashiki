@@ -513,6 +513,34 @@ mod hooks_rest_tests {
         claude.wait().ok();
     }
 
+    /// `/resume` moves the claude to another session; its `session_start` is what lets the terminal
+    /// follow before the next prompt, without standing in for any state event or notification.
+    #[tokio::test]
+    async fn a_session_start_moves_the_terminal_to_the_resumed_session_and_nothing_else() {
+        let terminal = "11111111-2222-4333-8444-555555555555";
+        let resumed = "579fa8cf-4901-45cb-b9ec-17e229231a37";
+        let mut claude = spawn_stand_in_claude();
+        let claude_pid = claude.id() as i64;
+        let hub = ControlHub::new(ConfigView::default(), vec![], empty_snapshot());
+        let mac_log = Arc::new(Mutex::new(vec![]));
+        let services = services(hub, NotifyMode::Web, mac_log.clone());
+        let store = services.hook_events.clone();
+
+        let (s, _) = send(
+            app(services),
+            "POST",
+            &format!(r#"{{"kind":"session_start","sid":"{resumed}","cockpit_terminal_id":"{terminal}","hook_parent_pid":{claude_pid}}}"#),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(store.reported_claude_session(terminal, claude_pid).as_deref(), Some(resumed));
+        assert!(store.get(resumed, crate::app_state::now_ms()).is_none());
+        assert!(mac_log.lock().unwrap().is_empty());
+
+        claude.kill().ok();
+        claude.wait().ok();
+    }
+
     /// A Claude Code that reports no agent leaves the stop uncounted rather than counted as an
     /// anonymous one, which would let two stops from one agent release a tray two agents drew.
     #[tokio::test]
