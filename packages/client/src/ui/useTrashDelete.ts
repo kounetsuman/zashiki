@@ -5,6 +5,7 @@ import {
   DELETING_GIVE_UP_MS,
   GONE_ROW_MS,
   type GoneRow,
+  resolveAnchor,
   rowAbove,
   TRASH_ARM_TIMEOUT_MS,
 } from "./trash-delete-model.js";
@@ -38,6 +39,7 @@ export function useTrashDelete(
   );
   const [goneRows, setGoneRows] = useState<GoneRow[]>([]);
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
+  const retiredAnchors = useRef(new Map<string, string | null>());
 
   const later = useCallback((fn: () => void, ms: number): void => {
     const timer = setTimeout(() => {
@@ -98,10 +100,10 @@ export function useTrashDelete(
     });
     setGoneRows((prev) => [...prev, ...finished]);
     for (const g of finished)
-      later(
-        () => setGoneRows((prev) => prev.filter((x) => x !== g)),
-        GONE_ROW_MS,
-      );
+      later(() => {
+        retiredAnchors.current.set(g.cockpitTerminalId, g.afterId);
+        setGoneRows((prev) => prev.filter((x) => x !== g));
+      }, GONE_ROW_MS);
   }, [cockpitTerminals, deleting, armedId, later]);
 
   const pressTrash = (
@@ -142,5 +144,12 @@ export function useTrashDelete(
     return armed.settled ? "armed" : "settling";
   };
 
-  return { trashState, goneRows, pressTrash };
+  return {
+    trashState,
+    goneRows: goneRows.map((g) => ({
+      ...g,
+      afterId: resolveAnchor(g.afterId, retiredAnchors.current),
+    })),
+    pressTrash,
+  };
 }

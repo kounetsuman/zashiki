@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   type OrgListItem,
   placeGoneRows,
+  resolveAnchor,
   rowAbove,
 } from "./trash-delete-model.js";
 
@@ -119,5 +120,17 @@ describe("placeGoneRows", () => {
         ),
       ),
     ).toEqual(["a", "gone:c", "d"]);
+  });
+});
+
+describe("resolveAnchor", () => {
+  it("follows expired placeholders up to a row that is still listed", () => {
+    const retired = new Map<string, string | null>([
+      ["c", "b"],
+      ["b", "a"],
+    ]);
+    expect(resolveAnchor("c", retired)).toBe("a");
+    expect(resolveAnchor("d", retired)).toBe("d");
+    expect(resolveAnchor("x", new Map([["x", null]]))).toBeNull();
   });
 });

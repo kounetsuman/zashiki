@@ -1698,6 +1698,38 @@ describe("CockpitTerminalListView: two-click trash button", () => {
     expect(props.onFocusTerminal).not.toHaveBeenCalled();
   });
 
+  it("keeps a placeholder in its row's place after the placeholder of the row above it expired", () => {
+    const four = ["alpha", "bravo", "cobra", "delta"].map((name) => ({
+      ...(cockpitTerminals[1] as CockpitTerminalInfo),
+      cockpitTerminalId: name,
+      name,
+      sid: name,
+    }));
+    const props = renderView({ cockpitTerminals: four });
+    arm("bravo");
+    fireEvent.click(armed("bravo") as HTMLButtonElement);
+    arm("cobra");
+    fireEvent.click(armed("cobra") as HTMLButtonElement);
+    props.update({
+      cockpitTerminals: four.filter((s) => s.name !== "bravo"),
+    });
+    act(() => {
+      vi.advanceTimersByTime(GONE_ROW_MS);
+    });
+    props.update({
+      cockpitTerminals: four.filter(
+        (s) => s.name === "alpha" || s.name === "delta",
+      ),
+    });
+    const kilo = screen.getByText("kilo (2)").closest("section") as HTMLElement;
+    const rows = Array.from(kilo.querySelectorAll(".session-row"));
+    expect(rows.map((r) => r.textContent?.includes("削除しました"))).toEqual([
+      false,
+      true,
+      false,
+    ]);
+  });
+
   it("stops showing Deleting… when the row never leaves the list", () => {
     renderView();
     arm("tango");

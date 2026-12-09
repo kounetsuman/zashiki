@@ -84,3 +84,17 @@ export function withGoneRowOrgs(orgList: string[], gone: GoneRow[]): string[] {
   );
   return missing.length === 0 ? orgList : [...orgList, ...missing];
 }
+
+/**
+ * The anchor to use once placeholders have expired: an expired placeholder's place is taken by
+ * the row that was above it. `retired` maps an expired placeholder to its own anchor.
+ */
+export function resolveAnchor(
+  afterId: string | null,
+  retired: ReadonlyMap<string, string | null>,
+): string | null {
+  let anchor = afterId;
+  while (anchor !== null && retired.has(anchor))
+    anchor = retired.get(anchor) ?? null;
+  return anchor;
+}
