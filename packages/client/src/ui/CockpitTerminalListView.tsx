@@ -9,7 +9,7 @@ import { useTranslation } from "react-i18next";
 import type { TitleMap } from "../lib/conversation-title.js";
 import { ReposConfGuide } from "./ReposConfGuide.js";
 import { SessionContextMenu } from "./SessionContextMenu.js";
-import { GoneSessionRow, SessionRow } from "./SessionRow.js";
+import { GoneCockpitTerminalRow, SessionRow } from "./SessionRow.js";
 import {
   applyRowOrder,
   displayOrgs,
@@ -386,7 +386,9 @@ export function CockpitTerminalListView({
                 ).map((item) => {
                   if (item.kind === "gone")
                     return (
-                      <GoneSessionRow key={`gone:${item.cockpitTerminalId}`} />
+                      <GoneCockpitTerminalRow
+                        key={`gone:${item.cockpitTerminalId}`}
+                      />
                     );
                   const s = item.session;
                   return (

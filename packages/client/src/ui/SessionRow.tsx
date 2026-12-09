@@ -234,7 +234,7 @@ export function SessionRow({
 }
 
 /** Holds a just-closed row's place for a moment so the rows below do not jump under the pointer. */
-export function GoneSessionRow() {
+export function GoneCockpitTerminalRow() {
   const { t } = useTranslation();
   return (
     <div className="session-row session-row-gone" role="status">
