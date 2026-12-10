@@ -20,6 +20,8 @@ Use `Ctrl+Alt+<key>` to toggle each view's visibility.
 - `Ctrl+Alt+E`: Explorer
 - `Ctrl+Alt+F`: Search
 - `Ctrl+Alt+G`: Source Control
+- `Ctrl+Alt+A`: Activity
+- `Ctrl+Alt+B`: Background Tasks
 - `Ctrl+Alt+N`: Notifications
 
 `Cmd+B` also toggles the Explorer, and (like the other meta shortcuts) works even while the terminal is focused.

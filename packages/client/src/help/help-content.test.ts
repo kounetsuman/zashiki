@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { VIEW_DEFS } from "../ui/views.js";
 import { getHelpTopics, HELP_CATEGORIES } from "./help-content.js";
 
 // Hiragana, katakana, and CJK ideographs — used to assert per-locale content.
@@ -42,4 +43,18 @@ describe("getHelpTopics", () => {
       for (const id of referenced) expect(ids.has(id)).toBe(true);
     }
   });
+});
+
+describe("view-switch shortcuts in the Help", () => {
+  for (const topicId of ["keybindings", "navigation"]) {
+    for (const locale of ["ja", "en"]) {
+      it(`lists every VIEW_DEFS shortcut in ${topicId} (${locale})`, () => {
+        const body =
+          getHelpTopics(locale).find((t) => t.id === topicId)?.body ?? "";
+        for (const def of VIEW_DEFS) {
+          expect(body).toContain(`Ctrl+Alt+${def.shortcutKey.toUpperCase()}`);
+        }
+      });
+    }
+  }
 });
