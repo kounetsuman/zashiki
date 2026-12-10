@@ -180,8 +180,8 @@ impl Default for NotificationSettings {
 
 /// How many notification toasts the client shows at once. Always within `MIN..=MAX`; a whole number
 /// sent from the client is clamped into range. Mirrors the shared `maxVisibleToasts` schema.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(from = "i64", into = "u8")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(into = "u8")]
 pub struct MaxVisibleToasts(u8);
 
 impl MaxVisibleToasts {
@@ -204,10 +204,24 @@ impl Default for MaxVisibleToasts {
     }
 }
 
-impl From<i64> for MaxVisibleToasts {
-    fn from(count: i64) -> Self {
-        Self::clamped(count)
+impl MaxVisibleToasts {
+    /// A whole number is clamped into range; anything else falls back to the default.
+    pub fn from_json(value: &serde_json::Value) -> Self {
+        whole_number_saturating(value).map(Self::clamped).unwrap_or_default()
     }
+}
+
+/// Never fails, so one bad value cannot reject the rest of the notification settings it rides with.
+impl<'de> Deserialize<'de> for MaxVisibleToasts {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = serde_json::Value::deserialize(deserializer)?;
+        Ok(Self::from_json(&value))
+    }
+}
+
+/// A JSON whole number as i64, saturating one too large for i64; `None` for anything else.
+pub(crate) fn whole_number_saturating(v: &serde_json::Value) -> Option<i64> {
+    v.as_i64().or_else(|| v.as_u64().map(|_| i64::MAX))
 }
 
 impl From<MaxVisibleToasts> for u8 {
@@ -1839,6 +1853,30 @@ mod tests {
         assert_eq!(max(r#","maxVisibleToasts":6"#), 6);
         assert_eq!(max(r#","maxVisibleToasts":1"#), 3);
         assert_eq!(max(r#","maxVisibleToasts":42"#), 10);
+    }
+
+    #[test]
+    fn config_set_notifications_keeps_other_fields_when_max_visible_toasts_is_malformed() {
+        let categories = NotifyCategories {
+            done: NotifyCategoryPref { notify: false, sound: true, sound_type: SoundPreset::Bell },
+            ..Default::default()
+        };
+        let categories_json = serde_json::to_string(&categories).unwrap();
+        for (raw, expected) in
+            [("4.5", 3), ("null", 3), (r#""5""#, 3), ("18446744073709551615", 10)]
+        {
+            let json = format!(
+                r#"{{"t":"config.setNotifications","notifications":{{"enabled":false,"categories":{categories_json},"maxVisibleToasts":{raw}}}}}"#
+            );
+            let msg: ClientMessage = serde_json::from_str(&json)
+                .unwrap_or_else(|e| panic!("{raw} should not reject the message: {e}"));
+            let ClientMessage::ConfigSetNotifications { notifications } = msg else {
+                panic!("unexpected {msg:?}");
+            };
+            assert!(!notifications.enabled, "{raw}");
+            assert_eq!(notifications.categories, categories, "{raw}");
+            assert_eq!(notifications.max_visible_toasts.get(), expected, "{raw}");
+        }
     }
 
     #[test]

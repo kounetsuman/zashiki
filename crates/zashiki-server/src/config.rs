@@ -18,7 +18,7 @@ use crate::control::{ConfigView, ControlHub};
 use crate::protocol::{
     DashboardFrequency, DashboardSettings, DashboardShowOn, ElapsedBands, FileSizeLimits,
     FooterBand, FooterThresholds, NotificationSettings, NotifyCategories, NotifyCategoryPref, SoundPreset,
-    LiveTerminalMemoryPercent, MaxVisibleToasts, TokenBands, UsageBands,
+    LiveTerminalMemoryPercent, MaxVisibleToasts, TokenBands, UsageBands, whole_number_saturating,
 };
 
 /// Polling interval for config watching.
@@ -79,10 +79,6 @@ fn parse_live_terminal_memory_percent(
         .unwrap_or_default()
 }
 
-/// A JSON whole number as i64, saturating one too large for i64; `None` for anything else.
-fn whole_number_saturating(v: &serde_json::Value) -> Option<i64> {
-    v.as_i64().or_else(|| v.as_u64().map(|_| i64::MAX))
-}
 
 /// Parse `fileSizeLimits`. A size that is not a whole number of bytes in range falls back on its
 /// own: `maxBytes` to its default, `confirmBytes` to its default or `maxBytes` when that is smaller.
@@ -182,8 +178,7 @@ fn parse_notifications(
         },
         max_visible_toasts: node
             .and_then(|o| o.get("maxVisibleToasts"))
-            .and_then(whole_number_saturating)
-            .map(MaxVisibleToasts::clamped)
+            .map(MaxVisibleToasts::from_json)
             .unwrap_or_default(),
     }
 }
