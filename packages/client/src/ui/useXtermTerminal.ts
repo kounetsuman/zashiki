@@ -431,7 +431,7 @@ export function useXtermTerminal({
       copyTimer = setTimeout(() => {
         copyTimer = null;
         const text = selectionToCopy();
-        if (!text) return;
+        if (text.trim() === "") return;
         void navigator.clipboard?.writeText(text).catch(() => undefined);
       }, COPY_DEBOUNCE_MS);
     };

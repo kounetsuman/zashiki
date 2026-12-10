@@ -1688,6 +1688,20 @@ describe("TerminalView", () => {
     expect(writeText).toHaveBeenCalledWith("copied text");
   });
 
+  it("does not copy a selection of only spaces (a right-click on blank space)", () => {
+    vi.useFakeTimers();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    const f = fakeSession();
+    render(<TerminalView session={f.session} />);
+    const term = MockTerminal.instances[0];
+    if (!term) throw new Error("terminal not created");
+    term.selection = "   ";
+    term.emitSelectionChange();
+    vi.advanceTimersByTime(300);
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
   it("does not copy an empty selection", () => {
     vi.useFakeTimers();
     const writeText = vi.fn().mockResolvedValue(undefined);
