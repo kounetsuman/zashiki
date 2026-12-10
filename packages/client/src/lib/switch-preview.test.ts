@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  blocksInput,
   currentScreenShown,
   interacted,
   LIVE,
@@ -123,5 +124,35 @@ describe("wheelLoadKind", () => {
   it("asks for earlier history above when scrolling up, newer output below when scrolling down", () => {
     expect(wheelLoadKind(-3)).toBe("earlier");
     expect(wheelLoadKind(3)).toBe("newer");
+  });
+});
+
+describe("blocking input while the hand-over is slow", () => {
+  const cached = switched("b", true, 1000);
+
+  it("lets input through while nothing is being waited for", () => {
+    expect(blocksInput(cached, 1000 + 10_000)).toBe(false);
+    expect(blocksInput(LIVE, 0)).toBe(false);
+  });
+
+  it("lets input through before the wait is shown, so keys typed meanwhile are not lost unseen", () => {
+    const acted = interacted(cached, "earlier", 2000);
+    expect(blocksInput(acted, 2000 + SLOW_LOAD_MS - 1)).toBe(false);
+  });
+
+  it("blocks input once the wait is shown", () => {
+    const acted = interacted(cached, "earlier", 2000);
+    expect(blocksInput(acted, 2000 + SLOW_LOAD_MS)).toBe(true);
+  });
+
+  it("blocks input while connecting to a terminal with no cached screen", () => {
+    expect(blocksInput(switched("c", false, 3000), 3000 + SLOW_LOAD_MS)).toBe(
+      true,
+    );
+  });
+
+  it("lets input through again once the history is rebuilt", () => {
+    const acted = interacted(cached, "earlier", 2000);
+    expect(blocksInput(replayReady(acted), 2000 + SLOW_LOAD_MS)).toBe(false);
   });
 });

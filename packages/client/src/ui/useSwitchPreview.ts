@@ -11,6 +11,7 @@ import {
   useState,
 } from "react";
 import {
+  blocksInput,
   currentScreenShown,
   interacted,
   LIVE,
@@ -57,6 +58,8 @@ export interface SwitchPreviewWiring {
   ): void;
   /** Whether the main area shows the live terminal rather than a cached screen. */
   isLive(): boolean;
+  /** Whether the viewer's input is dropped because the hand-over wait is on screen. */
+  blocksInput(): boolean;
   /** A replay began arriving behind the cached screen. */
   replayStarted(): void;
   /** The switched-to terminal's history is rebuilt behind the cached screen. */
@@ -121,11 +124,22 @@ export function useSwitchPreview({
   past: boolean;
   /** Hands over to the live terminal as soon as its history is rebuilt. */
   handOver(): void;
+  /** The wait indicator came on or went off screen. */
+  noteWaitShown(shown: boolean): void;
 } {
   const [shown, setShown] = useState(false);
   const [scrolledBack, setScrolledBack] = useState(false);
   const scrolledBackRef = useRef(false);
   const [wait, setWait] = useState<LoadWait | null>(null);
+  const waitShownRef = useRef(false);
+  const noteWaitShown = useCallback((shown: boolean): void => {
+    waitShownRef.current = shown;
+  }, []);
+  const inputBlocked = useCallback(
+    (): boolean =>
+      waitShownRef.current && blocksInput(stateRef.current, Date.now()),
+    [],
+  );
   const stateRef = useRef<SwitchPreview>(LIVE);
   const snapshotsRef = useRef(new Map<string, ScreenSnapshot>());
   const previewTermRef = useRef<Terminal | null>(null);
@@ -318,6 +332,7 @@ export function useSwitchPreview({
         advance(holdsTarget ? replayReady(next) : next);
       },
       isLive: () => stateRef.current.phase === "live",
+      blocksInput: inputBlocked,
       replayStarted() {
         stateRef.current = replayStarted(stateRef.current);
       },
@@ -356,7 +371,7 @@ export function useSwitchPreview({
         advance(currentScreenShown(state, cockpitTerminalId));
       },
     }),
-    [advance, ensurePreview, interact, paintPreview, termRef],
+    [advance, ensurePreview, inputBlocked, interact, paintPreview, termRef],
   );
 
   useEffect(() => {
@@ -366,6 +381,7 @@ export function useSwitchPreview({
       if (stateRef.current.phase === "live") return;
       e.preventDefault();
       e.stopPropagation();
+      if (inputBlocked()) return;
       const term = termRef.current;
       const rows = term?.rows ?? 0;
       const cellHeightPx =
@@ -397,7 +413,7 @@ export function useSwitchPreview({
         capture: true,
       });
     };
-  }, [stackRef, termRef, interact]);
+  }, [stackRef, termRef, interact, inputBlocked]);
 
   useEffect(
     () => () => {
@@ -412,5 +428,12 @@ export function useSwitchPreview({
 
   const handOver = useCallback((): void => interact("live"), [interact]);
 
-  return { wiring, shown, wait, past: shown && scrolledBack, handOver };
+  return {
+    wiring,
+    shown,
+    wait,
+    past: shown && scrolledBack,
+    handOver,
+    noteWaitShown,
+  };
 }

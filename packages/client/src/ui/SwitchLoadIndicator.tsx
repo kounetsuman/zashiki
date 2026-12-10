@@ -1,18 +1,22 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { SLOW_LOAD_MS } from "../lib/switch-preview.js";
 import type { LoadWait } from "./useSwitchPreview.js";
 
-const SPINNER_FRAMES = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏";
-const TICK_MS = 80;
-const PLACEHOLDER_ROWS = ["first", "second", "third"] as const;
+const TICK_MS = 100;
 
 /**
- * A terminal-styled line counting how long a hand-over to the live terminal has been running, shown
- * once it passes `SLOW_LOAD_MS`: above the cached screen for earlier history, below it otherwise.
- * Waiting for history or output adds pulsing rows where it will appear.
+ * Once a hand-over to the live terminal has run past `SLOW_LOAD_MS`, dims the terminal and says in a
+ * card what is being waited for and for how long. Input is dropped meanwhile, so the scrim also takes
+ * the pointer, keeping focus in the terminal; `onShownChange` says when it is on screen.
  */
-export function SwitchLoadIndicator({ wait }: { wait: LoadWait | null }) {
+export function SwitchLoadIndicator({
+  wait,
+  onShownChange,
+}: {
+  wait: LoadWait | null;
+  onShownChange?(shown: boolean): void;
+}) {
   const { t } = useTranslation();
   const [now, setNow] = useState(() => Date.now());
 
@@ -34,33 +38,37 @@ export function SwitchLoadIndicator({ wait }: { wait: LoadWait | null }) {
     };
   }, [wait]);
 
-  if (wait === null) return null;
-  const elapsedMs = now - wait.since;
-  if (elapsedMs < SLOW_LOAD_MS) return null;
-  const frame =
-    SPINNER_FRAMES[Math.floor(elapsedMs / TICK_MS) % SPINNER_FRAMES.length];
-  const placeholders =
-    wait.kind === "live"
-      ? null
-      : PLACEHOLDER_ROWS.map((row) => (
-          <div key={row} className="switch-load-placeholder" />
-        ));
+  const elapsedMs = wait === null ? 0 : now - wait.since;
+  const shown = wait !== null && elapsedMs >= SLOW_LOAD_MS;
+
+  useLayoutEffect(() => {
+    onShownChange?.(shown);
+  }, [shown, onShownChange]);
+  useLayoutEffect(() => () => onShownChange?.(false), [onShownChange]);
+
+  if (!shown) return null;
   return (
     <div
-      className={`switch-load switch-load--${wait.kind === "earlier" ? "top" : "bottom"}`}
+      className="switch-load"
       role="status"
+      onMouseDown={(e) => e.preventDefault()}
     >
-      {wait.kind === "earlier" ? null : placeholders}
-      <div className="switch-load-line">
-        <span className="switch-load-spinner" aria-hidden="true">
-          {frame}
-        </span>{" "}
-        {t(`terminal.switchLoad.${wait.kind}`)}{" "}
-        <span className="switch-load-elapsed">
+      <div className="switch-load-card">
+        <span className="switch-load-spinner" aria-hidden="true" />
+        <div className="switch-load-title">
+          {t(`terminal.switchLoad.${wait.kind}`)}
+        </div>
+        <div className="switch-load-hint">
+          {t(
+            wait.kind === "live"
+              ? "terminal.switchLoad.blockedUntilConnected"
+              : "terminal.switchLoad.blockedUntilLoaded",
+          )}
+        </div>
+        <div className="switch-load-elapsed">
           {(elapsedMs / 1000).toFixed(1)}s
-        </span>
+        </div>
       </div>
-      {wait.kind === "earlier" ? placeholders : null}
     </div>
   );
 }
