@@ -94,6 +94,7 @@ import {
   LiveTerminalPool,
   type LiveTerminalSession,
 } from "./session/live-terminal-pool.js";
+import { shownCockpitTerminalId } from "./session/shown-terminal.js";
 import {
   clampFiveHourWhenLimited,
   fmtResetClock,
@@ -591,6 +592,16 @@ export function App({
           (k) => k.cockpitTerminalId === selectedCockpitTerminalId && k.live,
         )
       : undefined;
+  const shownId = shownCockpitTerminalId({
+    live: live !== null,
+    mainHeld,
+    selected: selectedCockpitTerminalId,
+    shownKept: shownKept?.cockpitTerminalId,
+  });
+  const shownTerminal =
+    shownId === null
+      ? undefined
+      : cockpitTerminals.find((c) => c.cockpitTerminalId === shownId);
   const claudeTerminalIdOf = (cockpitTerminalId: string): string | null => {
     const c = cockpitTerminals.find(
       (s) => s.cockpitTerminalId === cockpitTerminalId,
@@ -1623,12 +1634,6 @@ export function App({
                     historyApi={cockpitTerminalsApi}
                   />
                 </ErrorBoundary>
-                {activeSession !== undefined && (
-                  <StartupCard
-                    cockpitTerminalId={activeSession.cockpitTerminalId}
-                    step={activeSession.startupStep}
-                  />
-                )}
               </div>
               {keptTerminals.map((kept) => (
                 <div
@@ -1673,6 +1678,13 @@ export function App({
                   </ErrorBoundary>
                 </div>
               ))}
+              {shownTerminal !== undefined &&
+                !poppedOut.ids.has(shownTerminal.cockpitTerminalId) && (
+                  <StartupCard
+                    cockpitTerminalId={shownTerminal.cockpitTerminalId}
+                    step={shownTerminal.startupStep}
+                  />
+                )}
               {controlStatus === "open" &&
                 cockpitTerminals.length === 0 &&
                 activeViewerKey === null &&
