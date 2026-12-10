@@ -139,8 +139,10 @@ export function CockpitTerminalListView({
     null,
   );
   const displayTerminals = applyRowOrder(cockpitTerminals, optimisticRowOrder);
+  // The server sends the org names and the rows together, so either one means the list has come in.
   const justOpened = useNewlyListed(
     displayTerminals.map((s) => s.cockpitTerminalId),
+    orgs.length > 0 || displayTerminals.length > 0,
   );
 
   const dropOnOrg = (target: string): void => {

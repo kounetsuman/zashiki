@@ -61,14 +61,17 @@ export function newlyListed(
 }
 
 /**
- * The ids that joined the list since the last render. The first non-empty list counts as already
- * there, so rows restored at startup do not play the open motion.
+ * The ids that joined the list since the last render. Until `listed` (the first list has come in)
+ * nothing counts as new, so rows restored at startup do not play the open motion.
  */
-export function useNewlyListed(ids: readonly string[]): ReadonlySet<string> {
+export function useNewlyListed(
+  ids: readonly string[],
+  listed: boolean,
+): ReadonlySet<string> {
   const seen = useRef<Set<string> | null>(null);
   const fresh = newlyListed(seen.current, ids);
   useEffect(() => {
-    if (seen.current === null && ids.length === 0) return;
+    if (seen.current === null && !listed) return;
     seen.current = new Set([...(seen.current ?? []), ...ids]);
   });
   return fresh;

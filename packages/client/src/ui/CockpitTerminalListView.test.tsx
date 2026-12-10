@@ -136,10 +136,16 @@ describe("CockpitTerminalListView: row open motion", () => {
     Array.from(document.querySelectorAll('[data-motion="entering"]'));
 
   it("does not play the open motion for rows listed at startup, even when the list arrives late", () => {
+    const props = renderView({ cockpitTerminals: [], orgs: [] });
+    expect(opening()).toHaveLength(0);
+    props.update({ cockpitTerminals, orgs });
+    expect(opening()).toHaveLength(0);
+  });
+
+  it("grows the first row open when the list came in empty", () => {
     const props = renderView({ cockpitTerminals: [] });
-    expect(opening()).toHaveLength(0);
-    props.update({ cockpitTerminals });
-    expect(opening()).toHaveLength(0);
+    props.update({ cockpitTerminals: cockpitTerminals.slice(0, 1) });
+    expect(opening()).toHaveLength(1);
   });
 
   it("grows a newly opened row open in its place", () => {
