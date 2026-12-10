@@ -292,10 +292,10 @@ pub(crate) async fn handle_client_message(
         ClientMessage::CockpitTerminalNew { org, resume_sid } => {
             handle_session_new(socket, services, &org, resume_sid.as_deref()).await
         }
-        // For owned, the actual entity lives in SessionRegistry, so remove it from the registry.
-        // remove aggregates killpg + reap + deregistration and is idempotent even when absent (the bool is discarded).
+        // close aggregates killpg + reap + deregistration + deleting the kept output, and is idempotent
+        // even when absent (the bool is discarded).
         ClientMessage::CockpitTerminalClose { cockpit_terminal_id } => {
-            services.sessions.remove(&cockpit_terminal_id).await;
+            services.sessions.close(&cockpit_terminal_id).await;
             trigger_refresh(services);
             true
         }
