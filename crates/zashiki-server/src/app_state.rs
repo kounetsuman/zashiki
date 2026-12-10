@@ -10,8 +10,8 @@ use crate::repos;
 pub type OpenFile = Arc<dyn Fn(String, String) + Send + Sync>;
 
 /// TTL cache for repos.conf scan results. Reuses, for a short window, the FS walk that scan performs on
-/// every file read/poll, explorer, git, and search request, killing the main cause of "Loading..." lingering for seconds.
-/// Since the repo list rarely changes, this level of staleness causes no real harm to how the explorer etc. appear.
+/// every file read/poll, file list, and git request, killing the main cause of "Loading..." lingering for seconds.
+/// Since the repo list rarely changes, this level of staleness causes no real harm.
 pub(crate) const SCAN_CACHE_TTL: Duration = Duration::from_secs(5);
 
 /// The TTL cache body for scan (fetch time + scan results). `None` means not yet fetched.

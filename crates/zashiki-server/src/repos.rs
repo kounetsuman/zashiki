@@ -557,8 +557,7 @@ fn is_repo(path: &Path) -> bool {
     path.join(".git").exists()
 }
 
-/// The main working tree a linked worktree belongs to — the anchor that groups it with its
-/// siblings in the explorer. A worktree's `.git` file reads `gitdir: <MAIN>/.git/worktrees/<name>`,
+/// The main working tree a linked worktree belongs to. A worktree's `.git` file reads `gitdir: <MAIN>/.git/worktrees/<name>`,
 /// so the main working tree is that target stripped of `/.git/worktrees/<name>`. `None` when `path`
 /// is a main working tree, a submodule (`.../modules/<name>`), or the pointer is malformed.
 pub fn worktree_main_path(path: &Path) -> Option<String> {

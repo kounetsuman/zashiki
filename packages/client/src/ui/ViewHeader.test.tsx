@@ -9,8 +9,8 @@ afterEach(cleanup);
 
 describe("ViewHeader", () => {
   it("renders the title with the shared view-header/view-title markup", () => {
-    render(<ViewHeader title="SOURCE CONTROL" />);
-    const title = screen.getByText("SOURCE CONTROL");
+    render(<ViewHeader title="NOTIFICATIONS" />);
+    const title = screen.getByText("NOTIFICATIONS");
     expect(title.className).toBe("view-title");
     const header = title.closest("header");
     expect(header?.className).toBe("view-header");

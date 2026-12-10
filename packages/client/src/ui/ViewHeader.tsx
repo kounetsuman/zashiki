@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 export interface ViewHeaderProps {
-  /** View name shown on the left (e.g. SOURCE CONTROL). Uppercasing is handled by .view-title (CSS). */
+  /** View name shown on the left (e.g. NOTIFICATIONS). Uppercasing is handled by .view-title (CSS). */
   title: string;
   /** Actions placed on the right side of the header (refresh button, etc.). Omit if none. */
   children?: ReactNode;

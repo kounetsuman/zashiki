@@ -7,7 +7,7 @@ export interface LoadingProps {
 
 /**
  * The shared loading UI shown while fetching (spinner + text). Represents the
- * initial-fetch wait for VIEWER, SOURCE CONTROL, and others with the same look.
+ * initial-fetch wait for VIEWER, DIFF, and others with the same look.
  * role=status so assistive technologies announce it.
  */
 export function Loading({ label }: LoadingProps) {

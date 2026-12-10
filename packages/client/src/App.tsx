@@ -691,9 +691,9 @@ export function App({
   const activeDiffBuffer =
     activeDiffKey !== null ? (diffBuffers[activeDiffKey] ?? null) : null;
 
-  // Open a file as a viewer tab (from explorer/search/quick-open). ensureBuffer fires a read if not
+  // Open a file as a viewer tab (from quick-open or a link in the viewer). ensureBuffer fires a read if not
   // yet loaded. Bumping the nonce moves focus to the viewer so it becomes the active view (un-dims it).
-  // A target line (from search/quick-open) is recorded per buffer key so the viewer scrolls to it once
+  // A target line (from quick-open) is recorded per buffer key so the viewer scrolls to it once
   // the content is ready.
   const [viewerFocusNonce, setViewerFocusNonce] = useState(0);
   const [viewerReveal, setViewerReveal] = useState<{

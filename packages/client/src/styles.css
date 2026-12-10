@@ -2089,8 +2089,8 @@ textarea {
   display: flex;
 }
 
-/* org 帰属を示す色ドット（issue #166）。テキストの代わりに org 色の丸を出す。
- * タブ・explorer・search で共用。org 名は title/aria-label に持たせる。 */
+/* A dot in the org's color marking which org something belongs to, in place of text.
+ * The org name lives in title/aria-label. */
 .org-dot {
   flex: none;
   display: inline-block;

@@ -80,9 +80,8 @@ export interface DiffViewProps {
 }
 
 /**
- * Diff tab body. Overlays the main-area body only while its tab is active. The double-click on a file
- * row in the Source Control view opens this; a binary or too-large diff is not rendered and offers the
- * external editor instead.
+ * Diff tab body. Overlays the main-area body only while its tab is active. A binary or too-large diff
+ * is not rendered and offers the external editor instead.
  */
 export function DiffView({
   buffer,
