@@ -23,6 +23,12 @@ There is no dedicated design-documentation directory (`docs/`). Consolidate into
 - **Design is expressed through descriptive, declarative implementation and appropriate abstraction**. If a comment is still needed, use an inline comment (following the comment conventions); if it's needed across directories, use each directory's `README.md`.
   - Don't reference retired design documents from comments (don't add new section-number pointers). Put cross-cutting "why" in the relevant directory's README, and point to the tests rather than restating the spec detail.
 
+## Keeping the Help Up to Date
+
+Before opening a pull request, decide whether it changes anything a user can see or do (an operation, a shortcut, a setting, what a view shows). If it does, update the matching in-app Help topic in `packages/client/src/help/content/en/` and `ja/` together. Then fill in the `## Help` section of the pull request body: list the topics you updated, or write `Not needed: <reason>`.
+
+The "Help check" workflow fails a pull request that changes a source file mapped to a topic (`packages/client/src/help/help-coverage.ts`) without updating that topic in both locales, unless the body has a `Not needed: <reason>` line. A topic changed in one locale only always fails. Add new user-facing source files to that map.
+
 ## Issues vs. Discussions
 
 An Issue must have a **defined completion condition** — a single, unambiguous "when is this done".
