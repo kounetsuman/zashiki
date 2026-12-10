@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { getHelpTopics } from "./help-content.js";
 import {
+  entryCovers,
   HELP_TOPIC_SOURCES,
   helpDeclarationProblems,
   helpNotNeededReason,
@@ -36,12 +37,12 @@ describe("HELP_TOPIC_SOURCES", () => {
       expect(ids).toContain(topicId);
   });
 
-  it("has every pattern match a source file, so a rename cannot silently disable it", () => {
-    for (const [topicId, patterns] of Object.entries(HELP_TOPIC_SOURCES)) {
-      for (const pattern of patterns) {
+  it("has every entry cover a source file, so a rename cannot silently disable it", () => {
+    for (const [topicId, entries] of Object.entries(HELP_TOPIC_SOURCES)) {
+      for (const entry of entries) {
         expect(
-          clientSources.some((p) => pattern.test(p)),
-          `${topicId}: ${pattern}`,
+          clientSources.some((p) => entryCovers(entry, p)),
+          `${topicId}: ${entry}`,
         ).toBe(true);
       }
     }

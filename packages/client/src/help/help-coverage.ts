@@ -4,47 +4,90 @@
  * Paths are relative to `packages/client/src/`; tests and stylesheets are never matched.
  * Kept free of imports so the CI script can load it with Node's type stripping.
  */
-export const HELP_TOPIC_SOURCES: Readonly<Record<string, readonly RegExp[]>> = {
+export const HELP_TOPIC_SOURCES: Readonly<Record<string, readonly string[]>> = {
   "repos-conf": [
-    /^ui\/(ReposConfGuide|FirstRunSetupWizard|AddOrgModal|OrgAppearanceEditor)\.tsx$/,
-    /^lib\/first-run-wizard\.ts$/,
+    "ui/ReposConfGuide.tsx",
+    "ui/FirstRunSetupWizard.tsx",
+    "ui/AddOrgModal.tsx",
+    "ui/OrgAppearanceEditor.tsx",
+    "lib/first-run-wizard.ts",
   ],
-  "org-notes": [/^ui\/OrgNotesEditor\.tsx$/],
+  "org-notes": ["ui/OrgNotesEditor.tsx"],
   keybindings: [
-    /^ui\/(useAppKeyboardShortcuts|views|terminal-key-handler)\.ts$/,
+    "ui/useAppKeyboardShortcuts.ts",
+    "ui/views.ts",
+    "ui/terminal-key-handler.ts",
   ],
-  navigation: [
-    /^ui\/NavigationBar\.tsx$/,
-    /^ui\/(views|useViewSelection)\.ts$/,
-  ],
+  navigation: ["ui/NavigationBar.tsx", "ui/views.ts", "ui/useViewSelection.ts"],
   "session-list": [
-    /^ui\/(CockpitTerminalListView|SessionRow|SessionContextMenu|SessionStateIcons|IdleCockpitTerminalGroup)\.tsx$/,
-    /^ui\/(useSessionContextMenu|useRowRename|useSessionListFocus|useConfirmDelete|session-list-model)\.ts$/,
+    "ui/CockpitTerminalListView.tsx",
+    "ui/SessionRow.tsx",
+    "ui/SessionContextMenu.tsx",
+    "ui/SessionStateIcons.tsx",
+    "ui/IdleCockpitTerminalGroup.tsx",
+    "ui/useSessionContextMenu.ts",
+    "ui/useRowRename.ts",
+    "ui/useSessionListFocus.ts",
+    "ui/useConfirmDelete.ts",
+    "ui/session-list-model.ts",
   ],
   notifications: [
-    /^ui\/(NotificationView|NotificationSettingsField)\.tsx$/,
-    /^ui\/useSeenNotifications\.ts$/,
-    /^lib\/(notify|notify-sound|notifications-seen)\.ts$/,
+    "ui/NotificationView.tsx",
+    "ui/NotificationSettingsField.tsx",
+    "ui/useSeenNotifications.ts",
+    "lib/notify.ts",
+    "lib/notify-sound.ts",
+    "lib/notifications-seen.ts",
   ],
   explorer: [
-    /^ui\/(ExplorerView|ExplorerContextMenu)\.tsx$/,
-    /^ui\/(useExplorerContextMenu|useTrashDelete|trash-delete-model)\.ts$/,
+    "ui/ExplorerView.tsx",
+    "ui/ExplorerContextMenu.tsx",
+    "ui/useExplorerContextMenu.ts",
+    "ui/useTrashDelete.ts",
+    "ui/trash-delete-model.ts",
   ],
-  search: [/^ui\/SearchView\.tsx$/],
+  search: ["ui/SearchView.tsx"],
   "source-control": [
-    /^ui\/(SourceControlView|GitCommitBox|GitFileRow|GitRepoBlock|DiffView)\.tsx$/,
-    /^ui\/(source-control-model|useGitStatus|useCommitDraft|useGitCopyFeedback)\.ts$/,
+    "ui/SourceControlView.tsx",
+    "ui/GitCommitBox.tsx",
+    "ui/GitFileRow.tsx",
+    "ui/GitRepoBlock.tsx",
+    "ui/DiffView.tsx",
+    "ui/source-control-model.ts",
+    "ui/useGitStatus.ts",
+    "ui/useCommitDraft.ts",
+    "ui/useGitCopyFeedback.ts",
   ],
   session: [
-    /^ui\/(TerminalView|TerminalFindBar|TerminalContextMenu|PastePreviewPopover|ClipboardEditModal)\.tsx$/,
-    /^ui\/(useTerminalFind|usePastePreview|useClipboardCopy|useTabRename)\.ts$/,
+    "ui/TerminalView.tsx",
+    "ui/TerminalFindBar.tsx",
+    "ui/TerminalContextMenu.tsx",
+    "ui/PastePreviewPopover.tsx",
+    "ui/ClipboardEditModal.tsx",
+    "ui/useTerminalFind.ts",
+    "ui/usePastePreview.ts",
+    "ui/useClipboardCopy.ts",
+    "ui/useTabRename.ts",
   ],
   viewer: [
-    /^viewer\/.+\.ts$/,
-    /^ui\/(Viewer|DelimitedTable|HtmlFrame|QuickOpen)\.tsx$/,
-    /^ui\/(useViewer|viewer-editor|usePreviewFind|useOpenedFiles)\.ts$/,
+    "viewer/",
+    "ui/Viewer.tsx",
+    "ui/DelimitedTable.tsx",
+    "ui/HtmlFrame.tsx",
+    "ui/QuickOpen.tsx",
+    "ui/useViewer.ts",
+    "ui/viewer-editor.ts",
+    "ui/usePreviewFind.ts",
+    "ui/useOpenedFiles.ts",
   ],
 };
+
+/** Whether a map entry (a file, or a directory when it ends with `/`) covers a client-relative path. */
+export function entryCovers(entry: string, clientPath: string): boolean {
+  return entry.endsWith("/")
+    ? clientPath.startsWith(entry)
+    : clientPath === entry;
+}
 
 const CLIENT_SRC = "packages/client/src/";
 const HELP_CONTENT =
@@ -65,8 +108,8 @@ export function topicsWithChangedSources(
     if (!file.startsWith(CLIENT_SRC)) continue;
     const clientPath = file.slice(CLIENT_SRC.length);
     if (!isMappableSource(clientPath)) continue;
-    for (const [topicId, patterns] of Object.entries(HELP_TOPIC_SOURCES)) {
-      if (patterns.some((p) => p.test(clientPath))) topics.add(topicId);
+    for (const [topicId, entries] of Object.entries(HELP_TOPIC_SOURCES)) {
+      if (entries.some((e) => entryCovers(e, clientPath))) topics.add(topicId);
     }
   }
   return topics;
