@@ -1,6 +1,6 @@
 # VIEWER
 
-View files opened from **EXPLORER** / **SEARCH** (view-only; leave editing to claude code). They open as tabs at the top of the main area.
+View files opened with `Cmd+P` / `Cmd+O` or dropped in from Finder (view-only; leave editing to claude code). They open as tabs at the top of the main area.
 
 - Shown with line numbers and syntax highlighting inferred from the file extension (the dark one-dark theme).
 - Markdown (`.md` / `.markdown` / `.mdx`) can be toggled between code and preview within a single pane (raw HTML is escaped when rendered).

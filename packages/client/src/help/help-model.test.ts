@@ -80,17 +80,21 @@ describe("groupTopics", () => {
       titleKey: "全般",
       topicIds: ["keybindings", "navigation"],
     },
-    { id: "sub", titleKey: "サブビュー", topicIds: ["explorer", "search"] },
+    {
+      id: "sub",
+      titleKey: "サブビュー",
+      topicIds: ["session-list", "notifications"],
+    },
   ];
 
   it("groups in the order of the category definitions and orders within a category by the id list", () => {
     // Intentionally offset the input order from the definition order
     const groups = groupTopics(
       [
-        mk("search"),
+        mk("notifications"),
         mk("repos-conf"),
         mk("navigation"),
-        mk("explorer"),
+        mk("session-list"),
         mk("keybindings"),
       ],
       defs,
@@ -103,7 +107,7 @@ describe("groupTopics", () => {
     expect(groups.map((g) => g.topics.map((t) => t.id))).toEqual([
       ["repos-conf"],
       ["keybindings", "navigation"],
-      ["explorer", "search"],
+      ["session-list", "notifications"],
     ]);
   });
 
@@ -132,24 +136,24 @@ describe("groupTopics", () => {
   });
 
   it('does not create an "Other" category when all topics are already classified', () => {
-    const groups = groupTopics([mk("repos-conf"), mk("explorer")], defs);
+    const groups = groupTopics([mk("repos-conf"), mk("session-list")], defs);
     expect(groups.some((g) => g.id === "other")).toBe(false);
   });
 
   it("when the same id is placed in multiple categories, the first-appearing category wins without duplication", () => {
     const dup: HelpCategoryDef[] = [
-      { id: "a", titleKey: "A", topicIds: ["explorer"] },
-      { id: "b", titleKey: "B", topicIds: ["explorer"] },
+      { id: "a", titleKey: "A", topicIds: ["session-list"] },
+      { id: "b", titleKey: "B", topicIds: ["session-list"] },
     ];
-    const groups = groupTopics([mk("explorer")], dup);
+    const groups = groupTopics([mk("session-list")], dup);
     expect(groups.map((g) => g.titleKey)).toEqual(["A"]);
-    expect(groups[0]?.topics.map((t) => t.id)).toEqual(["explorer"]);
+    expect(groups[0]?.topics.map((t) => t.id)).toEqual(["session-list"]);
   });
 
   it("does not fail when a defined id is absent from the input (picks up only what exists)", () => {
-    const groups = groupTopics([mk("explorer")], defs);
+    const groups = groupTopics([mk("session-list")], defs);
     expect(groups.map((g) => g.titleKey)).toEqual(["サブビュー"]);
-    expect(groups[0]?.topics.map((t) => t.id)).toEqual(["explorer"]);
+    expect(groups[0]?.topics.map((t) => t.id)).toEqual(["session-list"]);
   });
 });
 

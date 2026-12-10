@@ -61,13 +61,7 @@ export const HELP_CATEGORIES: HelpCategoryDef[] = [
   {
     id: "subview",
     titleKey: "help.category.subview",
-    topicIds: [
-      "session-list",
-      "notifications",
-      "explorer",
-      "search",
-      "source-control",
-    ],
+    topicIds: ["session-list", "notifications"],
   },
   {
     id: "mainview",

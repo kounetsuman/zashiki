@@ -106,7 +106,7 @@ function sandboxDirs(spec, root) {
   return [...dirs];
 }
 
-/** The unique repo (org/repo leaf) dirs, which must be git repos for `/api/fs/repos` to list them. */
+/** The unique repo (org/repo leaf) dirs, which must be git repos for the server's repo scan to list them. */
 function repoDirs(spec, root) {
   return [...new Set(spec.repos.map((r) => join(root, r.org, r.repo)))];
 }

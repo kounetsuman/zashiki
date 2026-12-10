@@ -17,12 +17,9 @@ You can also use right-click. Right-click an org heading → New session; right-
 
 Use `Ctrl+Alt+<key>` to toggle each view's visibility.
 
-- `Ctrl+Alt+E`: Explorer
-- `Ctrl+Alt+F`: Search
-- `Ctrl+Alt+G`: Source Control
 - `Ctrl+Alt+N`: Notifications
 
-`Cmd+B` also toggles the Explorer, and (like the other meta shortcuts) works even while the terminal is focused.
+`Cmd+B` opens or closes the left area (reopening the view you last had open), and (like the other meta shortcuts) works even while the terminal is focused.
 
 ## Help and Settings
 
@@ -30,7 +27,3 @@ Both open as a modal dialog (Escape or the close button dismisses it).
 
 - `Ctrl+Alt+H`: Help
 - `Ctrl+Alt+S`: Settings
-
-## Source Control
-
-- `⌘Enter` / `Ctrl+Enter`: Commit the expanded repository (in the message input field; an Enter that confirms an IME conversion is ignored).

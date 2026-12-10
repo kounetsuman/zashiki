@@ -4,9 +4,6 @@ Down the far left of the window is a vertical activity bar (VS Code style) whose
 
 - The icons are **single-select**. Only one sub-view can be shown at a time; there is no split view. The selected icon is colored.
 - The icons and their views are as follows:
-  - Explorer (`Ctrl+Alt+E`) — **EXPLORER**
-  - Search (`Ctrl+Alt+F`) — **SEARCH**
-  - Source Control (`Ctrl+Alt+G`) — **SOURCE CONTROL**
   - Notifications (`Ctrl+Alt+N`) — **NOTIFICATION** (a count badge appears when there are unread items)
 - Clicking the icon of the visible view again (or pressing the same `Ctrl+Alt+<key>` again) closes that view.
 - Which view was open (including the closed state) is saved in the browser and restored the next time you start up.

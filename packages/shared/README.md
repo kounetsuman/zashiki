@@ -15,10 +15,9 @@ For each module, **the source of truth for its behavior is the `*.test.ts` next 
 | `session-state.ts` | A pure function that determines the state (`waiting_input`/`running`/`running_bg_agent`/`idle`/`no_claude`) from capture text and the like. Priority order, wizard detection, spinner/bg-agent detection | `session-state.test.ts` (table tests using normal-width + 80-column-wrapped capture fixtures) |
 | `protocol.ts` | zod schemas for control messages (`ClientMessage`/`ServerMessage`) and `SessionInfo` | `protocol.test.ts` |
 | `repos.ts` | `repos.conf`-compatible parser + org colors (`orgColor`/`resolveOrgColor`/`DEFAULT_ORG_PALETTE`) | `repos.test.ts` |
-| `git.ts` | `git status --porcelain` parser | `git.test.ts` |
+| `git.ts` | Diff REST types and the repo-relative path guard (`isSafeRepoRelativePath`) | `git.test.ts` |
 | `save-file.ts` | TSV (`widx\twname\tcwd\tsid[\tresumeSid]`) serialization/parsing for save/restore | `save-file.test.ts` |
-| `fs-tree.ts` | Explorer display formatting (`sortFsEntries`/`joinRepoRelative`/`fileIconKind`) | `fs-tree.test.ts` |
-| `search.ts` | ripgrep argument assembly / `rg --json` output parsing | `search.test.ts` |
+| `fs-tree.ts` | Directory listing / reveal / rename REST types and the file-name check (`isSinglePathSegment`) | `fs-tree.test.ts` |
 | `session-state.ts`/`flow.ts` | Pure logic for state transitions and flow control | the respective `*.test.ts` |
 | `config.ts` | Schema for immediately-applied / restart-required settings, with default completion (parsing never throws; it falls back to defaults) | `config.test.ts` |
 | `notifications.ts` | In-app notification data (`{id,level,title,body,createdAt,sticky,dismissible}`) and upsert | `notifications.test.ts` |
@@ -31,7 +30,7 @@ The types in `protocol.ts` are **the contract for keeping the client unmodified 
 
 - The message shapes of `/ws/control` (control JSON). The bytes of `term.ack` are in **UTF-16 code units** (match the JS string length written by xterm.js = the client-side watermark).
 - `/ws/term/<termId>`: raw PTY output from the server, keystrokes as text frames from the client. A client binary frame carries a `term.select` JSON instead, so that a switch stays in order with the keys typed after it.
-- REST (`/api/git/*`, `/api/fs/*`, `/api/search`, `/api/file`) and `/healthz`.
+- REST (`/api/git/*`, `/api/fs/*`, `/api/file`) and `/healthz`.
 - Token validation (`x-zashiki-token` / `?token=`) and Host/Origin validation.
 - The `SessionInfo` shape of `state.sync`.
 

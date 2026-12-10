@@ -15,10 +15,9 @@
 | `session-state.ts` | capture テキスト等から状態（`waiting_input`/`running`/`running_bg_agent`/`idle`/`no_claude`）を判定する純関数。優先順・ウィザード検出・スピナー/bg エージェント検出 | `session-state.test.ts`（通常幅 + 80 桁折返しの capture フィクスチャによる表テスト） |
 | `protocol.ts` | 制御メッセージ（`ClientMessage`/`ServerMessage`）と `SessionInfo` の zod スキーマ | `protocol.test.ts` |
 | `repos.ts` | `repos.conf` 互換パーサ + org 配色（`orgColor`/`resolveOrgColor`/`DEFAULT_ORG_PALETTE`） | `repos.test.ts` |
-| `git.ts` | `git status --porcelain` パーサ | `git.test.ts` |
+| `git.ts` | 差分のREST型とリポジトリ相対パスの検査（`isSafeRepoRelativePath`） | `git.test.ts` |
 | `save-file.ts` | save/restore の TSV（`widx\twname\tcwd\tsid[\tresumeSid]`）シリアライズ/パース | `save-file.test.ts` |
-| `fs-tree.ts` | explorer 表示整形（`sortFsEntries`/`joinRepoRelative`/`fileIconKind`） | `fs-tree.test.ts` |
-| `search.ts` | ripgrep 引数組み立て・`rg --json` 出力パース | `search.test.ts` |
+| `fs-tree.ts` | ディレクトリ一覧・Finderで表示・名前変更のREST型とファイル名の検査（`isSinglePathSegment`） | `fs-tree.test.ts` |
 | `session-state.ts`/`flow.ts` | 状態遷移・フロー制御の純ロジック | 各 `*.test.ts` |
 | `config.ts` | 即反映/再起動要設定のスキーマ・デフォルト補完（パースは throw せず既定へ倒す） | `config.test.ts` |
 | `notifications.ts` | アプリ内通知データ（`{id,level,title,body,createdAt,sticky,dismissible}`）と upsert | `notifications.test.ts` |
@@ -31,7 +30,7 @@
 
 - `/ws/control`（制御 JSON）のメッセージ形状。`term.ack` の bytes は **UTF-16 コード単位**（xterm.js が書き込む JS 文字列長 = client 側 watermark と一致させる）。
 - `/ws/term/<termId>`: server からは PTY の生出力、client からはキー入力をテキストフレームで送る。client のバイナリフレームは `term.select` の JSON を運び、切り替えがその後に打ったキーと順番どおりに届くようにする。
-- REST（`/api/git/*`・`/api/fs/*`・`/api/search`・`/api/file`）と `/healthz`。
+- REST（`/api/git/*`・`/api/fs/*`・`/api/file`）と `/healthz`。
 - トークン検証（`x-zashiki-token` / `?token=`）と Host/Origin 検証。
 - `state.sync` の `SessionInfo` 形状。
 
