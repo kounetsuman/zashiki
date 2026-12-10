@@ -417,7 +417,7 @@
     "tooltip": "バージョン {{version}} にアップデート",
     "opened": "リリースページを開きました",
     "preparing": "アップデートの準備をしています…",
-    "preparingDetail": "まもなく zashiki を閉じて、新しい版で開き直します"
+    "preparingDetail": "まもなくzashikiを閉じて、新しい版で開き直します"
   },
   "nav": {
     "ariaLabel": "ナビゲーション"
