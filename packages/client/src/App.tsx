@@ -409,7 +409,6 @@ export function App({
     orgColors,
     orgAliases,
     accountLimits: rawAccountLimits,
-    orgNotes,
     memo,
     notifications,
     sessionToasts,
@@ -1289,14 +1288,6 @@ export function App({
     [control],
   );
 
-  // Persist an org note over REST; the server broadcasts notes.sync so the store updates on success.
-  const saveOrgNote = useCallback(
-    (org: string, text: string): void => {
-      void reposApi.setNote(org, text);
-    },
-    [reposApi],
-  );
-
   // Persist the org display order after a drag reorder; the server reflects it via state.sync.
   const saveOrgOrder = useCallback(
     (nextOrgs: string[]): void => {
@@ -1835,10 +1826,8 @@ export function App({
             canResetFontSize={terminalFont.canReset}
             onAddOrg={() => setAddOrgOpen(true)}
             orgs={orgs}
-            orgNotes={orgNotes}
             orgAliases={orgAliases}
             orgColors={orgColors}
-            onSaveNote={saveOrgNote}
             onSaveColor={saveOrgColor}
             onSaveAlias={saveOrgAlias}
             onCheckForUpdates={checkForUpdates}

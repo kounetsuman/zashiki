@@ -12,7 +12,6 @@ export const HELP_TOPIC_SOURCES: Readonly<Record<string, readonly string[]>> = {
     "ui/OrgAppearanceEditor.tsx",
     "lib/first-run-wizard.ts",
   ],
-  "org-notes": ["ui/OrgNotesEditor.tsx"],
   keybindings: [
     "ui/useAppKeyboardShortcuts.ts",
     "ui/views.ts",

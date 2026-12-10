@@ -1,8 +1,7 @@
-//! Watching the memo file for external edits. Like the notes watch, a content edit doesn't
-//! necessarily change a directory mtime, so this re-reads the file each tick and broadcasts
-//! memo.sync only when it differs from what the hub currently holds. Comparing against the hub
-//! (not a local baseline) also avoids a redundant re-broadcast right after a REST write already
-//! published the same text.
+//! Watching the memo file for external edits. Each tick re-reads the file and broadcasts memo.sync
+//! only when it differs from what the hub currently holds. Comparing against the hub (not a local
+//! baseline) also avoids a redundant re-broadcast right after a REST write already published the
+//! same text.
 
 use std::path::PathBuf;
 use std::sync::Arc;

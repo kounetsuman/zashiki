@@ -1057,10 +1057,6 @@ pub enum ServerMessage {
     /// and on changes; a full replacement, not a diff).
     #[serde(rename = "notifications.sync")]
     NotificationsSync { items: Vec<Notification> },
-    /// Full distribution of per-org notes (org → Markdown text; to all control connections right after
-    /// connecting and whenever a note is written or externally edited). A full replacement, not a diff.
-    #[serde(rename = "notes.sync", rename_all = "camelCase")]
-    NotesSync { notes: BTreeMap<String, String> },
     /// Distribution of the single app-wide memo (Markdown text; to all control connections right after
     /// connecting and whenever the memo is written or externally edited). A full replacement.
     #[serde(rename = "memo.sync", rename_all = "camelCase")]
@@ -2105,16 +2101,6 @@ mod tests {
             }],
         };
         let json = r#"{"t":"notifications.sync","items":[{"id":"a1","level":"info","title":"⏳ 応答待ち repo-a","body":null,"createdAt":4000,"sticky":false,"dismissible":true,"toast":false,"cockpitTerminalId":"@3"}]}"#;
-        assert_eq!(to_json(&msg), json);
-        assert_eq!(serde_json::from_str::<ServerMessage>(json).unwrap(), msg);
-    }
-
-    #[test]
-    fn notes_sync_matches_wire() {
-        let msg = ServerMessage::NotesSync {
-            notes: BTreeMap::from([("acme".to_string(), "# Acme\n".to_string())]),
-        };
-        let json = r##"{"t":"notes.sync","notes":{"acme":"# Acme\n"}}"##;
         assert_eq!(to_json(&msg), json);
         assert_eq!(serde_json::from_str::<ServerMessage>(json).unwrap(), msg);
     }

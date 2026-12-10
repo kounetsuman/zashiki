@@ -632,16 +632,6 @@ export const notificationsSyncSchema = z.object({
 });
 
 /**
- * Full distribution of per-org notes (org name → Markdown text). Sent once right after connecting
- * (same manner as config.sync) and re-sent whenever a note is written or externally edited. The
- * client replaces the whole map (the set is small, so a full replacement beats add/remove diffing).
- */
-export const notesSyncSchema = z.object({
-  t: z.literal("notes.sync"),
-  notes: z.record(z.string(), z.string()).default({}),
-});
-
-/**
  * Distribution of the single app-wide memo (Markdown text). Sent once right after connecting (same
  * manner as config.sync) and re-sent whenever the memo is written or externally edited.
  */
@@ -747,7 +737,6 @@ export const serverMessageSchema = z.discriminatedUnion("t", [
   errorMessageSchema,
   configSyncSchema,
   notificationsSyncSchema,
-  notesSyncSchema,
   memoSyncSchema,
   hooksStatusSchema,
   updateCheckResultSchema,
@@ -766,7 +755,6 @@ export type StateSyncMessage = z.infer<typeof stateSyncSchema>;
 export type NotifyMessage = z.infer<typeof notifySchema>;
 export type ConfigSyncMessage = z.infer<typeof configSyncSchema>;
 export type NotificationsSyncMessage = z.infer<typeof notificationsSyncSchema>;
-export type NotesSyncMessage = z.infer<typeof notesSyncSchema>;
 export type MemoSyncMessage = z.infer<typeof memoSyncSchema>;
 export type UpdateCheckResultMessage = z.infer<typeof updateCheckResultSchema>;
 export type UpdateStatusMessage = z.infer<typeof updateStatusSchema>;

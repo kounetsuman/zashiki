@@ -144,7 +144,6 @@ const fakeReposApi: ReposApi = {
     Promise.resolve({ status: "ok", org: path.split("/").pop() ?? path }),
   browse: () => Promise.resolve({ entries: [], truncated: false }),
   list: () => Promise.resolve({ orgs: [] }),
-  setNote: () => Promise.resolve(),
   setColor: () => Promise.resolve(),
   setAlias: () => Promise.resolve(),
   setOrgOrder: () => Promise.resolve(),

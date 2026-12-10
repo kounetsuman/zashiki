@@ -162,15 +162,6 @@ pub fn spawn_control_runtime(config: ControlRuntimeConfig) -> ControlServices {
     );
     spawn_poller(ports, poll_config, repos.clone(), hub.clone(), refresh_rx);
     if let Some(path) = config.repos_conf {
-        // Seed the hub with the per-org notes on disk (so they ride the connect handshake) and watch
-        // the notes dir for external edits, both keyed off the same repos.conf location.
-        let notes_dir = crate::notes::notes_dir_for_conf(&path);
-        hub.publish_notes(crate::notes::read_notes(&notes_dir));
-        crate::notes_watch::spawn_notes_watch(
-            notes_dir,
-            hub.clone(),
-            crate::notes_watch::NOTES_POLL,
-        );
         let memo_path = crate::memo::memo_path_for_conf(&path);
         hub.publish_memo(crate::memo::read_memo(&memo_path));
         crate::memo_watch::spawn_memo_watch(

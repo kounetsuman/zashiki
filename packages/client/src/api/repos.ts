@@ -8,7 +8,6 @@ import {
   type MemoRequest,
   type OrgAliasRequest,
   type OrgColorRequest,
-  type OrgNoteRequest,
   type OrgOrderRequest,
   type ReposListResponse,
   reposListResponseSchema,
@@ -26,8 +25,6 @@ export interface ReposApi {
   browse(path: string, signal?: AbortSignal): Promise<FsListResponse>;
   /** The org roots currently registered in repos.conf (name + absolute path). */
   list(signal?: AbortSignal): Promise<ReposListResponse>;
-  /** Save an org's note (a blank `text` removes it). The updated set arrives via notes.sync. */
-  setNote(org: string, text: string): Promise<void>;
   /** Set an org's color (a blank `color` resets to the automatic color). Reflected via state.sync. */
   setColor(org: string, color: string): Promise<void>;
   /** Set an org's alias (a blank `alias` resets to the org identity). Reflected via state.sync. */
@@ -112,18 +109,6 @@ export function createReposApi(
         throw new ReposAddError(message, code);
       }
       return reposListResponseSchema.parse(await res.json());
-    },
-    async setNote(org, text) {
-      const body: OrgNoteRequest = { org, text };
-      const res = await fetchFn(`${base}/api/orgs/note`, {
-        method: "POST",
-        headers: { ...authHeaders(token), "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      if (!res.ok) {
-        const { message, code } = await errorOf(res);
-        throw new ReposAddError(message, code);
-      }
     },
     async setColor(org, color) {
       const body: OrgColorRequest = { org, color } as OrgColorRequest;

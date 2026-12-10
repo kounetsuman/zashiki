@@ -161,12 +161,12 @@ mod ws_control_tests {
         }
     }
 
-    /// Skips the 8 stages sent on connect (config/notifications/state/hooks.status/notes/memo/account.status/runtime.info).
+    /// Skips the 7 stages sent on connect (config/notifications/state/hooks.status/memo/account.status/runtime.info).
     async fn drain_handshake<S>(ws: &mut S)
     where
         S: StreamExt<Item = Result<TMsg, tokio_tungstenite::tungstenite::Error>> + Unpin,
     {
-        for _ in 0..8 {
+        for _ in 0..7 {
             next_text(ws).await;
         }
     }
@@ -264,7 +264,6 @@ mod ws_control_tests {
         let state = next_text(&mut ws).await;
         assert!(state.contains(r#""t":"state.sync""#) && state.contains("@1"));
         assert!(next_text(&mut ws).await.contains(r#""t":"hooks.status""#));
-        assert!(next_text(&mut ws).await.contains(r#""t":"notes.sync""#));
         assert!(next_text(&mut ws).await.contains(r#""t":"memo.sync""#));
         assert!(next_text(&mut ws).await.contains(r#""t":"account.status""#));
         assert!(next_text(&mut ws).await.contains(r#""t":"runtime.info""#));

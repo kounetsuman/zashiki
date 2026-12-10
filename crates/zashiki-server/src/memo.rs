@@ -1,6 +1,5 @@
 //! A single app-wide memo: a free-form Markdown scratchpad stored as `<repos.conf dir>/memo.md`.
-//! Unlike per-org notes (one file per org), the memo is one shared document; the canonical spec is
-//! the tests below.
+//! The canonical spec is the tests below.
 
 use std::io;
 use std::path::{Path, PathBuf};

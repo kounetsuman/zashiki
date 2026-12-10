@@ -513,20 +513,6 @@ describe("SettingsModal Organizations tab", () => {
     fireEvent.click(save);
     expect(onSaveAlias).toHaveBeenCalledWith("acme", "FE");
   });
-
-  it("renders the per-org note editor when onSaveNote is wired", () => {
-    render(
-      <SettingsModal
-        language="ja"
-        onSaveLanguage={noop}
-        onClose={noop}
-        orgs={["acme"]}
-        onSaveNote={noop}
-      />,
-    );
-    openOrganizations();
-    expect(screen.getByText("組織メモ")).toBeTruthy();
-  });
 });
 
 describe("SettingsModal Development tab", () => {
