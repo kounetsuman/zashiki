@@ -29,6 +29,11 @@ import { PastePreviewPopover } from "./PastePreviewPopover.js";
 import { PastScreenIndicator } from "./PastScreenIndicator.js";
 import { ProgramWidthNotice } from "./ProgramWidthNotice.js";
 import { SwitchLoadIndicator } from "./SwitchLoadIndicator.js";
+import {
+  TERMINAL_MENU_ITEM_COUNT,
+  TerminalContextMenu,
+  type TerminalMenuTarget,
+} from "./TerminalContextMenu.js";
 import { TerminalFindBar } from "./TerminalFindBar.js";
 import { DEFAULT_TERMINAL_FONT_SIZE } from "./terminal-font-size.js";
 import { useConversationHistory } from "./useConversationHistory.js";
@@ -37,6 +42,7 @@ import { usePastScreen } from "./usePastScreen.js";
 import { useSwitchPreview } from "./useSwitchPreview.js";
 import { useTerminalFind } from "./useTerminalFind.js";
 import { useXtermTerminal } from "./useXtermTerminal.js";
+import { clampMenuPos } from "./views.js";
 import {
   DEFAULT_XTERM_RENDERER,
   type XtermRenderer,
@@ -58,7 +64,8 @@ export interface TerminalViewSession {
  *   is handled by the TUI itself.
  * - Selection uses ordinary drag without modifiers (mouseEventsRequireAlt; even during
  *   mouse tracking, native selection kicks in when Alt is not held) + auto-copy on selection.
- *   Alt-drag performs TUI mouse operations. Right-click selects a word.
+ *   Alt-drag performs TUI mouse operations. Right-click selects a word and opens a copy/share menu
+ *   for the selection.
  * - The session's lifetime is managed by the caller (on unmount, only xterm is disposed).
  *
  * The xterm lifecycle lives in useXtermTerminal, the in-session find in useTerminalFind, and the
@@ -183,6 +190,14 @@ export function TerminalView({
     [history.conversation],
   );
 
+  const [contextMenu, setContextMenu] = useState<TerminalMenuTarget | null>(
+    null,
+  );
+  const closeContextMenu = useCallback((): void => {
+    setContextMenu(null);
+    termRef.current?.focus();
+  }, []);
+
   const openClipboardEdit = useCallback((text: string): void => {
     setClipEdit({ open: true, text });
   }, []);
@@ -242,7 +257,7 @@ export function TerminalView({
       ? pendingExit
       : null;
 
-  const { fixProgramWidth } = useXtermTerminal({
+  const { fixProgramWidth, selectionToCopy } = useXtermTerminal({
     session,
     containerRef,
     termRef,
@@ -284,7 +299,22 @@ export function TerminalView({
           onClose={find.closeFind}
         />
       )}
-      <div ref={stackRef} className="terminal-stack">
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: right-click menu only; Cmd+C copies from the keyboard */}
+      <div
+        ref={stackRef}
+        className="terminal-stack"
+        onContextMenu={(e) => {
+          e.preventDefault();
+          const text = selectionToCopy();
+          if (text.trim() === "") return;
+          const { x, y } = clampMenuPos(
+            e.clientX,
+            e.clientY,
+            TERMINAL_MENU_ITEM_COUNT,
+          );
+          setContextMenu({ text, x, y });
+        }}
+      >
         <div ref={containerRef} className="terminal-view" />
         <div
           ref={previewRef}
@@ -330,6 +360,9 @@ export function TerminalView({
           onPointerEnter={pastePreview.keepOpen}
           onPointerLeave={pastePreview.scheduleClose}
         />
+      )}
+      {contextMenu !== null && (
+        <TerminalContextMenu menu={contextMenu} closeMenu={closeContextMenu} />
       )}
       {clipEdit.open && (
         <ClipboardEditModal

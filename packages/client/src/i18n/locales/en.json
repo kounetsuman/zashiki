@@ -110,6 +110,10 @@
       "earlier": "loading earlier output…",
       "newer": "loading newer output…",
       "live": "connecting…"
+    },
+    "contextMenu": {
+      "copy": "Copy",
+      "share": "Share"
     }
   },
   "emptyMainArea": {

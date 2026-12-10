@@ -19,6 +19,12 @@ import {
   TERMINAL_SCROLLBACK_LINES,
 } from "./terminal-options.js";
 
+const share = vi.hoisted(() => ({
+  canShareText: vi.fn(() => true),
+  shareText: vi.fn(async () => undefined),
+}));
+vi.mock("../lib/share-text.js", () => share);
+
 const { MockTerminal } = vi.hoisted(() => {
   class MockTerminal {
     static instances: MockTerminal[] = [];
@@ -1682,6 +1688,20 @@ describe("TerminalView", () => {
     expect(writeText).toHaveBeenCalledWith("copied text");
   });
 
+  it("does not copy a selection of only spaces (a right-click on blank space)", () => {
+    vi.useFakeTimers();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    const f = fakeSession();
+    render(<TerminalView session={f.session} />);
+    const term = MockTerminal.instances[0];
+    if (!term) throw new Error("terminal not created");
+    term.selection = "   ";
+    term.emitSelectionChange();
+    vi.advanceTimersByTime(300);
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
   it("does not copy an empty selection", () => {
     vi.useFakeTimers();
     const writeText = vi.fn().mockResolvedValue(undefined);
@@ -1691,6 +1711,105 @@ describe("TerminalView", () => {
     MockTerminal.instances[0]?.emitSelectionChange();
     vi.advanceTimersByTime(300);
     expect(writeText).not.toHaveBeenCalled();
+  });
+
+  describe("right-click menu", () => {
+    function rightClickWith(selection: string) {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      vi.stubGlobal("navigator", { clipboard: { writeText } });
+      const f = fakeSession();
+      const { container } = render(<TerminalView session={f.session} />);
+      const term = MockTerminal.instances[0];
+      if (!term) throw new Error("terminal not created");
+      term.selection = selection;
+      const stack = container.querySelector(".terminal-stack");
+      if (!stack) throw new Error("terminal stack not rendered");
+      const ev = new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        clientX: 10,
+        clientY: 20,
+      });
+      act(() => void stack.dispatchEvent(ev));
+      return { writeText, term, ev };
+    }
+
+    beforeEach(() => {
+      share.shareText.mockClear();
+      share.canShareText.mockReturnValue(true);
+    });
+
+    it("opens Copy and Share for a selection", () => {
+      const { ev } = rightClickWith("selected text");
+      expect(ev.defaultPrevented).toBe(true);
+      const items = screen.getAllByRole("menuitem").map((b) => b.textContent);
+      expect(items).toEqual(["コピー", "共有"]);
+    });
+
+    it("Copy writes the selection to the clipboard and closes the menu", () => {
+      const { writeText } = rightClickWith("selected text");
+      fireEvent.click(screen.getByRole("menuitem", { name: "コピー" }));
+      expect(writeText).toHaveBeenCalledWith("selected text");
+      expect(screen.queryByRole("menu")).toBeNull();
+    });
+
+    it("Share opens the share sheet for the selection and closes the menu", () => {
+      rightClickWith("selected text");
+      fireEvent.click(screen.getByRole("menuitem", { name: "共有" }));
+      expect(share.shareText).toHaveBeenCalledWith(
+        "selected text",
+        expect.anything(),
+      );
+      expect(screen.queryByRole("menu")).toBeNull();
+    });
+
+    it("shows no Share where the share sheet is unavailable", () => {
+      share.canShareText.mockReturnValue(false);
+      rightClickWith("selected text");
+      expect(screen.getAllByRole("menuitem")).toHaveLength(1);
+    });
+
+    it("opens no menu without a selection", () => {
+      const { ev } = rightClickWith("");
+      expect(ev.defaultPrevented).toBe(true);
+      expect(screen.queryByRole("menu")).toBeNull();
+    });
+
+    it("opens no menu when right-clicking blank space selects only spaces", () => {
+      rightClickWith("   ");
+      expect(screen.queryByRole("menu")).toBeNull();
+    });
+
+    it("takes the keyboard while open, so Escape closes it instead of reaching the terminal", () => {
+      const { term } = rightClickWith("selected text");
+      const firstItem = screen.getByRole("menuitem", { name: "コピー" });
+      expect(document.activeElement).toBe(firstItem);
+      const terminalSaw = vi.fn();
+      const input = document.createElement("textarea");
+      input.addEventListener("keydown", terminalSaw);
+      document.body.append(input);
+      fireEvent.keyDown(input, { key: "Escape" });
+      expect(terminalSaw).not.toHaveBeenCalled();
+      expect(screen.queryByRole("menu")).toBeNull();
+      expect(term.focusCount).toBeGreaterThan(0);
+      input.remove();
+    });
+
+    it("closes on Escape and on a click outside, focusing the terminal again", () => {
+      const { term } = rightClickWith("selected text");
+      const focused = term.focusCount;
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(screen.queryByRole("menu")).toBeNull();
+      expect(term.focusCount).toBe(focused + 1);
+
+      const stack = document.querySelector(".terminal-stack");
+      if (!stack) throw new Error("terminal stack not rendered");
+      fireEvent.contextMenu(stack);
+      const backdrop = document.querySelector(".session-context-backdrop");
+      if (!backdrop) throw new Error("menu not open");
+      fireEvent.click(backdrop);
+      expect(screen.queryByRole("menu")).toBeNull();
+    });
   });
 
   it("disposes xterm on unmount (does not dispose the session)", () => {

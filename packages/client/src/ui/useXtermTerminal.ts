@@ -177,7 +177,11 @@ export function useXtermTerminal({
   loadFullHistory,
   onProgramWiderThanView,
   onScrollPastTop,
-}: XtermTerminalDeps): { fixProgramWidth(): void } {
+}: XtermTerminalDeps): {
+  fixProgramWidth(): void;
+  /** The selection as a copy writes it (a URL wrapped across rows comes out whole); empty when none. */
+  selectionToCopy(): string;
+} {
   const activeRef = useRef(active);
   activeRef.current = active;
   const loadFullHistoryRef = useRef(loadFullHistory);
@@ -199,6 +203,7 @@ export function useXtermTerminal({
   const onScrollPastTopRef = useRef(onScrollPastTop);
   onScrollPastTopRef.current = onScrollPastTop;
   const fixProgramWidthRef = useRef<() => void>(() => undefined);
+  const selectionToCopyRef = useRef<() => string>(() => "");
   const fontSizeRef = useRef(fontSize);
   fontSizeRef.current = fontSize;
   const rendererRef = useRef(renderer);
@@ -248,6 +253,7 @@ export function useXtermTerminal({
     const linkTargets = trackLinkTargets(term);
     const selectionToCopy = (): string =>
       copyTextOfSelection(term, linkTargets);
+    selectionToCopyRef.current = selectionToCopy;
     const fit = new FitAddon();
     term.loadAddon(fit);
     // Enable the Unicode 11 width table to correctly handle CJK (East Asian full-width = 2 cells).
@@ -425,7 +431,7 @@ export function useXtermTerminal({
       copyTimer = setTimeout(() => {
         copyTimer = null;
         const text = selectionToCopy();
-        if (!text) return;
+        if (text.trim() === "") return;
         void navigator.clipboard?.writeText(text).catch(() => undefined);
       }, COPY_DEBOUNCE_MS);
     };
@@ -691,6 +697,7 @@ export function useXtermTerminal({
       applySizeRef.current = () => undefined;
       historyCapRef.current = () => undefined;
       fixProgramWidthRef.current = () => undefined;
+      selectionToCopyRef.current = () => "";
     };
   }, [
     session,
@@ -811,7 +818,10 @@ export function useXtermTerminal({
   }, [fontSize, termRef]);
 
   return useMemo(
-    () => ({ fixProgramWidth: () => fixProgramWidthRef.current() }),
+    () => ({
+      fixProgramWidth: () => fixProgramWidthRef.current(),
+      selectionToCopy: () => selectionToCopyRef.current(),
+    }),
     [],
   );
 }
