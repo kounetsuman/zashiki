@@ -131,34 +131,35 @@ fn match_digits_letter(chars: &[char], start: usize, letter: char) -> Option<usi
 }
 
 /// Frames Claude Code cycles through at the head of its status line.
-const SPINNER_FRAME_HEADS: &[char] = &['·', '✢', '✳', '✶', '✻', '✽', '✱', '*'];
+const SPINNER_FRAME_HEADS: &[char] = &['·', '✢', '✳', '✶', '✻', '✽', '✱'];
 
-/// Whether the line opens like Claude Code's status line: a spinner frame, then one word ending in `…`
-/// (`✳ Processing…`).
-fn is_spinner_headed(line: &str) -> bool {
-    let rest = js_trim_start(line);
-    let Some(frame) = rest.chars().next().filter(|c| SPINNER_FRAME_HEADS.contains(c)) else {
-        return false;
-    };
-    let after_frame = &rest[frame.len_utf8()..];
-    after_frame.starts_with(is_js_whitespace)
-        && js_trim_start(after_frame)
-            .split(is_js_whitespace)
-            .next()
-            .is_some_and(|word| word.ends_with('…'))
+/// The index (in `chars`) of the `…` that ends the status wording when the line opens like Claude
+/// Code's status line: a spinner frame, a space, then the wording (`✳ Processing…`,
+/// `✻ Compacting conversation…`).
+fn status_ellipsis_index(chars: &[char]) -> Option<usize> {
+    let frame = skip_ws(chars, 0);
+    if !chars.get(frame).is_some_and(|c| SPINNER_FRAME_HEADS.contains(c))
+        || !chars.get(frame + 1).is_some_and(|&c| is_js_whitespace(c))
+    {
+        return None;
+    }
+    (frame + 1..chars.len()).find(|&i| chars[i] == '…')
 }
 
-/// Detects the new UI's live-timer line structurally (a hand-written scan equivalent to
-/// `/…\s*\((?:\d+h\s*)?(?:\d+m\s*)?\d+s[^)]*[·↓]/`). Treats a new spinner that
-/// lacks the `(esc to interrupt` marker (`✻ …… (8m 10s · ↓ …)`) as running. It requires a `·`/`↓`
-/// separator and rejects natural-language text like `… (ctrl+o…)` or `…(30s)` (which closes without a separator).
-/// A spinner-headed line may also close right after the timer (`✳ Processing… (1m 10s)`).
+/// Detects the new UI's live-timer line structurally. Treats a new spinner that lacks the
+/// `(esc to interrupt` marker as running, in two shapes:
+/// - a timer with a `·`/`↓` separator after any `…` (`✻ …… (8m 10s · ↓ …)`), equivalent to
+///   `/…\s*\((?:\d+h\s*)?(?:\d+m\s*)?\d+s[^)]*[·↓]/`;
+/// - a timer that closes right after the elapsed time, only right after the status wording of a
+///   spinner-headed line (`✳ Processing… (1m 10s)`).
+///
+/// Natural-language text like `… (ctrl+o…)` or `…(30s)` matches neither.
 fn has_live_spinner_timer(line: &str) -> bool {
     let chars: Vec<char> = line.chars().collect();
-    let bare_timer_allowed = is_spinner_headed(line);
+    let status_ellipsis = status_ellipsis_index(&chars);
     (0..chars.len())
         .filter(|&i| chars[i] == '…')
-        .any(|i| matches_timer_after(&chars, i + 1, bare_timer_allowed))
+        .any(|i| matches_timer_after(&chars, i + 1, Some(i) == status_ellipsis))
 }
 
 fn matches_timer_after(chars: &[char], start: usize, bare_timer_allowed: bool) -> bool {
@@ -227,6 +228,8 @@ fn bottom_lines_for_run_detection(capture: &str) -> Vec<&str> {
 /// (`⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt · ← 1 agent`).
 const FOOTER_INTERRUPT_HINT: &str = "esc to interrupt";
 
+/// Whether the footer (the last non-empty line) shows the interrupt hint. Only meaningful while
+/// claude is in the pane: a plain shell may print the phrase on its last line.
 fn footer_offers_interrupt(capture: &str) -> bool {
     capture
         .split('\n')
@@ -242,8 +245,7 @@ fn footer_offers_interrupt(capture: &str) -> bool {
 /// spinner-shaped (the new UI's live timer, or the marker on a line bearing the `…` gerund ellipsis)
 /// so a marker merely quoted in history prose sitting above the todos is not misread as running.
 pub fn is_running(capture: &str, marker: &str) -> bool {
-    footer_offers_interrupt(capture)
-        || bottom_non_empty_lines(capture)
+    bottom_non_empty_lines(capture)
         .iter()
         .any(|line| line.contains(marker))
         || bottom_lines_for_run_detection(capture)
@@ -635,7 +637,7 @@ fn resolve<'a>(marker: Option<&'a str>, default: &'a str) -> &'a str {
 }
 
 /// Capture-primary detection that treats the conversation pane's actual screen as authoritative
-/// (priority: wizard > running > bg (panel or skill agent-tray) > no_claude > fleet-view header > watching > idle).
+/// (priority: wizard > running (spinner, or the footer interrupt hint while claude is in the pane) > bg (panel or skill agent-tray) > no_claude > fleet-view header > watching > idle).
 /// Ordering the fleet-view check after the no_claude return keeps a header left in shell scrollback
 /// after claude exits from reading as busy. `Idle` means "no hint on screen", and the caller chains
 /// it into the jsonl fallback via `fallback_state`.
@@ -643,7 +645,9 @@ pub fn detect_state(capture: &str, opts: &DetectStateOptions) -> CockpitTerminal
     if is_wizard(capture) {
         return CockpitTerminalState::WaitingInput;
     }
-    if is_running(capture, resolve(opts.run_marker, DEFAULT_RUN_MARKER)) {
+    if is_running(capture, resolve(opts.run_marker, DEFAULT_RUN_MARKER))
+        || (opts.has_claude && footer_offers_interrupt(capture))
+    {
         return CockpitTerminalState::Running;
     }
     if has_bg_agent(
@@ -1543,7 +1547,7 @@ mod tests {
         assert!(!is_running("完了… (5s)ago", m));
     }
 
-    const CAP_RUN_BARE_TIMER_FOOTER_INTERRUPT: &str = "⏺ 徹底的に記録して\n  ⎿ 2 skills available\n\n✳ Processing… (1m 10s)\n\n───\n❯\n───\n  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt · ← 1 agent";
+    const CAP_RUN_BARE_TIMER_FOOTER_INTERRUPT: &str = "⏺ 応答\n  ⎿ 結果\n\n✳ Processing… (1m 10s)\n\n───\n❯\n───\n  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt · ← 1 agent";
     const CAP_IDLE_INTERRUPT_QUOTED_ABOVE_INPUT: &str = "⏺ footer に esc to interrupt と出る話\n───\n❯\n───\n  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents";
 
     #[test]
@@ -1561,6 +1565,7 @@ mod tests {
         assert!(is_running("✻ Cogitating… (5s)", m));
         assert!(is_running("✶ Thinking… (1h 2m 3s)", m));
         assert!(is_running("· Razzle-dazzling… (12s)", m));
+        assert!(is_running("✻ Compacting conversation… (1m 10s)", m));
     }
 
     #[test]
@@ -1568,14 +1573,31 @@ mod tests {
         let m = DEFAULT_RUN_MARKER;
         assert!(!is_running("⏺ Processing… (1m 10s)", m));
         assert!(!is_running("  ログを見ると Processing… (1m 10s) と出ていた", m));
+        assert!(!is_running("* Retrying… (30s)", m));
+        assert!(!is_running("✻ Noting… the log said Done… (30s)", m));
+    }
+
+    const CAP_FOOTER_INTERRUPT_ONLY: &str = "⏺ 応答\n───\n❯\n───\n  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt · ← 1 agent";
+
+    #[test]
+    fn interrupt_hint_in_footer_is_running_while_claude_is_in_the_pane() {
+        assert_eq!(
+            detect_state(CAP_FOOTER_INTERRUPT_ONLY, &claude()),
+            CockpitTerminalState::Running
+        );
     }
 
     #[test]
-    fn is_running_true_for_interrupt_hint_in_footer() {
-        assert!(is_running(
-            "⏺ 応答\n───\n❯\n───\n  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt · ← 1 agent",
-            DEFAULT_RUN_MARKER
-        ));
+    fn interrupt_hint_on_a_shell_last_line_is_not_running() {
+        let shell = DetectStateOptions {
+            has_claude: false,
+            run_marker: None,
+            bg_agent_marker: None,
+        };
+        assert_eq!(
+            detect_state("$ tail -f app.log\nhit esc to interrupt", &shell),
+            CockpitTerminalState::NoClaude
+        );
     }
 
     #[test]
