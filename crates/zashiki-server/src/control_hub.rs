@@ -20,6 +20,9 @@ struct HubState {
     mac_notify: MacNotify,
     notifications: Vec<Notification>,
     snapshot: StateSnapshot,
+    /// Terminals created since the last status pass that included them. A pass that began before a
+    /// creation does not list it, so these rows ride along in every published snapshot until one does.
+    created_pending: Vec<CockpitTerminalInfo>,
     /// Each Cockpit Terminal's most recent Claude Session, kept after it exits so the tasks it left
     /// behind can still be listed.
     claude_sessions_seen: HashMap<String, ClaudeSessionSource>,
@@ -162,6 +165,24 @@ pub(crate) fn state_sync_of(
     }
 }
 
+/// `snapshot` with each created terminal it does not list yet appended, and its org added if missing.
+fn with_created(mut snapshot: StateSnapshot, created: &[CockpitTerminalInfo]) -> StateSnapshot {
+    for terminal in created {
+        if snapshot
+            .sessions
+            .iter()
+            .any(|s| s.cockpit_terminal_id == terminal.cockpit_terminal_id)
+        {
+            continue;
+        }
+        if !snapshot.orgs.contains(&terminal.org) {
+            snapshot.orgs.push(terminal.org.clone());
+        }
+        snapshot.sessions.push(terminal.clone());
+    }
+    snapshot
+}
+
 /// In-flight work counts backing `GET /api/activity`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -246,6 +267,7 @@ impl ControlHub {
         Arc::new(Self {
             inner: RwLock::new(HubState {
                 relaunching: HashMap::new(),
+                created_pending: Vec::new(),
                 config,
                 notify_mode: NotifyMode::default(),
                 mac_notify: Arc::new(|_| {}),
@@ -379,8 +401,8 @@ impl ControlHub {
         state_sync_of(&state.snapshot, state.account_limits)
     }
 
-    /// The current reconciled account-global usage reading (for building a state.sync from a snapshot
-    /// obtained outside the hub, e.g. a manual refresh reply).
+    /// The current reconciled account-global usage reading.
+    #[cfg(test)]
     pub(crate) fn account_limits(&self) -> Option<UsageLimits> {
         self.inner.read().unwrap().account_limits
     }
@@ -432,12 +454,58 @@ impl ControlHub {
     pub fn publish_snapshot(&self, snapshot: StateSnapshot) {
         let sync = {
             let mut state = self.inner.write().unwrap();
-            state.claude_sessions_seen =
-                remember_claude_sessions(std::mem::take(&mut state.claude_sessions_seen), &snapshot);
-            state.snapshot = snapshot;
-            state_sync_of(&state.snapshot, state.account_limits)
+            state.created_pending.retain(|created| {
+                !snapshot
+                    .sessions
+                    .iter()
+                    .any(|s| s.cockpit_terminal_id == created.cockpit_terminal_id)
+            });
+            let snapshot = with_created(snapshot, &state.created_pending);
+            Self::store_snapshot(&mut state, snapshot)
         };
         let _ = self.tx.send(sync);
+    }
+
+    /// Publishes a just-created terminal's row at once, and keeps it in every published snapshot until
+    /// a status pass lists the terminal itself.
+    pub fn publish_created(&self, terminal: CockpitTerminalInfo) {
+        let sync = {
+            let mut state = self.inner.write().unwrap();
+            state
+                .created_pending
+                .retain(|c| c.cockpit_terminal_id != terminal.cockpit_terminal_id);
+            state.created_pending.push(terminal);
+            let snapshot = with_created(state.snapshot.clone(), &state.created_pending);
+            Self::store_snapshot(&mut state, snapshot)
+        };
+        let _ = self.tx.send(sync);
+    }
+
+    /// Withdraws the row of a created terminal no status pass has listed yet (closed before one ran).
+    pub fn forget_created(&self, cockpit_terminal_id: &str) {
+        let sync = {
+            let mut state = self.inner.write().unwrap();
+            let before = state.created_pending.len();
+            state
+                .created_pending
+                .retain(|c| c.cockpit_terminal_id != cockpit_terminal_id);
+            if state.created_pending.len() == before {
+                return;
+            }
+            let mut snapshot = state.snapshot.clone();
+            snapshot
+                .sessions
+                .retain(|s| s.cockpit_terminal_id != cockpit_terminal_id);
+            Self::store_snapshot(&mut state, snapshot)
+        };
+        let _ = self.tx.send(sync);
+    }
+
+    fn store_snapshot(state: &mut HubState, snapshot: StateSnapshot) -> ServerMessage {
+        state.claude_sessions_seen =
+            remember_claude_sessions(std::mem::take(&mut state.claude_sessions_seen), &snapshot);
+        state.snapshot = snapshot;
+        state_sync_of(&state.snapshot, state.account_limits)
     }
 
     /// Folds a statusLine-bridge reading into the single account-global usage reading. A stale reading
@@ -1761,5 +1829,85 @@ mod tests {
             hub.account_limits().and_then(|l| l.five_hour).map(|w| w.used_percent),
             Some(80)
         );
+    }
+
+    fn published_ids(msg: ServerMessage) -> Vec<String> {
+        match msg {
+            ServerMessage::StateSync { cockpit_terminals, .. } => cockpit_terminals
+                .into_iter()
+                .map(|t| t.cockpit_terminal_id)
+                .collect(),
+            other => panic!("expected state.sync, got {other:?}"),
+        }
+    }
+
+    fn created(id: &str, org: &str) -> CockpitTerminalInfo {
+        CockpitTerminalInfo {
+            org: org.to_string(),
+            state: "starting".to_string(),
+            ..snapshot_with(id).sessions.remove(0)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_created_terminal_is_published_without_waiting_for_a_pass() {
+        let hub = ControlHub::new(ConfigView::default(), vec![], snapshot_with("@1"));
+        let mut rx = hub.subscribe();
+
+        hub.publish_created(created("@new", "fresh"));
+
+        assert_eq!(published_ids(rx.recv().await.unwrap()), ["@1", "@new"]);
+        assert_eq!(hub.reported_state("@new").as_deref(), Some("starting"));
+        match hub.current_state_sync() {
+            ServerMessage::StateSync { orgs, .. } => assert_eq!(orgs, ["org", "fresh"]),
+            other => panic!("expected state.sync, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_pass_that_missed_the_creation_keeps_the_created_terminal() {
+        let hub = ControlHub::new(ConfigView::default(), vec![], snapshot_with("@1"));
+        hub.publish_created(created("@new", "org"));
+        let mut rx = hub.subscribe();
+
+        hub.publish_snapshot(snapshot_with("@1"));
+
+        assert_eq!(published_ids(rx.recv().await.unwrap()), ["@1", "@new"]);
+    }
+
+    #[tokio::test]
+    async fn a_pass_that_includes_the_created_terminal_takes_over_its_row() {
+        let hub = ControlHub::new(ConfigView::default(), vec![], snapshot_with("@1"));
+        hub.publish_created(created("@new", "org"));
+        let mut with_new = snapshot_with("@1");
+        with_new.sessions.push(snapshot_with("@new").sessions.remove(0));
+        hub.publish_snapshot(with_new);
+        let mut rx = hub.subscribe();
+
+        hub.publish_snapshot(snapshot_with("@1"));
+
+        assert_eq!(published_ids(rx.recv().await.unwrap()), ["@1"]);
+        assert_eq!(hub.reported_state("@new"), None);
+    }
+
+    #[tokio::test]
+    async fn closing_a_created_terminal_before_any_pass_withdraws_its_row() {
+        let hub = ControlHub::new(ConfigView::default(), vec![], snapshot_with("@1"));
+        hub.publish_created(created("@new", "org"));
+        let mut rx = hub.subscribe();
+
+        hub.forget_created("@new");
+
+        assert_eq!(published_ids(rx.recv().await.unwrap()), ["@1"]);
+        hub.publish_snapshot(snapshot_with("@1"));
+        assert_eq!(published_ids(rx.recv().await.unwrap()), ["@1"]);
+    }
+
+    #[test]
+    fn forgetting_a_terminal_that_was_never_pending_publishes_nothing() {
+        let hub = ControlHub::new(ConfigView::default(), vec![], snapshot_with("@1"));
+        let mut rx = hub.subscribe();
+        hub.forget_created("@1");
+        assert!(rx.try_recv().is_err());
     }
 }
