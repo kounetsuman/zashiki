@@ -1766,6 +1766,21 @@ describe("TerminalView", () => {
       expect(screen.queryByRole("menu")).toBeNull();
     });
 
+    it("takes the keyboard while open, so Escape closes it instead of reaching the terminal", () => {
+      const { term } = rightClickWith("selected text");
+      const firstItem = screen.getByRole("menuitem", { name: "コピー" });
+      expect(document.activeElement).toBe(firstItem);
+      const terminalSaw = vi.fn();
+      const input = document.createElement("textarea");
+      input.addEventListener("keydown", terminalSaw);
+      document.body.append(input);
+      fireEvent.keyDown(input, { key: "Escape" });
+      expect(terminalSaw).not.toHaveBeenCalled();
+      expect(screen.queryByRole("menu")).toBeNull();
+      expect(term.focusCount).toBeGreaterThan(0);
+      input.remove();
+    });
+
     it("closes on Escape and on a click outside, focusing the terminal again", () => {
       const { term } = rightClickWith("selected text");
       const focused = term.focusCount;

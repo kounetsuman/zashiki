@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { canShareText, shareText } from "../lib/share-text.js";
 
@@ -23,13 +23,19 @@ export function TerminalContextMenu({
   closeMenu,
 }: TerminalContextMenuProps) {
   const { t } = useTranslation();
+  const firstItemRef = useRef<HTMLButtonElement | null>(null);
 
+  // Keys typed while it is open must not reach the terminal, which would send Escape to the program.
   useEffect(() => {
+    firstItemRef.current?.focus();
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key === "Escape") closeMenu();
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      closeMenu();
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [closeMenu]);
 
   return (
@@ -49,6 +55,7 @@ export function TerminalContextMenu({
         style={{ top: menu.y, left: menu.x }}
       >
         <button
+          ref={firstItemRef}
           type="button"
           role="menuitem"
           className="session-context-item"
