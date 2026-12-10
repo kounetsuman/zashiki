@@ -419,7 +419,9 @@ fn scan_appended_lines_sync<S: Default, T>(
                 break;
             }
             progress.offset += read as u64;
-            progress.tail = buf[buf.len().saturating_sub(SCAN_TAIL_BYTES)..].to_vec();
+            progress.tail.extend_from_slice(&buf);
+            let excess = progress.tail.len().saturating_sub(SCAN_TAIL_BYTES);
+            progress.tail.drain(..excess);
             feed(&mut progress.scan, String::from_utf8_lossy(&buf).trim_end_matches(['\r', '\n']));
         }
     }
@@ -936,6 +938,23 @@ mod tests {
         assert_eq!(adapter.background_task_ids(CWD, SID).await, HashSet::from(["b1".to_string()]));
 
         fs::write(&path, format!("{}{}", task_launch("c1"), task_launch("c2"))).unwrap();
+        assert_eq!(
+            adapter.background_task_ids(CWD, SID).await,
+            HashSet::from(["c1".to_string(), "c2".to_string()])
+        );
+    }
+
+    #[tokio::test]
+    async fn background_task_ids_read_from_the_start_again_when_a_rewrite_ends_its_prefix_with_the_same_empty_line() {
+        let tmp = tempfile::tempdir().unwrap();
+        let original = format!("{}\n", task_launch("b1"));
+        let path = write_jsonl(tmp.path(), SID, &original, BASE_SEC);
+        let adapter = ClaudeProjectsAdapter::new(tmp.path().to_path_buf());
+        assert_eq!(adapter.background_task_ids(CWD, SID).await, HashSet::from(["b1".to_string()]));
+
+        let replaced = format!("{}\n{}", task_launch("c1"), task_launch("c2"));
+        assert_eq!(replaced.as_bytes()[original.len() - 1], b'\n');
+        fs::write(&path, &replaced).unwrap();
         assert_eq!(
             adapter.background_task_ids(CWD, SID).await,
             HashSet::from(["c1".to_string(), "c2".to_string()])
