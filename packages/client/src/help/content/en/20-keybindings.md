@@ -17,6 +17,8 @@ You can also use right-click. Right-click an org heading → New session; right-
 
 Use `Ctrl+Alt+<key>` to toggle each view's visibility.
 
+- `Ctrl+Alt+A`: Activity
+- `Ctrl+Alt+B`: Background Tasks
 - `Ctrl+Alt+N`: Notifications
 
 `Cmd+B` opens or closes the left area (reopening the view you last had open), and (like the other meta shortcuts) works even while the terminal is focused.

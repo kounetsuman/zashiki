@@ -181,7 +181,6 @@
     "closeRowArmed": "{{name}} を削除（もう一度押して確定）",
     "closeRowArmedHint": "もう一度押すと削除",
     "deleting": "削除中…",
-    "deleted": "削除しました",
     "cancelClose": "クローズを取消",
     "cannotRename": "このセッションはまだリネームできません",
     "rename": "名前を変更",

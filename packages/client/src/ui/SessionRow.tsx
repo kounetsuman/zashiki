@@ -6,6 +6,7 @@ import {
   resolveTitle,
   type TitleMap,
 } from "../lib/conversation-title.js";
+import { MOTION_STYLE } from "./motion.js";
 import { ActivityChips, StateIcon } from "./SessionStateIcons.js";
 import { isFresh } from "./session-list-model.js";
 import { ARMED_TRASH_CLASS, type TrashState } from "./useTrashDelete.js";
@@ -233,15 +234,30 @@ export function SessionRow({
   );
 }
 
-/** Holds a just-closed row's place for a moment so the rows below do not jump under the pointer. */
-export function GoneCockpitTerminalRow() {
-  const { t } = useTranslation();
+/** A just-closed row shrinking away in its place, so the rows below follow it up. */
+export function ClosingCockpitTerminalRow({
+  cockpitTerminal: s,
+  conversationTitles,
+}: {
+  cockpitTerminal: CockpitTerminalInfo;
+  conversationTitles: TitleMap;
+}) {
+  const custom = effectiveCustomTitle(conversationTitles, s);
   return (
-    <div className="session-row session-row-gone" role="status">
-      <span className="material-symbols-outlined" aria-hidden="true">
-        check
-      </span>
-      {t("sessionList.deleted")}
+    <div
+      className="collapsible"
+      data-motion="exiting"
+      style={MOTION_STYLE}
+      inert
+    >
+      <div className="collapsible-inner">
+        <div className="session-row session-row-deleting">
+          <div className="view-row session-row-main">
+            <StateIcon session={s} fresh={isFresh(s, custom)} />
+            <span className="session-title"> {resolveTitle(custom, s)}</span>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

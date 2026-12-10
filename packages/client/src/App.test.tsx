@@ -1482,7 +1482,7 @@ describe("App", () => {
     expect(listVisible()).toBe(true);
   });
 
-  it("re-clicking the active icon closes the LEFT area while the session list stays pinned", () => {
+  it("re-clicking the active icon closes the LEFT area while the session list stays pinned", async () => {
     const control = createFakeAppControl();
     const { session } = fakeAppSession();
     const { container } = render(
@@ -1503,8 +1503,12 @@ describe("App", () => {
     expect(leftArea()).not.toBeNull();
     // Re-click the active icon -> the LEFT area closes and all icons become inactive.
     fireEvent.click(screen.getByRole("radio", { name: "アクティビティ" }));
+    // It slides shut first, then leaves the DOM.
+    expect(
+      container.querySelector('.left-area-slot[data-motion="exiting"]'),
+    ).not.toBeNull();
+    await waitFor(() => expect(leftArea()).toBeNull());
     expect(screen.queryByText("ACTIVITY")).toBeNull();
-    expect(leftArea()).toBeNull();
     expect(
       screen
         .getByRole("radio", { name: "アクティビティ" })
@@ -1514,7 +1518,7 @@ describe("App", () => {
     expect(listVisible()).toBe(true);
   });
 
-  it("pressing Ctrl+Alt+A again closes the view (the keyboard also toggles)", () => {
+  it("pressing Ctrl+Alt+A again closes the view (the keyboard also toggles)", async () => {
     const control = createFakeAppControl();
     const { session } = fakeAppSession();
     render(
@@ -1538,7 +1542,7 @@ describe("App", () => {
     press("a");
     expect(screen.getByText("ACTIVITY")).toBeTruthy();
     press("a");
-    expect(screen.queryByText("ACTIVITY")).toBeNull();
+    await waitFor(() => expect(screen.queryByText("ACTIVITY")).toBeNull());
   });
 
   it("Ctrl+Alt+E/F/G no longer open a view", () => {
@@ -1566,7 +1570,7 @@ describe("App", () => {
     expect(container.querySelector(".left-area")).toBeNull();
   });
 
-  it("Cmd+B opens the first view, closes it, and reopens the view last opened", () => {
+  it("Cmd+B opens the first view, closes it, and reopens the view last opened", async () => {
     const control = createFakeAppControl();
     const { session } = fakeAppSession();
     const { container } = render(
@@ -1593,12 +1597,12 @@ describe("App", () => {
     expect(screen.getByText("ACTIVITY")).toBeTruthy();
     fireEvent.click(screen.getByRole("radio", { name: "通知" }));
     cmdB();
-    expect(leftArea()).toBeNull();
+    await waitFor(() => expect(leftArea()).toBeNull());
     cmdB();
     expect(screen.getByText("NOTIFICATION")).toBeTruthy();
   });
 
-  it("pressing a different icon from the closed state re-opens the LEFT area with that view", () => {
+  it("pressing a different icon from the closed state re-opens the LEFT area with that view", async () => {
     const control = createFakeAppControl();
     const { session } = fakeAppSession();
     const { container } = render(
@@ -1616,7 +1620,7 @@ describe("App", () => {
     const leftArea = () => container.querySelector(".left-area");
     fireEvent.click(screen.getByRole("radio", { name: "アクティビティ" }));
     fireEvent.click(screen.getByRole("radio", { name: "アクティビティ" }));
-    expect(leftArea()).toBeNull();
+    await waitFor(() => expect(leftArea()).toBeNull());
     // Open another view from the closed state -> the LEFT area reopens with it.
     fireEvent.click(screen.getByRole("radio", { name: "通知" }));
     expect(leftArea()).not.toBeNull();
