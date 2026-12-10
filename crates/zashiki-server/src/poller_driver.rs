@@ -301,6 +301,7 @@ mod tests {
         NotificationSettings {
             enabled,
             categories: NotifyCategories { subagent_start: pref, ..Default::default() },
+            ..Default::default()
         }
     }
 

@@ -164,11 +164,69 @@ impl Default for NotifyCategories {
 pub struct NotificationSettings {
     pub enabled: bool,
     pub categories: NotifyCategories,
+    #[serde(default)]
+    pub max_visible_toasts: MaxVisibleToasts,
 }
 
 impl Default for NotificationSettings {
     fn default() -> Self {
-        Self { enabled: true, categories: NotifyCategories::default() }
+        Self {
+            enabled: true,
+            categories: NotifyCategories::default(),
+            max_visible_toasts: MaxVisibleToasts::default(),
+        }
+    }
+}
+
+/// How many notification toasts the client shows at once. Always within `MIN..=MAX`; a whole number
+/// sent from the client is clamped into range. Mirrors the shared `maxVisibleToasts` schema.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(into = "u8")]
+pub struct MaxVisibleToasts(u8);
+
+impl MaxVisibleToasts {
+    pub const MIN: u8 = 3;
+    pub const MAX: u8 = 10;
+    pub const DEFAULT: Self = Self(3);
+
+    pub fn clamped(count: i64) -> Self {
+        Self(count.clamp(i64::from(Self::MIN), i64::from(Self::MAX)) as u8)
+    }
+
+    pub fn get(self) -> u8 {
+        self.0
+    }
+}
+
+impl Default for MaxVisibleToasts {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
+impl MaxVisibleToasts {
+    /// A whole number is clamped into range; anything else falls back to the default.
+    pub fn from_json(value: &serde_json::Value) -> Self {
+        whole_number_saturating(value).map(Self::clamped).unwrap_or_default()
+    }
+}
+
+/// Never fails, so one bad value cannot reject the rest of the notification settings it rides with.
+impl<'de> Deserialize<'de> for MaxVisibleToasts {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = serde_json::Value::deserialize(deserializer)?;
+        Ok(Self::from_json(&value))
+    }
+}
+
+/// A JSON whole number as i64, saturating one too large for i64; `None` for anything else.
+pub(crate) fn whole_number_saturating(v: &serde_json::Value) -> Option<i64> {
+    v.as_i64().or_else(|| v.as_u64().map(|_| i64::MAX))
+}
+
+impl From<MaxVisibleToasts> for u8 {
+    fn from(count: MaxVisibleToasts) -> Self {
+        count.0
     }
 }
 
@@ -1651,7 +1709,7 @@ mod tests {
             r#"{"usagePercent":{"warn":{"enabled":true,"value":50},"high":{"enabled":true,"value":75},"crit":{"enabled":true,"value":91}},"#,
             r#""sessionTokens":{"warn":{"enabled":true,"value":1500000},"crit":{"enabled":true,"value":3000000}},"#,
             r#""elapsedMs":{"crit":{"enabled":true,"value":86400000}}},"#,
-            r#""notifications":{"enabled":true,"categories":{"waiting":{"notify":true,"sound":true,"soundType":"descend"},"done":{"notify":true,"sound":true,"soundType":"chime"},"subagentStart":{"notify":false,"sound":false,"soundType":"ping"},"subagentEnd":{"notify":false,"sound":false,"soundType":"pong"},"shellStart":{"notify":false,"sound":false,"soundType":"tick"},"shellEnd":{"notify":false,"sound":false,"soundType":"tock"}}},"#,
+            r#""notifications":{"enabled":true,"categories":{"waiting":{"notify":true,"sound":true,"soundType":"descend"},"done":{"notify":true,"sound":true,"soundType":"chime"},"subagentStart":{"notify":false,"sound":false,"soundType":"ping"},"subagentEnd":{"notify":false,"sound":false,"soundType":"pong"},"shellStart":{"notify":false,"sound":false,"soundType":"tick"},"shellEnd":{"notify":false,"sound":false,"soundType":"tock"}},"maxVisibleToasts":3},"#,
             r#""dashboard":{"url":"file:///Users/me/board.html","showOn":"both","frequency":"once_per_day"},"#,
             r#""fileSizeLimits":{"confirmBytes":5242880,"maxBytes":52428800},"#,
             r#""liveTerminalMemoryPercent":12,"machineMemoryBytes":34359738368"#,
@@ -1682,7 +1740,7 @@ mod tests {
             r#"{"usagePercent":{"warn":{"enabled":true,"value":50},"high":{"enabled":true,"value":75},"crit":{"enabled":true,"value":91}},"#,
             r#""sessionTokens":{"warn":{"enabled":true,"value":1500000},"crit":{"enabled":true,"value":3000000}},"#,
             r#""elapsedMs":{"crit":{"enabled":true,"value":86400000}}},"#,
-            r#""notifications":{"enabled":true,"categories":{"waiting":{"notify":true,"sound":true,"soundType":"descend"},"done":{"notify":true,"sound":true,"soundType":"chime"},"subagentStart":{"notify":false,"sound":false,"soundType":"ping"},"subagentEnd":{"notify":false,"sound":false,"soundType":"pong"},"shellStart":{"notify":false,"sound":false,"soundType":"tick"},"shellEnd":{"notify":false,"sound":false,"soundType":"tock"}}},"#,
+            r#""notifications":{"enabled":true,"categories":{"waiting":{"notify":true,"sound":true,"soundType":"descend"},"done":{"notify":true,"sound":true,"soundType":"chime"},"subagentStart":{"notify":false,"sound":false,"soundType":"ping"},"subagentEnd":{"notify":false,"sound":false,"soundType":"pong"},"shellStart":{"notify":false,"sound":false,"soundType":"tick"},"shellEnd":{"notify":false,"sound":false,"soundType":"tock"}},"maxVisibleToasts":3},"#,
             r#""dashboard":{"url":"","showOn":"launch","frequency":"every_time"},"#,
             r#""fileSizeLimits":{"confirmBytes":20971520,"maxBytes":209715200},"#,
             r#""liveTerminalMemoryPercent":5,"machineMemoryBytes":null"#,
@@ -1761,6 +1819,59 @@ mod tests {
             ClientMessage::ConfigSetLiveTerminalMemoryPercent { live_terminal_memory_percent: 12 }
         );
         assert_eq!(to_json(&msg), json);
+    }
+
+    #[test]
+    fn config_set_notifications_reads_max_visible_toasts_clamped_and_defaults_when_absent() {
+        let max = |extra: &str| {
+            let json = format!(
+                r#"{{"t":"config.setNotifications","notifications":{{"enabled":true,"categories":{}{extra}}}}}"#,
+                serde_json::to_string(&NotifyCategories::default()).unwrap()
+            );
+            match serde_json::from_str::<ClientMessage>(&json).unwrap() {
+                ClientMessage::ConfigSetNotifications { notifications } => {
+                    notifications.max_visible_toasts.get()
+                }
+                other => panic!("unexpected {other:?}"),
+            }
+        };
+        assert_eq!(max(""), 3);
+        assert_eq!(max(r#","maxVisibleToasts":6"#), 6);
+        assert_eq!(max(r#","maxVisibleToasts":1"#), 3);
+        assert_eq!(max(r#","maxVisibleToasts":42"#), 10);
+    }
+
+    #[test]
+    fn config_set_notifications_keeps_other_fields_when_max_visible_toasts_is_malformed() {
+        let categories = NotifyCategories {
+            done: NotifyCategoryPref { notify: false, sound: true, sound_type: SoundPreset::Bell },
+            ..Default::default()
+        };
+        let categories_json = serde_json::to_string(&categories).unwrap();
+        for (raw, expected) in
+            [("4.5", 3), ("null", 3), (r#""5""#, 3), ("18446744073709551615", 10)]
+        {
+            let json = format!(
+                r#"{{"t":"config.setNotifications","notifications":{{"enabled":false,"categories":{categories_json},"maxVisibleToasts":{raw}}}}}"#
+            );
+            let msg: ClientMessage = serde_json::from_str(&json)
+                .unwrap_or_else(|e| panic!("{raw} should not reject the message: {e}"));
+            let ClientMessage::ConfigSetNotifications { notifications } = msg else {
+                panic!("unexpected {msg:?}");
+            };
+            assert!(!notifications.enabled, "{raw}");
+            assert_eq!(notifications.categories, categories, "{raw}");
+            assert_eq!(notifications.max_visible_toasts.get(), expected, "{raw}");
+        }
+    }
+
+    #[test]
+    fn notification_settings_serializes_max_visible_toasts_as_a_camel_case_number() {
+        let settings = NotificationSettings {
+            max_visible_toasts: MaxVisibleToasts::clamped(5),
+            ..Default::default()
+        };
+        assert_eq!(serde_json::to_value(settings).unwrap()["maxVisibleToasts"], 5);
     }
 
     #[test]

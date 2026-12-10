@@ -1953,6 +1953,7 @@ export function App({
           toasts={sessionToasts}
           onActivate={store.activateSessionToast}
           onDismiss={store.dismissSessionToast}
+          max={notificationSettings.maxVisibleToasts}
         />
         {copyToast !== null && (
           <div className="copy-toast" role="status" aria-live="polite">

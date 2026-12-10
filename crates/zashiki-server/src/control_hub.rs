@@ -1672,7 +1672,7 @@ mod tests {
             subagent_start: pref,
             ..Default::default()
         };
-        crate::protocol::NotificationSettings { enabled, categories }
+        crate::protocol::NotificationSettings { enabled, categories, ..Default::default() }
     }
 
     fn pushed_notify(rx: &mut broadcast::Receiver<ServerMessage>) -> bool {

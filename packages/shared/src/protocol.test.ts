@@ -525,6 +525,7 @@ describe("serverMessageSchema", () => {
             shellStart: { notify: true, sound: false, soundType: "tick" },
             shellEnd: { notify: false, sound: true, soundType: "bell" },
           },
+          maxVisibleToasts: 7,
         },
         dashboard: {
           url: "https://dash.example/board",

@@ -445,6 +445,7 @@
     "memoEnabled": "Show the Memo tab",
     "notifications": "Activity",
     "notificationsMaster": "Enable notifications",
+    "notificationsMaxVisibleToasts": "Notifications shown at once (max)",
     "notificationsShow": "Show",
     "notificationsSound": "Sound",
     "notificationsSoundType": "Sound type",

@@ -3,7 +3,6 @@ import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
-  SESSION_TOAST_MAX,
   type SessionToast,
   visibleSessionToasts,
 } from "../state/session-toast-model.js";
@@ -21,8 +20,8 @@ export interface SessionToasterProps {
   onActivate: (cockpitTerminalId: string) => void;
   /** Dismisses the toast without selecting (× button). */
   onDismiss: (cockpitTerminalId: string) => void;
-  /** Toasts shown at once (default {@link SESSION_TOAST_MAX}). */
-  max?: number;
+  /** Toasts shown at once (the notification settings' `maxVisibleToasts`). */
+  max: number;
 }
 
 /**
@@ -34,7 +33,7 @@ export function SessionToaster({
   toasts,
   onActivate,
   onDismiss,
-  max = SESSION_TOAST_MAX,
+  max,
 }: SessionToasterProps) {
   const { t } = useTranslation();
   const stack = useToastStack(visibleSessionToasts(toasts, max), toastKey);

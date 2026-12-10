@@ -49,7 +49,13 @@ export interface NotificationSettings {
   /** Master switch; when false, no category shows or sounds. */
   enabled: boolean;
   categories: Record<NotifyCategory, NotifyCategoryPref>;
+  /** How many notification toasts are on screen at once; the rest wait until one clears. */
+  maxVisibleToasts: number;
 }
+
+export const DEFAULT_MAX_VISIBLE_TOASTS = 3;
+export const MAX_VISIBLE_TOASTS_MIN = 3;
+export const MAX_VISIBLE_TOASTS_MAX = 10;
 
 /**
  * waiting / done keep the historical on-by-default; the Background Activity edges are opt-in. Each
@@ -66,6 +72,7 @@ export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
     shellStart: { notify: false, sound: false, soundType: "tick" },
     shellEnd: { notify: false, sound: false, soundType: "tock" },
   },
+  maxVisibleToasts: DEFAULT_MAX_VISIBLE_TOASTS,
 };
 
 /** Gives each parse its own copy, so mutating a parsed config never changes the exported defaults. */
@@ -93,6 +100,16 @@ const defaultCategory = (
 ): ReturnType<typeof categoryPrefSchema> =>
   categoryPrefSchema(DEFAULT_NOTIFICATION_SETTINGS.categories[category]);
 
+/** A whole number is clamped into range, as the server does; anything else falls back to the default. */
+const maxVisibleToastsSchema = z
+  .number()
+  .int()
+  .transform((count) =>
+    Math.min(MAX_VISIBLE_TOASTS_MAX, Math.max(MAX_VISIBLE_TOASTS_MIN, count)),
+  )
+  .catch(DEFAULT_MAX_VISIBLE_TOASTS)
+  .default(DEFAULT_MAX_VISIBLE_TOASTS);
+
 export const notificationSettingsSchema = z
   .object({
     enabled: z.boolean().catch(true).default(true),
@@ -107,6 +124,7 @@ export const notificationSettingsSchema = z
       })
       .catch(freshCopy(DEFAULT_NOTIFICATION_SETTINGS.categories))
       .default(freshCopy(DEFAULT_NOTIFICATION_SETTINGS.categories)),
+    maxVisibleToasts: maxVisibleToastsSchema,
   })
   .catch(freshCopy(DEFAULT_NOTIFICATION_SETTINGS))
   .default(freshCopy(DEFAULT_NOTIFICATION_SETTINGS));
