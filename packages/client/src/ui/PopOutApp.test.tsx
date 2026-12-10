@@ -36,6 +36,7 @@ function setup() {
       listeners.add(fn);
       return () => listeners.delete(fn);
     },
+    onStatus: () => () => {},
   };
   const reconnect = vi.fn();
   const session = {
@@ -68,6 +69,19 @@ function setup() {
 }
 
 describe("PopOutApp", () => {
+  it("covers the window and makes the terminal unreachable while an update runs", () => {
+    const { emit } = setup();
+    const page = document.querySelector(".pop-out-app") as HTMLElement;
+
+    emit({ t: "update.status", state: "running", detail: null });
+    expect(screen.getByRole("dialog").className).toBe("update-overlay");
+    expect(page.hasAttribute("inert")).toBe(true);
+
+    emit({ t: "update.status", state: "failed", detail: null });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(page.hasAttribute("inert")).toBe(false);
+  });
+
   it("shows only the one terminal under a header with its title", () => {
     const { sync } = setup();
     sync([terminal, { ...terminal, cockpitTerminalId: "@2", title: "other" }]);

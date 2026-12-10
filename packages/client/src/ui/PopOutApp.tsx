@@ -16,10 +16,12 @@ import {
 import { recoverTerm } from "../session/term-recovery.js";
 import { TerminalView } from "./TerminalView.js";
 import { TAB_ICON } from "./tab-bar-model.js";
+import { UpdateOverlay } from "./UpdateOverlay.js";
 import { useBrowserLinks } from "./useBrowserLinks.js";
 import { useClipboardEditEnabled } from "./useClipboardEditEnabled.js";
 import { useEditMenuHistory } from "./useEditMenuHistory.js";
 import { useTerminalFontSize } from "./useTerminalFontSize.js";
+import { useUpdateInProgress } from "./useUpdateInProgress.js";
 import { useXtermRenderer } from "./useXtermRenderer.js";
 
 interface Roster {
@@ -44,7 +46,7 @@ export function PopOutApp({
   onReturn,
   clipboardApi,
 }: {
-  control: Pick<AppControl, "onMessage">;
+  control: Pick<AppControl, "onMessage" | "onStatus">;
   session: AppSession;
   cockpitTerminalId: string;
   /** Closes this window, which puts the terminal back in the main window. */
@@ -59,6 +61,7 @@ export function PopOutApp({
   useEditMenuHistory();
   const [roster, setRoster] = useState<Roster | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const updating = useUpdateInProgress(control);
 
   useEffect(
     () =>
@@ -100,87 +103,93 @@ export function PopOutApp({
   }, [title]);
 
   return (
-    <div className="pop-out-app">
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: right-click menu only; its one item is also the Return button */}
-      <header
-        className="pop-out-header"
-        onContextMenu={(e) => {
-          e.preventDefault();
-          setMenu({ x: e.clientX, y: e.clientY });
-        }}
-      >
-        {terminal !== undefined && roster !== null && (
-          <span
-            className="tab-org-dot"
-            role="img"
-            style={{
-              backgroundColor: resolveOrgColor(terminal.org, roster.orgColors),
-            }}
-            aria-label={`org: ${resolveOrgName(terminal.org, roster.orgAliases)}`}
-          />
-        )}
-        <span className="material-symbols-outlined" aria-hidden="true">
-          {TAB_ICON.session}
-        </span>
-        <span className="pop-out-title">{title}</span>
-        <button type="button" className="pop-out-button" onClick={onReturn}>
+    <>
+      <div className="pop-out-app">
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: right-click menu only; its one item is also the Return button */}
+        <header
+          className="pop-out-header"
+          onContextMenu={(e) => {
+            e.preventDefault();
+            setMenu({ x: e.clientX, y: e.clientY });
+          }}
+        >
+          {terminal !== undefined && roster !== null && (
+            <span
+              className="tab-org-dot"
+              role="img"
+              style={{
+                backgroundColor: resolveOrgColor(
+                  terminal.org,
+                  roster.orgColors,
+                ),
+              }}
+              aria-label={`org: ${resolveOrgName(terminal.org, roster.orgAliases)}`}
+            />
+          )}
           <span className="material-symbols-outlined" aria-hidden="true">
-            arrow_back
+            {TAB_ICON.session}
           </span>
-          {t("popOut.returnToMain")}
-        </button>
-      </header>
-      <div className="tab-view">
-        <TerminalView
-          session={session}
-          fontSize={terminalFont.fontSize}
-          renderer={terminalRenderer.renderer}
-          clipboardEditEnabled={clipboardEdit.enabled}
-          onSetClipboardEditEnabled={clipboardEdit.setEnabled}
-          cockpitTerminalId={cockpitTerminalId}
-          clipboardApi={clipboardApi}
-          claudeTerminalId={
-            terminal !== undefined && isClaudeRunning(terminal.state)
-              ? cockpitTerminalId
-              : null
-          }
-        />
-        {roster !== null && terminal === undefined && (
-          <div className="empty-main-area">
-            <p className="empty-main-area-title">{t("popOut.gone")}</p>
+          <span className="pop-out-title">{title}</span>
+          <button type="button" className="pop-out-button" onClick={onReturn}>
+            <span className="material-symbols-outlined" aria-hidden="true">
+              arrow_back
+            </span>
+            {t("popOut.returnToMain")}
+          </button>
+        </header>
+        <div className="tab-view">
+          <TerminalView
+            session={session}
+            fontSize={terminalFont.fontSize}
+            renderer={terminalRenderer.renderer}
+            clipboardEditEnabled={clipboardEdit.enabled}
+            onSetClipboardEditEnabled={clipboardEdit.setEnabled}
+            cockpitTerminalId={cockpitTerminalId}
+            clipboardApi={clipboardApi}
+            claudeTerminalId={
+              terminal !== undefined && isClaudeRunning(terminal.state)
+                ? cockpitTerminalId
+                : null
+            }
+          />
+          {roster !== null && terminal === undefined && (
+            <div className="empty-main-area">
+              <p className="empty-main-area-title">{t("popOut.gone")}</p>
+            </div>
+          )}
+        </div>
+        {menu !== null && (
+          // biome-ignore lint/a11y/useKeyWithClickEvents: overlay solely for capturing clicks (same as the tab menu)
+          // biome-ignore lint/a11y/noStaticElementInteractions: same as above (an outside-click catcher, not a widget)
+          <div
+            className="session-context-backdrop"
+            onClick={() => setMenu(null)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setMenu(null);
+            }}
+          >
+            <div
+              className="session-context-menu"
+              role="menu"
+              style={{ top: menu.y, left: menu.x }}
+            >
+              <button
+                type="button"
+                role="menuitem"
+                className="session-context-item"
+                onClick={() => {
+                  setMenu(null);
+                  onReturn();
+                }}
+              >
+                {t("popOut.returnToMainWindow")}
+              </button>
+            </div>
           </div>
         )}
       </div>
-      {menu !== null && (
-        // biome-ignore lint/a11y/useKeyWithClickEvents: overlay solely for capturing clicks (same as the tab menu)
-        // biome-ignore lint/a11y/noStaticElementInteractions: same as above (an outside-click catcher, not a widget)
-        <div
-          className="session-context-backdrop"
-          onClick={() => setMenu(null)}
-          onContextMenu={(e) => {
-            e.preventDefault();
-            setMenu(null);
-          }}
-        >
-          <div
-            className="session-context-menu"
-            role="menu"
-            style={{ top: menu.y, left: menu.x }}
-          >
-            <button
-              type="button"
-              role="menuitem"
-              className="session-context-item"
-              onClick={() => {
-                setMenu(null);
-                onReturn();
-              }}
-            >
-              {t("popOut.returnToMainWindow")}
-            </button>
-          </div>
-        </div>
-      )}
-    </div>
+      {updating && <UpdateOverlay />}
+    </>
   );
 }
