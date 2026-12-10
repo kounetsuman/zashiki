@@ -243,8 +243,7 @@ textarea {
   cursor: default;
 }
 
-.session-row-deleting-label,
-.session-row-gone {
+.session-row-deleting-label {
   color: #777;
   font-size: 11px;
 }
@@ -252,17 +251,6 @@ textarea {
 .session-row-deleting-label {
   flex: none;
   padding: 2px 6px;
-}
-
-.session-row-gone {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 12px;
-}
-
-.session-row-gone .material-symbols-outlined {
-  font-size: 14px;
 }
 
 /* レイアウト（flex 内で伸縮する行本体）のみ。装飾は .view-row。非選択行は
@@ -541,11 +529,15 @@ textarea {
 }
 
 /* LEFT/RIGHT カラムの共通土台（固定幅の縦カラム）。境界線の向きだけ各自で足す。 */
+:root {
+  --side-column-width: 320px;
+}
+
 .left-area,
 .right-column {
   display: flex;
   flex-direction: column;
-  width: 320px;
+  width: var(--side-column-width);
   flex: none;
   min-height: 0;
   background: #181818;
@@ -559,6 +551,90 @@ textarea {
 /* LEFT エリア: ナビゲーションで選ばれたビューを表示（選択が無い時は非描画で閉じる）。 */
 .left-area {
   border-right: 1px solid #333;
+}
+
+/* Opening or closing a view slides the left area open or shut by width; the view inside keeps
+ * its full width so its contents do not reflow while it moves. */
+.left-area-slot {
+  display: flex;
+  flex: none;
+  min-height: 0;
+}
+
+.left-area-slot[data-motion] {
+  overflow: hidden;
+}
+
+.left-area-slot[data-motion="entering"] {
+  animation: left-area-open var(--motion-ms) ease-out;
+}
+
+.left-area-slot[data-motion="exiting"] {
+  animation: left-area-close var(--motion-ms) ease-out forwards;
+}
+
+@keyframes left-area-open {
+  from {
+    width: 0;
+  }
+  to {
+    width: var(--side-column-width);
+  }
+}
+
+@keyframes left-area-close {
+  from {
+    width: var(--side-column-width);
+  }
+  to {
+    width: 0;
+  }
+}
+
+/* Accordion: content grows open from zero height and shrinks away before it unmounts. */
+.collapsible {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+
+.collapsible-inner {
+  min-height: 0;
+}
+
+.collapsible[data-motion] > .collapsible-inner {
+  overflow: hidden;
+}
+
+.collapsible[data-motion="entering"] {
+  animation: collapsible-open var(--motion-ms) ease-out;
+}
+
+.collapsible[data-motion="exiting"] {
+  animation: collapsible-close var(--motion-ms) ease-out forwards;
+}
+
+@keyframes collapsible-open {
+  from {
+    grid-template-rows: 0fr;
+  }
+}
+
+@keyframes collapsible-close {
+  to {
+    grid-template-rows: 0fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .collapsible[data-motion],
+  .left-area-slot[data-motion] {
+    animation: none;
+  }
+
+  .collapsible[data-motion="exiting"],
+  .left-area-slot[data-motion="exiting"] {
+    display: none;
+  }
 }
 
 /* ---- ナビゲーションアクティビティバー（最左・縦アイコン列） ---- */

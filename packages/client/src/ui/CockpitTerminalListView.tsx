@@ -7,9 +7,11 @@ import {
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TitleMap } from "../lib/conversation-title.js";
+import { Collapsible } from "./Collapsible.js";
+import { useNewlyListed } from "./motion.js";
 import { ReposConfGuide } from "./ReposConfGuide.js";
 import { SessionContextMenu } from "./SessionContextMenu.js";
-import { GoneCockpitTerminalRow, SessionRow } from "./SessionRow.js";
+import { ClosingCockpitTerminalRow, SessionRow } from "./SessionRow.js";
 import {
   applyRowOrder,
   displayOrgs,
@@ -137,6 +139,9 @@ export function CockpitTerminalListView({
     null,
   );
   const displayTerminals = applyRowOrder(cockpitTerminals, optimisticRowOrder);
+  const justOpened = useNewlyListed(
+    displayTerminals.map((s) => s.cockpitTerminalId),
+  );
 
   const dropOnOrg = (target: string): void => {
     if (dragOrg !== null && dragOrg !== target && onReorderOrgs !== undefined) {
@@ -394,85 +399,93 @@ export function CockpitTerminalListView({
                   </span>
                 </button>
               </div>
-              {!isCollapsed &&
-                placeGoneRows(
+              <Collapsible open={!isCollapsed}>
+                {placeGoneRows(
                   orgSessions,
                   trash.goneRows.filter((g) => g.org === org),
                 ).map((item) => {
                   if (item.kind === "gone")
                     return (
-                      <GoneCockpitTerminalRow
+                      <ClosingCockpitTerminalRow
                         key={`gone:${item.cockpitTerminalId}`}
+                        session={item.session}
+                        conversationTitles={conversationTitles}
                       />
                     );
                   const s = item.session;
                   return (
-                    <SessionRow
+                    <Collapsible
                       key={s.cockpitTerminalId}
-                      session={s}
-                      orgColors={orgColors}
-                      conversationTitles={conversationTitles}
-                      selectedCockpitTerminalId={selectedCockpitTerminalId}
-                      poppedOut={
-                        poppedOutIds?.has(s.cockpitTerminalId) === true
-                      }
-                      shellStalled={
-                        stalledShellIds?.has(s.cockpitTerminalId) === true
-                      }
-                      isFocused={
-                        focused?.kind === "row" &&
-                        focused.cockpitTerminalId === s.cockpitTerminalId
-                      }
-                      focusedRef={focusedRef}
-                      isRenaming={
-                        rename.renaming?.cockpitTerminalId ===
-                        s.cockpitTerminalId
-                      }
-                      renameDraft={rename.renameDraft}
-                      renameInputRef={rename.renameInputRef}
-                      confirming={
-                        confirmingClose === s.cockpitTerminalId &&
-                        trash.trashState(s.cockpitTerminalId) !== "deleting"
-                      }
-                      onContextMenu={openRowMenu(s)}
-                      onSetRenameDraft={rename.setRenameDraft}
-                      onCommitRename={rename.commitRename}
-                      onCancelRename={rename.cancelRename}
-                      onFocusRow={focusRow}
-                      onSelect={select}
-                      trashState={trash.trashState(s.cockpitTerminalId)}
-                      onTrash={(id) => trash.pressTrash(id, orgSessions)}
-                      onConfirmClose={confirmClose}
-                      onCancelConfirm={cancelClose}
-                      draggable={
-                        onReorderRows !== undefined &&
-                        trash.trashState(s.cockpitTerminalId) !== "deleting"
-                      }
-                      isDropTarget={dropRow === s.cockpitTerminalId}
-                      onRowDragStart={() => setDragRow(s)}
-                      onRowDragOver={(e) => {
-                        if (
-                          dragRow !== null &&
-                          dragRow.org === s.org &&
-                          dragRow.cockpitTerminalId !== s.cockpitTerminalId
-                        ) {
+                      open
+                      appear={justOpened.has(s.cockpitTerminalId)}
+                    >
+                      <SessionRow
+                        session={s}
+                        orgColors={orgColors}
+                        conversationTitles={conversationTitles}
+                        selectedCockpitTerminalId={selectedCockpitTerminalId}
+                        poppedOut={
+                          poppedOutIds?.has(s.cockpitTerminalId) === true
+                        }
+                        shellStalled={
+                          stalledShellIds?.has(s.cockpitTerminalId) === true
+                        }
+                        isFocused={
+                          focused?.kind === "row" &&
+                          focused.cockpitTerminalId === s.cockpitTerminalId
+                        }
+                        focusedRef={focusedRef}
+                        isRenaming={
+                          rename.renaming?.cockpitTerminalId ===
+                          s.cockpitTerminalId
+                        }
+                        renameDraft={rename.renameDraft}
+                        renameInputRef={rename.renameInputRef}
+                        confirming={
+                          confirmingClose === s.cockpitTerminalId &&
+                          trash.trashState(s.cockpitTerminalId) !== "deleting"
+                        }
+                        onContextMenu={openRowMenu(s)}
+                        onSetRenameDraft={rename.setRenameDraft}
+                        onCommitRename={rename.commitRename}
+                        onCancelRename={rename.cancelRename}
+                        onFocusRow={focusRow}
+                        onSelect={select}
+                        trashState={trash.trashState(s.cockpitTerminalId)}
+                        onTrash={(id) => trash.pressTrash(id, orgSessions)}
+                        onConfirmClose={confirmClose}
+                        onCancelConfirm={cancelClose}
+                        draggable={
+                          onReorderRows !== undefined &&
+                          trash.trashState(s.cockpitTerminalId) !== "deleting"
+                        }
+                        isDropTarget={dropRow === s.cockpitTerminalId}
+                        onRowDragStart={() => setDragRow(s)}
+                        onRowDragOver={(e) => {
+                          if (
+                            dragRow !== null &&
+                            dragRow.org === s.org &&
+                            dragRow.cockpitTerminalId !== s.cockpitTerminalId
+                          ) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setDropRow(s.cockpitTerminalId);
+                          }
+                        }}
+                        onRowDrop={(e) => {
                           e.preventDefault();
                           e.stopPropagation();
-                          setDropRow(s.cockpitTerminalId);
-                        }
-                      }}
-                      onRowDrop={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        dropOnRow(s);
-                      }}
-                      onRowDragEnd={() => {
-                        setDragRow(null);
-                        setDropRow(null);
-                      }}
-                    />
+                          dropOnRow(s);
+                        }}
+                        onRowDragEnd={() => {
+                          setDragRow(null);
+                          setDropRow(null);
+                        }}
+                      />
+                    </Collapsible>
                   );
                 })}
+              </Collapsible>
             </section>
           );
         })}

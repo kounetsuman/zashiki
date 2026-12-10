@@ -1,9 +1,9 @@
 import type { CockpitTerminalInfo } from "@zashiki/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { MOTION_MS } from "./motion.js";
 import { ARM_SETTLE_MS } from "./RestartConfirm.js";
 import {
   DELETING_GIVE_UP_MS,
-  GONE_ROW_MS,
   type GoneRow,
   resolveAnchor,
   rowAbove,
@@ -24,8 +24,8 @@ export const ARMED_TRASH_CLASS = "session-row-close-armed";
 
 /**
  * Two-click delete for the row trash button. The first click arms it, the second closes the
- * Cockpit Terminal; the row then shows "Deleting…" until it leaves the list, and a placeholder
- * holds its place for a moment so the rows below do not jump under the pointer.
+ * Cockpit Terminal; the row then shows "Deleting…" until it leaves the list, and shrinks away in
+ * its place so the rows below follow it up instead of jumping.
  */
 export function useTrashDelete(
   cockpitTerminals: CockpitTerminalInfo[],
@@ -103,7 +103,7 @@ export function useTrashDelete(
       later(() => {
         retiredAnchors.current.set(g.cockpitTerminalId, g.afterId);
         setGoneRows((prev) => prev.filter((x) => x !== g));
-      }, GONE_ROW_MS);
+      }, MOTION_MS);
   }, [cockpitTerminals, deleting, armedId, later]);
 
   const pressTrash = (
@@ -120,6 +120,7 @@ export function useTrashDelete(
     if (row === undefined) return;
     const entry: GoneRow = {
       cockpitTerminalId,
+      session: row,
       org: row.org,
       afterId: rowAbove(orgRows, cockpitTerminalId),
       index: orgRows.indexOf(row),

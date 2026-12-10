@@ -35,65 +35,117 @@ describe("rowAbove", () => {
 });
 
 describe("placeGoneRows", () => {
-  it("puts a placeholder back where its row was", () => {
+  it("puts a closing row back where its row was", () => {
     expect(
       ids(
         placeGoneRows(
           [row("a"), row("c")],
-          [{ cockpitTerminalId: "b", org: "kilo", afterId: "a", index: 1 }],
+          [
+            {
+              cockpitTerminalId: "b",
+              session: row("b"),
+              org: "kilo",
+              afterId: "a",
+              index: 1,
+            },
+          ],
         ),
       ),
     ).toEqual(["a", "gone:b", "c"]);
   });
 
-  it("puts the placeholder of a first row at the top", () => {
+  it("puts the closing row of a first row at the top", () => {
     expect(
       ids(
         placeGoneRows(
           [row("b")],
-          [{ cockpitTerminalId: "a", org: "kilo", afterId: null, index: 0 }],
+          [
+            {
+              cockpitTerminalId: "a",
+              session: row("a"),
+              org: "kilo",
+              afterId: null,
+              index: 0,
+            },
+          ],
         ),
       ),
     ).toEqual(["gone:a", "b"]);
   });
 
-  it("keeps consecutive deletions in order (the anchor can itself be a placeholder)", () => {
+  it("keeps consecutive deletions in order (the anchor can itself be a closing row)", () => {
     expect(
       ids(
         placeGoneRows(
           [row("a"), row("d")],
           [
-            { cockpitTerminalId: "b", org: "kilo", afterId: "a", index: 1 },
-            { cockpitTerminalId: "c", org: "kilo", afterId: "b", index: 2 },
+            {
+              cockpitTerminalId: "b",
+              session: row("b"),
+              org: "kilo",
+              afterId: "a",
+              index: 1,
+            },
+            {
+              cockpitTerminalId: "c",
+              session: row("c"),
+              org: "kilo",
+              afterId: "b",
+              index: 2,
+            },
           ],
         ),
       ),
     ).toEqual(["a", "gone:b", "gone:c", "d"]);
   });
 
-  it("places a placeholder after its anchor's placeholder even when the anchor left the list later", () => {
+  it("places a closing row after its anchor's closing row even when the anchor left the list later", () => {
     expect(
       ids(
         placeGoneRows(
           [row("a"), row("d")],
           [
-            { cockpitTerminalId: "c", org: "kilo", afterId: "b", index: 2 },
-            { cockpitTerminalId: "b", org: "kilo", afterId: "a", index: 1 },
+            {
+              cockpitTerminalId: "c",
+              session: row("c"),
+              org: "kilo",
+              afterId: "b",
+              index: 2,
+            },
+            {
+              cockpitTerminalId: "b",
+              session: row("b"),
+              org: "kilo",
+              afterId: "a",
+              index: 1,
+            },
           ],
         ),
       ),
     ).toEqual(["a", "gone:b", "gone:c", "d"]);
   });
 
-  it("keeps deletion order for placeholders that share an anchor", () => {
-    // c was below b; once b is a placeholder, the row above c is a.
+  it("keeps deletion order for closing rows that share an anchor", () => {
+    // c was below b; once b is a closing row, the row above c is a.
     expect(
       ids(
         placeGoneRows(
           [row("a"), row("d")],
           [
-            { cockpitTerminalId: "b", org: "kilo", afterId: "a", index: 1 },
-            { cockpitTerminalId: "c", org: "kilo", afterId: "a", index: 1 },
+            {
+              cockpitTerminalId: "b",
+              session: row("b"),
+              org: "kilo",
+              afterId: "a",
+              index: 1,
+            },
+            {
+              cockpitTerminalId: "c",
+              session: row("c"),
+              org: "kilo",
+              afterId: "a",
+              index: 1,
+            },
           ],
         ),
       ),
@@ -103,20 +155,40 @@ describe("placeGoneRows", () => {
         placeGoneRows(
           [row("c")],
           [
-            { cockpitTerminalId: "a", org: "kilo", afterId: null, index: 0 },
-            { cockpitTerminalId: "b", org: "kilo", afterId: null, index: 0 },
+            {
+              cockpitTerminalId: "a",
+              session: row("a"),
+              org: "kilo",
+              afterId: null,
+              index: 0,
+            },
+            {
+              cockpitTerminalId: "b",
+              session: row("b"),
+              org: "kilo",
+              afterId: null,
+              index: 0,
+            },
           ],
         ),
       ),
     ).toEqual(["gone:a", "gone:b", "c"]);
   });
 
-  it("falls back to the deletion-time position when the anchor left without a placeholder", () => {
+  it("falls back to the deletion-time position when the anchor left without a closing row", () => {
     expect(
       ids(
         placeGoneRows(
           [row("a"), row("d")],
-          [{ cockpitTerminalId: "c", org: "kilo", afterId: "b", index: 1 }],
+          [
+            {
+              cockpitTerminalId: "c",
+              session: row("c"),
+              org: "kilo",
+              afterId: "b",
+              index: 1,
+            },
+          ],
         ),
       ),
     ).toEqual(["a", "gone:c", "d"]);
@@ -124,7 +196,7 @@ describe("placeGoneRows", () => {
 });
 
 describe("resolveAnchor", () => {
-  it("follows expired placeholders up to a row that is still listed", () => {
+  it("follows expired closing rows up to a row that is still listed", () => {
     const retired = new Map<string, string | null>([
       ["c", "b"],
       ["b", "a"],

@@ -1510,7 +1510,7 @@ describe("App", () => {
     expect(listVisible()).toBe(true);
   });
 
-  it("re-clicking the active icon closes the LEFT area while the session list stays pinned", () => {
+  it("re-clicking the active icon closes the LEFT area while the session list stays pinned", async () => {
     const control = createFakeAppControl();
     const { session } = fakeAppSession();
     const { container } = render(
@@ -1532,8 +1532,12 @@ describe("App", () => {
     expect(leftArea()).not.toBeNull();
     // Re-click the active explorer icon -> the LEFT area closes and all icons become inactive.
     fireEvent.click(screen.getByRole("radio", { name: "エクスプローラー" }));
+    // It slides shut first, then leaves the DOM.
+    expect(
+      container.querySelector('.left-area-slot[data-motion="exiting"]'),
+    ).not.toBeNull();
+    await waitFor(() => expect(leftArea()).toBeNull());
     expect(screen.queryByText("EXPLORER")).toBeNull();
-    expect(leftArea()).toBeNull();
     expect(
       screen
         .getByRole("radio", { name: "エクスプローラー" })
@@ -1547,7 +1551,7 @@ describe("App", () => {
     expect(leftArea()).not.toBeNull();
   });
 
-  it("pressing Ctrl+Alt+E again closes the view (the keyboard also toggles)", () => {
+  it("pressing Ctrl+Alt+E again closes the view (the keyboard also toggles)", async () => {
     const control = createFakeAppControl();
     const { session } = fakeAppSession();
     render(
@@ -1569,7 +1573,7 @@ describe("App", () => {
         new KeyboardEvent("keydown", { key: "e", ctrlKey: true, altKey: true }),
       ),
     );
-    expect(screen.queryByText("EXPLORER")).toBeNull();
+    await waitFor(() => expect(screen.queryByText("EXPLORER")).toBeNull());
     act(() =>
       window.dispatchEvent(
         new KeyboardEvent("keydown", { key: "e", ctrlKey: true, altKey: true }),
@@ -1578,7 +1582,7 @@ describe("App", () => {
     expect(screen.getByText("EXPLORER")).toBeTruthy();
   });
 
-  it("pressing a different icon from the closed state re-opens the LEFT area with that view", () => {
+  it("pressing a different icon from the closed state re-opens the LEFT area with that view", async () => {
     const control = createFakeAppControl();
     const { session } = fakeAppSession();
     const { container } = render(
@@ -1597,7 +1601,7 @@ describe("App", () => {
     const leftArea = () => container.querySelector(".left-area");
     // Close explorer -> the LEFT area is gone.
     fireEvent.click(screen.getByRole("radio", { name: "エクスプローラー" }));
-    expect(leftArea()).toBeNull();
+    await waitFor(() => expect(leftArea()).toBeNull());
     // Open git from the closed state -> the LEFT area reopens with git; explorer does not appear.
     fireEvent.click(screen.getByRole("radio", { name: "ソース管理" }));
     expect(leftArea()).not.toBeNull();

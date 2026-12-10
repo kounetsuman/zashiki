@@ -1,4 +1,5 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
+import { type Presence, usePresence } from "./motion.js";
 import { loadSelectedView, saveSelectedView, type ViewId } from "./views.js";
 
 type StoragePart = Pick<Storage, "getItem" | "setItem">;
@@ -25,4 +26,18 @@ export function useViewSelection(storage: StoragePart | null): ViewSelection {
   );
 
   return { selectedView, handleSelectView };
+}
+
+/**
+ * Whether the left area is showing, and which view to draw in it. While it slides shut the view
+ * that was open stays drawn, since the selection is already null by then.
+ */
+export function useLeftAreaPresence(selectedView: ViewId | null): {
+  phase: Presence;
+  view: ViewId | null;
+} {
+  const phase = usePresence(selectedView !== null);
+  const lastView = useRef(selectedView);
+  if (selectedView !== null) lastView.current = selectedView;
+  return { phase, view: selectedView ?? lastView.current };
 }

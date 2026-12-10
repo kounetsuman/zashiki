@@ -10,10 +10,10 @@ import {
 import type { CockpitTerminalInfo } from "@zashiki/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CockpitTerminalListView } from "./CockpitTerminalListView.js";
+import { MOTION_MS } from "./motion.js";
 import { ARM_SETTLE_MS } from "./RestartConfirm.js";
 import {
   DELETING_GIVE_UP_MS,
-  GONE_ROW_MS,
   TRASH_ARM_TIMEOUT_MS,
 } from "./trash-delete-model.js";
 
@@ -106,16 +106,53 @@ describe("CockpitTerminalListView: org collapsible group display", () => {
     expect(screen.getByText("scratch (1)")).toBeTruthy();
   });
 
-  it("collapses on clicking the org header, hiding the session rows", () => {
+  it("collapses on clicking the org header, shrinking the session rows away", async () => {
     renderView();
     const header = () => screen.getByRole("button", { name: "kilo (2)" });
     expect(header().getAttribute("aria-expanded")).toBe("true");
     fireEvent.click(screen.getByText("kilo (2)"));
     expect(header().getAttribute("aria-expanded")).toBe("false");
-    expect(screen.queryByText("issue #5 を実装して")).toBeNull();
+    expect(
+      screen
+        .getByText("issue #5 を実装して")
+        .closest('[data-motion="exiting"]'),
+    ).not.toBeNull();
+    await waitFor(() =>
+      expect(screen.queryByText("issue #5 を実装して")).toBeNull(),
+    );
     // Clicking again returns to expanded
     fireEvent.click(screen.getByText("kilo (2)"));
     expect(header().getAttribute("aria-expanded")).toBe("true");
+    expect(
+      screen
+        .getByText("issue #5 を実装して")
+        .closest('[data-motion="entering"]'),
+    ).not.toBeNull();
+  });
+});
+
+describe("CockpitTerminalListView: row open motion", () => {
+  const opening = (): Element[] =>
+    Array.from(document.querySelectorAll('[data-motion="entering"]'));
+
+  it("does not play the open motion for rows listed at startup, even when the list arrives late", () => {
+    const props = renderView({ cockpitTerminals: [] });
+    expect(opening()).toHaveLength(0);
+    props.update({ cockpitTerminals });
+    expect(opening()).toHaveLength(0);
+  });
+
+  it("grows a newly opened row open in its place", () => {
+    const props = renderView({ cockpitTerminals: cockpitTerminals.slice(1) });
+    props.update({ cockpitTerminals });
+    expect(opening()).toHaveLength(1);
+    expect(opening()[0]?.textContent).toContain("issue #5 を実装して");
+  });
+
+  it("stops marking the row as opening once the motion is over", async () => {
+    const props = renderView({ cockpitTerminals: cockpitTerminals.slice(1) });
+    props.update({ cockpitTerminals });
+    await waitFor(() => expect(opening()).toHaveLength(0));
     expect(screen.getByText("issue #5 を実装して")).toBeTruthy();
   });
 });
@@ -1181,20 +1218,24 @@ describe("CockpitTerminalListView: arrow-key navigation (flattened)", () => {
     expect(props.onSelect).toHaveBeenCalledWith(SID2);
   });
 
-  it("toggles the collapse on Enter while an org header is focused (does not call onSelect)", () => {
+  it("toggles the collapse on Enter while an org header is focused (does not call onSelect)", async () => {
     const props = renderView();
     expect(screen.getByText("issue #5 を実装して")).toBeTruthy();
     fireEvent.keyDown(view(), { key: "ArrowDown" }); // org kilo
     fireEvent.keyDown(view(), { key: "Enter" }); // collapse
     expect(orgHeader("kilo (2)").getAttribute("aria-expanded")).toBe("false");
-    expect(screen.queryByText("issue #5 を実装して")).toBeNull();
+    await waitFor(() =>
+      expect(screen.queryByText("issue #5 を実装して")).toBeNull(),
+    );
     expect(props.onSelect).not.toHaveBeenCalled();
   });
 
-  it("expands a collapsed org header on Enter while it is focused", () => {
+  it("expands a collapsed org header on Enter while it is focused", async () => {
     renderView();
     fireEvent.click(screen.getByText("kilo (2)")); // collapse (clicking also moves focused to the org)
-    expect(screen.queryByText("issue #5 を実装して")).toBeNull();
+    await waitFor(() =>
+      expect(screen.queryByText("issue #5 を実装して")).toBeNull(),
+    );
     fireEvent.keyDown(view(), { key: "Enter" }); // expand the already-focused org
     expect(screen.getByText("issue #5 を実装して")).toBeTruthy();
   });
@@ -1636,7 +1677,10 @@ describe("CockpitTerminalListView: two-click trash button", () => {
     expect(props.onClose).not.toHaveBeenCalled();
   });
 
-  it("shows Deleting… in place of the button until the row leaves the list, then a placeholder for a moment", () => {
+  const closing = (): Element[] =>
+    Array.from(document.querySelectorAll('[data-motion="exiting"]'));
+
+  it("shows Deleting… in place of the button until the row leaves the list, then shrinks it away", () => {
     const props = renderView();
     arm("tango");
     fireEvent.click(armed("tango") as HTMLButtonElement);
@@ -1647,37 +1691,46 @@ describe("CockpitTerminalListView: two-click trash button", () => {
 
     props.update({ cockpitTerminals: without(SID2) });
     expect(screen.queryByText("削除中…")).toBeNull();
-    expect(screen.getByText("削除しました")).toBeTruthy();
+    expect(closing()).toHaveLength(1);
+    expect(closing()[0]?.textContent).toContain("tango");
     // The count already excludes the closed row.
     expect(screen.getByText("kilo (1)")).toBeTruthy();
 
     act(() => {
-      vi.advanceTimersByTime(GONE_ROW_MS);
+      vi.advanceTimersByTime(MOTION_MS);
     });
-    expect(screen.queryByText("削除しました")).toBeNull();
+    expect(closing()).toHaveLength(0);
   });
 
-  it("keeps the placeholder in the closed row's place so the row below does not move up", () => {
+  it("shrinks the closed row in its own place, above the row that was below it", () => {
     const props = renderView();
     arm("zashiki");
     fireEvent.click(armed("zashiki") as HTMLButtonElement);
     props.update({ cockpitTerminals: without(SID1) });
     const kilo = screen.getByText("kilo (1)").closest("section") as HTMLElement;
     const rows = Array.from(kilo.querySelectorAll(".session-row"));
-    expect(rows[0]?.textContent).toContain("削除しました");
+    expect(rows[0]?.closest('[data-motion="exiting"]')).not.toBeNull();
     expect(rows[1]?.textContent).toContain("tango");
   });
 
-  it("keeps an org that only its rows listed on screen while the placeholder is shown", () => {
+  it("keeps an org that only its rows listed on screen while its last row shrinks away", () => {
     const props = renderView();
     arm("charlie-app");
     fireEvent.click(armed("charlie-app") as HTMLButtonElement);
     props.update({ cockpitTerminals: without(SID3), orgs: ["kilo"] });
-    expect(screen.getByText("削除しました")).toBeTruthy();
+    expect(closing()).toHaveLength(1);
     act(() => {
-      vi.advanceTimersByTime(GONE_ROW_MS);
+      vi.advanceTimersByTime(MOTION_MS);
     });
     expect(screen.queryByText(/^charlie/)).toBeNull();
+  });
+
+  it("does not offer the shrinking row to the keyboard or screen readers", () => {
+    const props = renderView();
+    arm("tango");
+    fireEvent.click(armed("tango") as HTMLButtonElement);
+    props.update({ cockpitTerminals: without(SID2) });
+    expect(closing()[0]?.hasAttribute("inert")).toBe(true);
   });
 
   it("a row that is Deleting… can neither be closed again nor opened", () => {
@@ -1698,7 +1751,7 @@ describe("CockpitTerminalListView: two-click trash button", () => {
     expect(props.onFocusTerminal).not.toHaveBeenCalled();
   });
 
-  it("keeps a placeholder in its row's place after the placeholder of the row above it expired", () => {
+  it("keeps a closing row in its place after the closing row above it has gone", () => {
     const four = ["alpha", "bravo", "cobra", "delta"].map((name) => ({
       ...(cockpitTerminals[1] as CockpitTerminalInfo),
       cockpitTerminalId: name,
@@ -1714,7 +1767,7 @@ describe("CockpitTerminalListView: two-click trash button", () => {
       cockpitTerminals: four.filter((s) => s.name !== "bravo"),
     });
     act(() => {
-      vi.advanceTimersByTime(GONE_ROW_MS);
+      vi.advanceTimersByTime(MOTION_MS);
     });
     props.update({
       cockpitTerminals: four.filter(
@@ -1723,11 +1776,9 @@ describe("CockpitTerminalListView: two-click trash button", () => {
     });
     const kilo = screen.getByText("kilo (2)").closest("section") as HTMLElement;
     const rows = Array.from(kilo.querySelectorAll(".session-row"));
-    expect(rows.map((r) => r.textContent?.includes("削除しました"))).toEqual([
-      false,
-      true,
-      false,
-    ]);
+    expect(
+      rows.map((r) => r.closest('[data-motion="exiting"]') !== null),
+    ).toEqual([false, true, false]);
   });
 
   it("right-click Delete and Ctrl-X do not close a Deleting… row again", () => {
