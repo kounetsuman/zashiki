@@ -105,9 +105,11 @@
       "dismiss": "Close"
     },
     "switchLoad": {
-      "earlier": "loading earlier output…",
-      "newer": "loading newer output…",
-      "live": "connecting…"
+      "earlier": "Loading earlier output…",
+      "newer": "Loading newer output…",
+      "live": "Connecting…",
+      "blockedUntilLoaded": "This screen can't be used until loading finishes",
+      "blockedUntilConnected": "This screen can't be used until it connects"
     },
     "contextMenu": {
       "copy": "Copy",

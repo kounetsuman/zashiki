@@ -296,6 +296,13 @@ export function useXtermTerminal({
       session.input(data);
       switchPreview.input(data);
     };
+    const sendTyped = (data: string): void => {
+      if (switchPreview.blocksInput()) {
+        textareaEmptier?.afterSend();
+        return;
+      }
+      sendInput(data);
+    };
 
     // The actual render size, obtainable only once cell dimensions are settled. Right after
     // term.open they are unsettled and proposeDimensions() returns undefined, so this returns null (= not started yet).
@@ -412,11 +419,12 @@ export function useXtermTerminal({
       pastePreview.keydown(e);
       return handleTerminalKey(e, {
         getSelection: selectionToCopy,
-        input: sendInput,
+        input: sendTyped,
         clipboardEditEnabled: clipboardEditEnabledRef.current,
         toggleFind,
         openClipboardEdit,
         holdClaudeExit: (key) => {
+          if (switchPreview.blocksInput()) return true;
           const target = claudeTerminalIdRef.current;
           if (!exitGuard.hold(key, target) || target === null) return false;
           confirmClaudeExit(key, target);
@@ -444,7 +452,7 @@ export function useXtermTerminal({
     const disposables = [
       term.onData((d) => {
         const input = stripTerminalReplies(stripFocusReports(d));
-        if (input) sendInput(input);
+        if (input) sendTyped(input);
       }),
       term.onSelectionChange(scheduleCopy),
     ];

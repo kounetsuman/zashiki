@@ -98,6 +98,11 @@ export function slowLoad(
   };
 }
 
+/** Input is dropped only once the wait is due on screen, so nothing typed before it shows is lost unseen. */
+export function blocksInput(state: SwitchPreview, now: number): boolean {
+  return slowLoad(state, now) !== null;
+}
+
 /** A wheel turn toward older history asks for what is above; toward newer, for what is below. */
 export function wheelLoadKind(lines: number): LoadKind {
   return lines < 0 ? "earlier" : "newer";

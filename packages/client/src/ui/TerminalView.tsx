@@ -346,7 +346,10 @@ export function TerminalView({
             onClose={history.close}
           />
         )}
-        <SwitchLoadIndicator wait={switchPreview.wait} />
+        <SwitchLoadIndicator
+          wait={switchPreview.wait}
+          onShownChange={switchPreview.noteWaitShown}
+        />
         <ProgramWidthNotice
           shown={showsProgramWidthNotice(widthNotice)}
           onFix={fixProgramWidth}
