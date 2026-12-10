@@ -51,11 +51,22 @@ const STATUS_GLYPHS: Record<StepStatus, string> = {
 };
 
 /**
- * A card over the main terminal listing the startup steps while the selected terminal starts. The
- * terminal stays mounted underneath, and the card fades away when the step goes absent, whether the
- * start succeeded or failed, so an error on the terminal is left in view.
+ * A card over the shown terminal listing the startup steps while it starts. The terminal stays
+ * mounted underneath, and the card fades away when the step goes absent, whether the start
+ * succeeded or failed, so an error on the terminal is left in view. Each terminal gets its own card,
+ * so switching terminals never plays one terminal's card away over another.
  */
-export function StartupCard({ step }: { step: StartupStep | undefined }) {
+export function StartupCard({
+  cockpitTerminalId,
+  step,
+}: {
+  cockpitTerminalId: string;
+  step: StartupStep | undefined;
+}) {
+  return <TerminalStartupCard key={cockpitTerminalId} step={step} />;
+}
+
+function TerminalStartupCard({ step }: { step: StartupStep | undefined }) {
   const { t } = useTranslation();
   const phase = usePresence(step !== undefined, true);
   const shown = useShownStep(step);

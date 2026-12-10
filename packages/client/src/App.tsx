@@ -1623,7 +1623,12 @@ export function App({
                     historyApi={cockpitTerminalsApi}
                   />
                 </ErrorBoundary>
-                <StartupCard step={activeSession?.startupStep} />
+                {activeSession !== undefined && (
+                  <StartupCard
+                    cockpitTerminalId={activeSession.cockpitTerminalId}
+                    step={activeSession.startupStep}
+                  />
+                )}
               </div>
               {keptTerminals.map((kept) => (
                 <div

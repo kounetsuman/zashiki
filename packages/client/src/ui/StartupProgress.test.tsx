@@ -58,7 +58,9 @@ function stepStates(container: HTMLElement): (string | undefined)[] {
 
 describe("StartupCard", () => {
   it("lists the three steps in Japanese", () => {
-    const { container } = render(<StartupCard step="shell" />);
+    const { container } = render(
+      <StartupCard cockpitTerminalId="a" step="shell" />,
+    );
     expect(
       [...container.querySelectorAll(".startup-card-label")].map(
         (label) => label.textContent,
@@ -71,18 +73,24 @@ describe("StartupCard", () => {
     ["claude", ["done", "active", "pending"]],
     ["connect", ["done", "done", "active"]],
   ] as const)("marks the steps around %s", (step: StartupStep, states) => {
-    const { container } = render(<StartupCard step={step} />);
+    const { container } = render(
+      <StartupCard cockpitTerminalId="a" step={step} />,
+    );
     expect(stepStates(container)).toEqual(states);
   });
 
   it("is not shown over a terminal that is not starting", () => {
-    const { container } = render(<StartupCard step={undefined} />);
+    const { container } = render(
+      <StartupCard cockpitTerminalId="a" step={undefined} />,
+    );
     expect(container.querySelector(".startup-card")).toBeNull();
   });
 
   it("fades away once the step goes absent, revealing the terminal", () => {
-    const { container, rerender } = render(<StartupCard step="claude" />);
-    rerender(<StartupCard step={undefined} />);
+    const { container, rerender } = render(
+      <StartupCard cockpitTerminalId="a" step="claude" />,
+    );
+    rerender(<StartupCard cockpitTerminalId="a" step={undefined} />);
     expect(
       container.querySelector<HTMLElement>(".startup-card-backdrop")?.dataset
         .motion,
@@ -92,6 +100,14 @@ describe("StartupCard", () => {
     act(() => {
       vi.advanceTimersByTime(MOTION_MS);
     });
+    expect(container.querySelector(".startup-card")).toBeNull();
+  });
+
+  it("does not carry one terminal's steps over to the next one shown", () => {
+    const { container, rerender } = render(
+      <StartupCard cockpitTerminalId="a" step="claude" />,
+    );
+    rerender(<StartupCard cockpitTerminalId="b" step={undefined} />);
     expect(container.querySelector(".startup-card")).toBeNull();
   });
 });
