@@ -121,11 +121,14 @@ const QUIET_WITHOUT_BANNER: Duration = Duration::from_secs(2);
 
 const RESTORE_CHECK_INTERVAL: Duration = Duration::from_millis(250);
 
-/// Ends whatever the saved output was in the middle of (an escape sequence, colours, the alternate
-/// screen) and clears below the cursor, so this run draws on a clean line as it does on a fresh pty.
-/// `?1047l` rather than `?1049l`: the latter also restores a saved cursor, which xterm.js does even
-/// outside the alternate screen, and the clear would then wipe the last screen of the restored output.
-const RESTORED_OUTPUT_END: &[u8] = b"\x18\x1b[0m\x1b[?1047l\r\x1b[J";
+/// Ends whatever the saved output was in the middle of (an escape sequence, colours) and clears below
+/// the cursor, so this run draws on a clean line as it does on a fresh pty.
+const RESTORED_OUTPUT_END: &[u8] = b"\x18\x1b[0m\r\x1b[J";
+
+/// Leaves a full-screen program the saved output ended in, back to where the cursor was before it.
+/// Sent only then: xterm.js restores the saved cursor on this even outside the alternate screen, and
+/// the clear that follows would wipe the last screen of the restored output.
+const LEAVE_ALTERNATE_SCREEN: &[u8] = b"\x1b[?1049l";
 
 impl Inner {
     fn save(&self, bytes: Arc<[u8]>) {
@@ -140,11 +143,12 @@ impl Inner {
         let Some(restoring) = self.restoring.as_mut() else {
             return;
         };
-        if output_seam::has_text(chunk) {
-            restoring.last_output = Some(Instant::now());
-        }
         let room = REDRAW_SEARCH_BYTES.saturating_sub(restoring.seen.len());
         restoring.seen.extend_from_slice(&chunk[..chunk.len().min(room)]);
+        // Over everything seen so far, so an escape sequence split across reads is not taken for text.
+        if output_seam::has_text(&restoring.seen) {
+            restoring.last_output = Some(Instant::now());
+        }
         if !chunk.contains(&b'\n') && room > 0 {
             return;
         }
@@ -166,6 +170,9 @@ impl Inner {
         let cut = output_seam::cut_offset(&restoring.saved, needles).unwrap_or(restoring.saved.len());
         let mut kept = restoring.saved;
         kept.truncate(cut);
+        if output_seam::ends_in_alternate_screen(&kept) {
+            kept.extend_from_slice(LEAVE_ALTERNATE_SCREEN);
+        }
         kept.extend_from_slice(RESTORED_OUTPUT_END);
         self.scrollback.prepend(&kept);
         if let Some(writer) = &self.saving {

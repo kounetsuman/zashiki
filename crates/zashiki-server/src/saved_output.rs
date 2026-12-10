@@ -44,7 +44,7 @@ impl SavedOutput {
 
     /// Removes the terminal's files, for a terminal closed for good.
     pub fn delete(&self) {
-        for path in [&self.out, &self.prev, &self.out.with_extension("tmp"), &self.prev.with_extension("tmp")] {
+        for path in [&self.out, &self.prev, &self.out.with_extension("tmp")] {
             if let Err(e) = fs::remove_file(path) {
                 if e.kind() != io::ErrorKind::NotFound {
                     tracing::warn!("zashiki-server: 端末の出力の保存ファイルを消せませんでした: {e}");

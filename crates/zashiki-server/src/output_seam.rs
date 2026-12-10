@@ -173,6 +173,28 @@ fn messages(lines: &[Line]) -> Vec<Message> {
     out
 }
 
+/// Whether `output` leaves the terminal in the alternate screen (a full-screen program still open).
+pub fn ends_in_alternate_screen(output: &[u8]) -> bool {
+    const SWITCHES: [(&[u8], bool); 6] = [
+        (b"\x1b[?1049h", true),
+        (b"\x1b[?1049l", false),
+        (b"\x1b[?1047h", true),
+        (b"\x1b[?1047l", false),
+        (b"\x1b[?47h", true),
+        (b"\x1b[?47l", false),
+    ];
+    SWITCHES
+        .iter()
+        .filter_map(|(seq, on)| {
+            output
+                .windows(seq.len())
+                .rposition(|w| w == *seq)
+                .map(|at| (at, *on))
+        })
+        .max_by_key(|(at, _)| *at)
+        .is_some_and(|(_, on)| on)
+}
+
 /// Whether `output` prints anything visible, as opposed to only setting the terminal up.
 pub fn has_text(output: &[u8]) -> bool {
     lines(output).iter().any(|l| !l.text.trim().is_empty())
@@ -267,6 +289,14 @@ mod tests {
             redraw_needles(out.as_bytes()),
             needles(&["fix>quotedmailtexthere", "Thefixisinplacenow"])
         );
+    }
+
+    #[test]
+    fn the_last_screen_switch_says_where_the_output_ended() {
+        assert!(!ends_in_alternate_screen(b"plain output\r\n"));
+        assert!(ends_in_alternate_screen(b"$ vim\r\n\x1b[?1049h\x1b[Hfile"));
+        assert!(!ends_in_alternate_screen(b"\x1b[?1049hfile\x1b[?1049l$ "));
+        assert!(ends_in_alternate_screen(b"\x1b[?1049l\x1b[?47hless"));
     }
 
     #[test]
