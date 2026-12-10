@@ -130,18 +130,38 @@ fn match_digits_letter(chars: &[char], start: usize, letter: char) -> Option<usi
     (chars.get(i) == Some(&letter)).then_some(i + 1)
 }
 
+/// Frames Claude Code cycles through at the head of its status line.
+const SPINNER_FRAME_HEADS: &[char] = &['·', '✢', '✳', '✶', '✻', '✽', '✱', '*'];
+
+/// Whether the line opens like Claude Code's status line: a spinner frame, then one word ending in `…`
+/// (`✳ Processing…`).
+fn is_spinner_headed(line: &str) -> bool {
+    let rest = js_trim_start(line);
+    let Some(frame) = rest.chars().next().filter(|c| SPINNER_FRAME_HEADS.contains(c)) else {
+        return false;
+    };
+    let after_frame = &rest[frame.len_utf8()..];
+    after_frame.starts_with(is_js_whitespace)
+        && js_trim_start(after_frame)
+            .split(is_js_whitespace)
+            .next()
+            .is_some_and(|word| word.ends_with('…'))
+}
+
 /// Detects the new UI's live-timer line structurally (a hand-written scan equivalent to
 /// `/…\s*\((?:\d+h\s*)?(?:\d+m\s*)?\d+s[^)]*[·↓]/`). Treats a new spinner that
 /// lacks the `(esc to interrupt` marker (`✻ …… (8m 10s · ↓ …)`) as running. It requires a `·`/`↓`
 /// separator and rejects natural-language text like `… (ctrl+o…)` or `…(30s)` (which closes without a separator).
+/// A spinner-headed line may also close right after the timer (`✳ Processing… (1m 10s)`).
 fn has_live_spinner_timer(line: &str) -> bool {
     let chars: Vec<char> = line.chars().collect();
+    let bare_timer_allowed = is_spinner_headed(line);
     (0..chars.len())
         .filter(|&i| chars[i] == '…')
-        .any(|i| matches_timer_after(&chars, i + 1))
+        .any(|i| matches_timer_after(&chars, i + 1, bare_timer_allowed))
 }
 
-fn matches_timer_after(chars: &[char], start: usize) -> bool {
+fn matches_timer_after(chars: &[char], start: usize, bare_timer_allowed: bool) -> bool {
     // \s* \(
     let mut i = skip_ws(chars, start);
     if chars.get(i) != Some(&'(') {
@@ -159,6 +179,9 @@ fn matches_timer_after(chars: &[char], start: usize) -> bool {
         return false;
     };
     i = j;
+    if bare_timer_allowed && chars.get(i) == Some(&')') {
+        return true;
+    }
     // [^)]*[·↓]: true if a separator appears before reaching `)`.
     while let Some(&c) = chars.get(i) {
         if c == ')' {
@@ -200,6 +223,17 @@ fn bottom_lines_for_run_detection(capture: &str) -> Vec<&str> {
     lines[start..].to_vec()
 }
 
+/// The hint Claude Code puts in its footer, below the input box, only while a turn is running
+/// (`⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt · ← 1 agent`).
+const FOOTER_INTERRUPT_HINT: &str = "esc to interrupt";
+
+fn footer_offers_interrupt(capture: &str) -> bool {
+    capture
+        .split('\n')
+        .rfind(|l| has_non_whitespace(l))
+        .is_some_and(|footer| footer.contains(FOOTER_INTERRUPT_HINT))
+}
+
 /// Whether a spinner line is visible near the bottom of the pane.
 ///
 /// Two windows are scanned. The plain bottom window (`bottom_non_empty_lines`) keeps the original
@@ -208,7 +242,8 @@ fn bottom_lines_for_run_detection(capture: &str) -> Vec<&str> {
 /// spinner-shaped (the new UI's live timer, or the marker on a line bearing the `…` gerund ellipsis)
 /// so a marker merely quoted in history prose sitting above the todos is not misread as running.
 pub fn is_running(capture: &str, marker: &str) -> bool {
-    bottom_non_empty_lines(capture)
+    footer_offers_interrupt(capture)
+        || bottom_non_empty_lines(capture)
         .iter()
         .any(|line| line.contains(marker))
         || bottom_lines_for_run_detection(capture)
@@ -1506,6 +1541,49 @@ mod tests {
         assert!(!is_running("処理は… (30s で完了しました)", m));
         assert!(!is_running("ログに (30s) と表示された", m));
         assert!(!is_running("完了… (5s)ago", m));
+    }
+
+    const CAP_RUN_BARE_TIMER_FOOTER_INTERRUPT: &str = "⏺ 徹底的に記録して\n  ⎿ 2 skills available\n\n✳ Processing… (1m 10s)\n\n───\n❯\n───\n  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt · ← 1 agent";
+    const CAP_IDLE_INTERRUPT_QUOTED_ABOVE_INPUT: &str = "⏺ footer に esc to interrupt と出る話\n───\n❯\n───\n  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents";
+
+    #[test]
+    fn running_with_bare_timer_and_interrupt_hint_in_footer() {
+        assert_eq!(
+            detect_state(CAP_RUN_BARE_TIMER_FOOTER_INTERRUPT, &claude()),
+            CockpitTerminalState::Running
+        );
+    }
+
+    #[test]
+    fn is_running_true_for_spinner_headed_bare_timer() {
+        let m = DEFAULT_RUN_MARKER;
+        assert!(is_running("✳ Processing… (1m 10s)", m));
+        assert!(is_running("✻ Cogitating… (5s)", m));
+        assert!(is_running("✶ Thinking… (1h 2m 3s)", m));
+        assert!(is_running("· Razzle-dazzling… (12s)", m));
+    }
+
+    #[test]
+    fn is_running_false_for_bare_timer_without_spinner_head() {
+        let m = DEFAULT_RUN_MARKER;
+        assert!(!is_running("⏺ Processing… (1m 10s)", m));
+        assert!(!is_running("  ログを見ると Processing… (1m 10s) と出ていた", m));
+    }
+
+    #[test]
+    fn is_running_true_for_interrupt_hint_in_footer() {
+        assert!(is_running(
+            "⏺ 応答\n───\n❯\n───\n  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt · ← 1 agent",
+            DEFAULT_RUN_MARKER
+        ));
+    }
+
+    #[test]
+    fn interrupt_hint_quoted_above_input_box_is_idle() {
+        assert_eq!(
+            detect_state(CAP_IDLE_INTERRUPT_QUOTED_ABOVE_INPUT, &claude()),
+            CockpitTerminalState::Idle
+        );
     }
 
     #[test]
