@@ -43,8 +43,6 @@ pub mod saved_output;
 pub mod media_type;
 pub mod memo;
 pub mod memo_watch;
-pub mod notes;
-pub mod notes_watch;
 pub mod page_details;
 pub mod page_fetch;
 pub mod page_meta;
@@ -105,7 +103,7 @@ use crate::routes_fs::{dashboard_read, file_read, file_write, fs_rename, fs_reve
 use crate::routes_git::{git_diff, git_open};
 use crate::routes_health::{ack_last_crash, healthz, last_crash, token_probe};
 use crate::routes_repos::{
-    fs_browse, fs_validate, memo_set, orgs_alias, orgs_color, orgs_note, orgs_order,
+    fs_browse, fs_validate, memo_set, orgs_alias, orgs_color, orgs_order,
     repos_add, repos_list,
 };
 use crate::routes_files::files_route;
@@ -176,7 +174,6 @@ pub fn build_router(config: ServerConfig) -> Router {
         .route("/api/zk-shell/token-probe", get(token_probe))
         .route("/api/repos/add", post(repos_add))
         .route("/api/repos/list", get(repos_list))
-        .route("/api/orgs/note", post(orgs_note))
         .route("/api/orgs/color", post(orgs_color))
         .route("/api/orgs/alias", post(orgs_alias))
         .route("/api/orgs/order", post(orgs_order))

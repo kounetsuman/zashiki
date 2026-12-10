@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
@@ -25,8 +25,6 @@ struct HubState {
     claude_sessions_seen: HashMap<String, ClaudeSessionSource>,
     /// Terminals relaunched recently, with when their mark was set. See [`ControlHub::mark_restarted`].
     relaunching: HashMap<String, Instant>,
-    /// Per-org notes (org → Markdown), delivered on connect and re-broadcast on any note change.
-    notes: BTreeMap<String, String>,
     /// The single app-wide memo (Markdown), delivered on connect and re-broadcast on any change.
     memo: String,
     /// Presence of zashiki's integration in ~/.claude/settings.json, delivered on connect and after
@@ -254,7 +252,6 @@ impl ControlHub {
                 notifications,
                 claude_sessions_seen: remember_claude_sessions(HashMap::new(), &snapshot),
                 snapshot,
-                notes: BTreeMap::new(),
                 memo: String::new(),
                 last_notification_at: 0,
                 account_limits: None,
@@ -343,8 +340,8 @@ impl ControlHub {
         self.tx.subscribe()
     }
 
-    /// The messages sent right after connecting (config.sync -> notifications.sync -> state.sync -> hooks.status -> notes.sync -> memo.sync -> account.status -> runtime.info).
-    pub(crate) fn connect_messages(&self) -> [ServerMessage; 8] {
+    /// The messages sent right after connecting (config.sync -> notifications.sync -> state.sync -> hooks.status -> memo.sync -> account.status -> runtime.info).
+    pub(crate) fn connect_messages(&self) -> [ServerMessage; 7] {
         let state = self.inner.read().unwrap();
         [
             ServerMessage::ConfigSync {
@@ -366,9 +363,6 @@ impl ControlHub {
             },
             state_sync_of(&state.snapshot, state.account_limits),
             hooks_status_message(state.hooks_status),
-            ServerMessage::NotesSync {
-                notes: state.notes.clone(),
-            },
             ServerMessage::MemoSync {
                 text: state.memo.clone(),
             },
@@ -666,21 +660,6 @@ impl ControlHub {
     pub fn publish_notifications(&self, notifications: Vec<Notification>) {
         self.inner.write().unwrap().notifications = notifications.clone();
         self.store_and_broadcast(notifications);
-    }
-
-    /// Stores the per-org notes and broadcasts notes.sync. Called with the freshly read store on the
-    /// startup scan, a REST write, and an external-edit watch tick.
-    pub fn publish_notes(&self, notes: BTreeMap<String, String>) {
-        let msg = ServerMessage::NotesSync {
-            notes: notes.clone(),
-        };
-        self.inner.write().unwrap().notes = notes;
-        let _ = self.tx.send(msg);
-    }
-
-    /// The currently held per-org notes (for a REST handler to diff/return without a disk re-read).
-    pub fn notes(&self) -> BTreeMap<String, String> {
-        self.inner.read().unwrap().notes.clone()
     }
 
     /// Stores the memo and broadcasts memo.sync. Called with the freshly read text on the startup
@@ -1114,32 +1093,9 @@ mod tests {
         assert!(matches!(msgs[1], ServerMessage::NotificationsSync { .. }));
         assert!(matches!(msgs[2], ServerMessage::StateSync { .. }));
         assert!(matches!(msgs[3], ServerMessage::HooksStatus { .. }));
-        assert!(matches!(msgs[4], ServerMessage::NotesSync { .. }));
-        assert!(matches!(msgs[5], ServerMessage::MemoSync { .. }));
-        assert!(matches!(msgs[6], ServerMessage::AccountStatus { .. }));
-        assert!(matches!(msgs[7], ServerMessage::RuntimeInfo { .. }));
-    }
-
-    #[tokio::test]
-    async fn publish_notes_stores_and_broadcasts_notes_sync() {
-        let hub = ControlHub::new(ConfigView::default(), vec![], snapshot_with("@1"));
-        let mut rx = hub.subscribe();
-        hub.publish_notes(BTreeMap::from([("acme".to_string(), "# Acme\n".to_string())]));
-        assert_eq!(
-            hub.notes(),
-            BTreeMap::from([("acme".to_string(), "# Acme\n".to_string())])
-        );
-        // The new note is delivered on connect too (index 4).
-        assert!(matches!(
-            &hub.connect_messages()[4],
-            ServerMessage::NotesSync { notes } if notes.get("acme").map(String::as_str) == Some("# Acme\n")
-        ));
-        match rx.try_recv() {
-            Ok(ServerMessage::NotesSync { notes }) => {
-                assert_eq!(notes.get("acme").map(String::as_str), Some("# Acme\n"));
-            }
-            other => panic!("expected notes.sync broadcast, got {other:?}"),
-        }
+        assert!(matches!(msgs[4], ServerMessage::MemoSync { .. }));
+        assert!(matches!(msgs[5], ServerMessage::AccountStatus { .. }));
+        assert!(matches!(msgs[6], ServerMessage::RuntimeInfo { .. }));
     }
 
     #[test]

@@ -20,7 +20,6 @@ import { LiveTerminalMemoryField } from "./LiveTerminalMemoryField.js";
 import { Modal } from "./Modal.js";
 import { NotificationSettingsField } from "./NotificationSettingsField.js";
 import { OrgAppearanceEditor } from "./OrgAppearanceEditor.js";
-import { OrgNotesEditor } from "./OrgNotesEditor.js";
 import { RuntimeInfoView } from "./RuntimeInfoView.js";
 import { StallRulesField } from "./StallRulesField.js";
 import "./SettingsModal.css";
@@ -72,16 +71,12 @@ export interface SettingsModalProps {
   canResetFontSize?: boolean;
   /** Open the "add org" modal (shared with the SESSION LIST header). Omit to hide the entry. */
   onAddOrg?(): void;
-  /** Orgs available for note editing (display order). Omit to hide the org-notes editor. */
+  /** Orgs listed in the appearance editor (display order). Omit to hide it. */
   orgs?: string[];
-  /** org → stored Markdown note (from notes.sync). */
-  orgNotes?: Record<string, string>;
-  /** org → display alias, for labeling the note picker and the appearance rows. */
+  /** org → display alias, for labeling the appearance rows. */
   orgAliases?: Record<string, string>;
   /** org → explicit color from repos.conf, for the appearance rows' swatches. */
   orgColors?: Record<string, string>;
-  /** Persist an org's note (a blank value removes it). Omit (with `orgs`) to hide the editor. */
-  onSaveNote?(org: string, text: string): void;
   /** Set an org's color (a blank value resets to automatic). Omit (with `onSaveAlias`) to hide the appearance editor. */
   onSaveColor?(org: string, color: string): void;
   /** Set an org's alias (a blank value resets to the identity). Omit (with `onSaveColor`) to hide the appearance editor. */
@@ -162,8 +157,8 @@ function toLocale(lang: string): Locale {
 /**
  * Settings modal opened from the footer gear, sized to 80% of the window with a scrollable body. A
  * right-side menu switches between a General panel (display language, terminal font size, updates,
- * integration toggles, external editor), an Organizations panel (add org, per-org color/alias, and
- * per-org notes), a Notifications panel (per-category show/sound/preset plus a sound preview), and a
+ * integration toggles, external editor), an Organizations panel (add org and per-org color/alias), a
+ * Notifications panel (per-category show/sound/preset plus a sound preview), and a
  * Developer mode panel (renderer switch, DevTools, debug panel). All panels stay mounted so unsaved
  * drafts survive a switch.
  */
@@ -179,10 +174,8 @@ export function SettingsModal({
   canResetFontSize = true,
   onAddOrg,
   orgs,
-  orgNotes,
   orgAliases,
   orgColors,
-  onSaveNote,
   onSaveColor,
   onSaveAlias,
   onCheckForUpdates,
@@ -600,19 +593,6 @@ export function SettingsModal({
                   />
                 </div>
               )}
-            {onSaveNote !== undefined && orgs !== undefined && (
-              <div className="settings-field settings-field-column">
-                <span className="settings-label">
-                  {t("settings.orgNotesLabel")}
-                </span>
-                <OrgNotesEditor
-                  orgs={orgs}
-                  notes={orgNotes ?? {}}
-                  aliases={orgAliases ?? {}}
-                  onSave={onSaveNote}
-                />
-              </div>
-            )}
           </div>
           <div
             className="modal-body scrollbar-persistent"

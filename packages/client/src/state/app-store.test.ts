@@ -165,15 +165,6 @@ describe("createAppStore", () => {
     expect(t.changes.length).toBeGreaterThanOrEqual(2);
   });
 
-  it("mirrors notes.sync into the snapshot (full replacement)", () => {
-    const t = setup();
-    t.control.emit({ t: "notes.sync", notes: { o: "# O\n- customer\n" } });
-    expect(t.store.getSnapshot().orgNotes).toEqual({ o: "# O\n- customer\n" });
-    // A later sync replaces the whole map (retraction of removed orgs).
-    t.control.emit({ t: "notes.sync", notes: {} });
-    expect(t.store.getSnapshot().orgNotes).toEqual({});
-  });
-
   it("surfaces invalid_message as an actionable outdated-server hint (not the raw code)", () => {
     const t = setup();
     t.control.emit({

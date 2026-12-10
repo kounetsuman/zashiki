@@ -53,8 +53,6 @@ export interface AppState {
    * delivered via state.sync. Null until the statusLine bridge has reported any.
    */
   accountLimits: UsageLimits | null;
-  /** org name -> free-form Markdown note. Absent orgs have no note. Delivered via notes.sync. */
-  orgNotes: Record<string, string>;
   /** The app-wide Memo buffer. Server text arrives via memo.sync; local edits set it dirty. */
   memo: MemoBuffer;
   /** In-app notifications. The server holds them and broadcasts the full set via notifications.sync. */
@@ -182,7 +180,6 @@ const INITIAL_STATE: AppState = {
   orgColors: {},
   orgAliases: {},
   accountLimits: null,
-  orgNotes: {},
   memo: EMPTY_MEMO,
   notifications: [],
   sessionToasts: [],
@@ -299,9 +296,6 @@ export function createAppStore(deps: AppStoreDeps): AppStore {
     } else if (m.t === "notifications.sync") {
       // The full notification list held by the server. Replace it wholesale.
       setState({ notifications: m.items });
-    } else if (m.t === "notes.sync") {
-      // The full per-org notes map held by the server. Replace it wholesale.
-      setState({ orgNotes: m.notes });
     } else if (m.t === "memo.sync") {
       setState({ memo: syncMemo(state.memo, m.text) });
     } else if (m.t === "account.status") {

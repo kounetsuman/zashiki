@@ -542,7 +542,6 @@ describe("serverMessageSchema", () => {
     [{ t: "update.status", state: "relaunching", detail: null }],
     [{ t: "update.status", state: "opened", detail: null }],
     [{ t: "update.status", state: "failed", detail: "boom" }],
-    [{ t: "notes.sync", notes: { acme: "# Acme\n- customer\n" } }],
     [{ t: "memo.sync", text: "# Memo\n- todo\n" }],
     [{ t: "account.status", loggedIn: true, email: "user@example.com" }],
     [{ t: "account.status", loggedIn: false, email: null }],

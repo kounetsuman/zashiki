@@ -51,7 +51,7 @@ export const HELP_CATEGORIES: HelpCategoryDef[] = [
   {
     id: "config",
     titleKey: "help.category.config",
-    topicIds: ["repos-conf", "org-notes"],
+    topicIds: ["repos-conf"],
   },
   {
     id: "general",
