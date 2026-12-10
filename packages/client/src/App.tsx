@@ -142,6 +142,7 @@ import { SessionStatsModal } from "./ui/SessionStatsModal.js";
 import { SessionStatusFooter } from "./ui/SessionStatusFooter.js";
 import { SessionToaster } from "./ui/SessionToaster.js";
 import { SettingsModal } from "./ui/SettingsModal.js";
+import { StartupCard } from "./ui/StartupProgress.js";
 import { TabBar } from "./ui/TabBar.js";
 import { TerminalView, type TerminalViewSession } from "./ui/TerminalView.js";
 import { Toaster } from "./ui/Toaster.js";
@@ -1622,6 +1623,7 @@ export function App({
                     historyApi={cockpitTerminalsApi}
                   />
                 </ErrorBoundary>
+                <StartupCard step={activeSession?.startupStep} />
               </div>
               {keptTerminals.map((kept) => (
                 <div

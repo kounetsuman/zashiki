@@ -4,7 +4,7 @@ import type { StartupStep } from "@zashiki/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MOTION_MS } from "./motion.js";
-import { StartupLine } from "./StartupProgress.js";
+import { StartupCard, StartupLine } from "./StartupProgress.js";
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -47,5 +47,51 @@ describe("StartupLine", () => {
       vi.advanceTimersByTime(MOTION_MS);
     });
     expect(lineOf(container)).toBeNull();
+  });
+});
+
+function stepStates(container: HTMLElement): (string | undefined)[] {
+  return [...container.querySelectorAll<HTMLElement>(".startup-card-step")].map(
+    (row) => row.dataset.status,
+  );
+}
+
+describe("StartupCard", () => {
+  it("lists the three steps in Japanese", () => {
+    const { container } = render(<StartupCard step="shell" />);
+    expect(
+      [...container.querySelectorAll(".startup-card-label")].map(
+        (label) => label.textContent,
+      ),
+    ).toEqual(["シェルを起動", "claudeを起動", "セッションにつなぐ"]);
+  });
+
+  it.each([
+    ["shell", ["active", "pending", "pending"]],
+    ["claude", ["done", "active", "pending"]],
+    ["connect", ["done", "done", "active"]],
+  ] as const)("marks the steps around %s", (step: StartupStep, states) => {
+    const { container } = render(<StartupCard step={step} />);
+    expect(stepStates(container)).toEqual(states);
+  });
+
+  it("is not shown over a terminal that is not starting", () => {
+    const { container } = render(<StartupCard step={undefined} />);
+    expect(container.querySelector(".startup-card")).toBeNull();
+  });
+
+  it("fades away once the step goes absent, revealing the terminal", () => {
+    const { container, rerender } = render(<StartupCard step="claude" />);
+    rerender(<StartupCard step={undefined} />);
+    expect(
+      container.querySelector<HTMLElement>(".startup-card-backdrop")?.dataset
+        .motion,
+    ).toBe("exiting");
+    expect(stepStates(container)).toEqual(["done", "active", "pending"]);
+
+    act(() => {
+      vi.advanceTimersByTime(MOTION_MS);
+    });
+    expect(container.querySelector(".startup-card")).toBeNull();
   });
 });
