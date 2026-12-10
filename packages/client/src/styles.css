@@ -373,11 +373,59 @@ textarea {
 }
 
 .session-title {
+  position: relative;
   flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   color: #777;
+}
+
+/* A starting row's progress under its title: a third per startup step, fading out once ready. */
+.startup-line {
+  --startup-tone: #19d3e6;
+  position: absolute;
+  left: 0.25em;
+  bottom: 0;
+  height: 2px;
+  width: calc((100% - 0.25em) * var(--startup-thirds) / 3);
+  border-radius: 1px;
+  background: var(--startup-tone);
+  transition: width 300ms ease-out;
+}
+
+.startup-line[data-motion="entering"] {
+  animation: startup-fade-in var(--motion-ms) ease-out;
+}
+
+.startup-line[data-motion="exiting"] {
+  animation: startup-fade-out var(--motion-ms) ease-out forwards;
+}
+
+@keyframes startup-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes startup-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .startup-line {
+    transition: none;
+  }
+
+  .startup-line[data-motion] {
+    animation: none;
+  }
+
+  .startup-line[data-motion="exiting"] {
+    display: none;
+  }
 }
 
 /* 状態アイコンは Material Symbols Outlined（footer と共通。issue #157）。
