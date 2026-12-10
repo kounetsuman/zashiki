@@ -91,7 +91,7 @@ export function entryCovers(entry: string, clientPath: string): boolean {
 
 const CLIENT_SRC = "packages/client/src/";
 const HELP_CONTENT =
-  /^packages\/client\/src\/help\/content\/([^/]+)\/\d+-(.+)\.md$/;
+  /^packages\/client\/src\/help\/content\/([^/]+)\/\d+[-_](.+)\.md$/i;
 export const HELP_LOCALES = ["en", "ja"] as const;
 
 /** Whether a client-relative path is source code that the topic map applies to. */

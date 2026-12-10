@@ -93,6 +93,12 @@ describe("helpDeclarationProblems", () => {
     ]);
   });
 
+  it("reads Help file names the way the app does (underscore, any-case extension)", () => {
+    expect(
+      problems(["packages/client/src/help/content/en/50_settings.MD"]),
+    ).toEqual(['Help topic "settings" changed without its ja version.']);
+  });
+
   it("checks each matching topic separately", () => {
     expect(problems(["packages/client/src/ui/views.ts"])).toHaveLength(2);
   });
