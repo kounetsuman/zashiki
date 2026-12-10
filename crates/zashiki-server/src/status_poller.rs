@@ -499,8 +499,9 @@ impl StatusPoller {
 
         // Counted from the pane pid so claude's Bash-spawned test runs (deeper in the subtree) are
         // included. Absent when zero, mirroring the other Background Activity counts. Unlike the
-        // shells above — which lsof finds by sid wherever they ended up — this walks the pane's
-        // subtree, so survivors reparented away from an ended terminal fall out of it on their own.
+        // shells above — which lsof finds by sid anywhere in the server's process subtree — this walks
+        // the pane's subtree, so survivors reparented away from an ended terminal fall out of it on
+        // their own.
         let vitest_running = match count_vitest_in_tree(pid, maps) {
             0 => None,
             n => Some(n),

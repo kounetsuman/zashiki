@@ -90,8 +90,8 @@ pub trait PollerPorts {
     fn server_pid(&self) -> i64 {
         i64::from(std::process::id())
     }
-    /// Raw `lsof -F pfn -a -d 1` output of `pids` for resident background-shell detection (parsed by
-    /// `crate::shells`).
+    /// Raw `lsof -F pfn -n -P -w -a -d 1 -p <pids>` output for resident background-shell detection
+    /// (parsed by `crate::shells`).
     fn lsof_fd_outputs(&self, pids: &[i64]) -> impl Future<Output = String> + Send;
     /// The set of `toolUseResult.backgroundTaskId` in the transcript (separates bg shells from fg).
     fn background_task_ids(&self, cwd: &str, sid: &str)

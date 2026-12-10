@@ -1,5 +1,6 @@
 //! lsof snapshot adapter for resident background-shell detection.
-//! Returns the raw machine-readable output of `lsof -F pfn -a -d 1` (p=pid / f=fd / n=name, fd1 only).
+//! Returns the raw machine-readable output of `lsof -F pfn -n -P -w -a -d 1 [-p <pids>]`
+//! (p=pid / f=fd / n=name, fd1 only, no host/port/user name lookups or warnings).
 //! Parsing lives in `crate::shells`. lsof commonly exits non-zero while still emitting valid records
 //! (some fds are unreadable), so the exit status is not gated; only a spawn failure falls back to an
 //! empty string, i.e. treated as no live background shells.
