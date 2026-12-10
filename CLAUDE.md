@@ -27,7 +27,7 @@ There is no dedicated design-documentation directory (`docs/`). Consolidate into
 
 Before opening a pull request, decide whether it changes anything a user can see or do (an operation, a shortcut, a setting, what a view shows). If it does, update the matching in-app Help topic in `packages/client/src/help/content/en/` and `ja/` together. Then fill in the `## Help` section of the pull request body: list the topics you updated, or write `Not needed: <reason>`.
 
-The "Help check" workflow fails a pull request that changes a source file mapped to a topic (`packages/client/src/help/help-coverage.ts`) without updating that topic in both locales, unless the body has a `Not needed: <reason>` line. Add new user-facing source files to that map.
+The "Help check" workflow fails a pull request that changes a source file mapped to a topic (`packages/client/src/help/help-coverage.ts`) without updating that topic in both locales, unless the body has a `Not needed: <reason>` line. A topic changed in one locale only always fails. Add new user-facing source files to that map.
 
 ## Issues vs. Discussions
 

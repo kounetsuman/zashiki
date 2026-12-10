@@ -27,16 +27,19 @@ const problems = helpDeclarationProblems({
 
 if (problems.length > 0) {
   for (const problem of problems) console.error(`::error::${problem}`);
-  console.error(
-    [
-      "",
-      "Update the Help topic in both locales (packages/client/src/help/content/{en,ja}/),",
-      "or, if the Help still describes the app correctly, add this to the pull request body:",
+  const hints = [
+    "",
+    "Update each Help topic in both locales (packages/client/src/help/content/{en,ja}/).",
+  ];
+  if (problems.some((p) => p.startsWith("Source files"))) {
+    hints.push(
+      "If the Help still describes the app correctly for the source changes, add this to the pull request body instead:",
       "",
       "## Help",
       "- Not needed: <why the Help still holds>",
-    ].join("\n"),
-  );
+    );
+  }
+  console.error(hints.join("\n"));
   process.exit(1);
 }
 console.log("Help check passed.");
