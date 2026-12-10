@@ -4330,6 +4330,9 @@ textarea {
   flex-direction: column;
   gap: 8px;
   max-width: 340px;
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .session-toast {
