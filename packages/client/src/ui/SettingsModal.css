@@ -20,7 +20,8 @@
 }
 
 .settings-org-appearance-name {
-  flex: 0 0 200px;
+  flex: 0 1 200px;
+  min-width: 120px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

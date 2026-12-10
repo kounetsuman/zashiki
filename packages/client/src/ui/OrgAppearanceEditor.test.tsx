@@ -32,7 +32,8 @@ describe("OrgAppearanceEditor", () => {
     );
     const rule = /\.settings-org-appearance-name \{([^}]*)\}/.exec(css)?.[1];
     expect(rule).toBeDefined();
-    expect(rule).toMatch(/flex: 0 0 \d+px;/);
+    expect(rule).toMatch(/flex: 0 1 \d+px;/);
+    expect(rule).toMatch(/min-width: \d+px;/);
     expect(rule).toMatch(/overflow: hidden;/);
     expect(rule).toMatch(/text-overflow: ellipsis;/);
     expect(rule).toMatch(/white-space: nowrap;/);
