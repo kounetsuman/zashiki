@@ -2,24 +2,28 @@ import type { CockpitTerminalInfo } from "@zashiki/shared";
 
 /** How long an armed trash button waits for the second click before returning to normal. */
 export const TRASH_ARM_TIMEOUT_MS = 3000;
-/** How long the "Deleted" placeholder holds the row's place before the list closes up. */
-export const GONE_ROW_MS = 2000;
 /** A close the server never carried out stops showing "Deleting…" after this long. */
 export const DELETING_GIVE_UP_MS = 15000;
 
-/** A closed row's placeholder, anchored below the row that was above it when it was deleted. */
+/** A closed row shrinking away, anchored below the row that was above it when it was deleted. */
 export interface GoneRow {
   cockpitTerminalId: string;
+  /** The row as it was listed, drawn while it shrinks. */
+  cockpitTerminal: CockpitTerminalInfo;
   org: string;
   /** The row above it at deletion time; null when it was the first row of its org. */
   afterId: string | null;
-  /** Its position in the org at deletion time, used when the row above has gone without a placeholder. */
+  /** Its position in the org at deletion time, used when the row above has gone without a closing row. */
   index: number;
 }
 
 export type OrgListItem =
   | { kind: "row"; session: CockpitTerminalInfo }
-  | { kind: "gone"; cockpitTerminalId: string };
+  | {
+      kind: "gone";
+      cockpitTerminalId: string;
+      cockpitTerminal: CockpitTerminalInfo;
+    };
 
 const itemId = (item: OrgListItem): string =>
   item.kind === "row" ? item.session.cockpitTerminalId : item.cockpitTerminalId;
@@ -36,9 +40,8 @@ export function rowAbove(
 }
 
 /**
- * One org's rows with each placeholder put back where its row was, so the rows below do not move
- * up under the pointer while the placeholder is shown. The canonical cases are in
- * trash-delete-model.test.ts.
+ * One org's rows with each closing row put back where its row was, so it shrinks away in place
+ * and the rows below follow it up. The canonical cases are in trash-delete-model.test.ts.
  */
 export function placeGoneRows(
   orgRows: CockpitTerminalInfo[],
@@ -48,7 +51,7 @@ export function placeGoneRows(
     kind: "row",
     session,
   }));
-  // Placeholders stacked on the same anchor keep their deletion order: each goes below the ones
+  // Closing rows stacked on the same anchor keep their deletion order: each goes below the ones
   // already there.
   const insertAt = (start: number, g: GoneRow): void => {
     let at = start;
@@ -56,12 +59,13 @@ export function placeGoneRows(
     items.splice(at, 0, {
       kind: "gone",
       cockpitTerminalId: g.cockpitTerminalId,
+      cockpitTerminal: g.cockpitTerminal,
     });
   };
   const anchorIndex = (g: GoneRow): number =>
     g.afterId === null ? -1 : items.findIndex((i) => itemId(i) === g.afterId);
 
-  // A placeholder can be anchored on another placeholder, so place those whose anchor is on the
+  // A closing row can be anchored on another closing row, so place those whose anchor is on the
   // list first, and repeat until no more can be placed.
   let pending = gone;
   for (;;) {
@@ -77,7 +81,7 @@ export function placeGoneRows(
   return items;
 }
 
-/** Keeps an org on screen while its last row's placeholder is shown, even if no row is left to list it. */
+/** Keeps an org on screen while its last row is closing, even if no row is left to list it. */
 export function withGoneRowOrgs(orgList: string[], gone: GoneRow[]): string[] {
   const missing = [...new Set(gone.map((g) => g.org))].filter(
     (org) => !orgList.includes(org),
@@ -86,8 +90,8 @@ export function withGoneRowOrgs(orgList: string[], gone: GoneRow[]): string[] {
 }
 
 /**
- * The anchor to use once placeholders have expired: an expired placeholder's place is taken by
- * the row that was above it. `retired` maps an expired placeholder to its own anchor.
+ * The anchor to use once closing rows have gone: a gone closing row's place is taken by the row
+ * that was above it. `retired` maps a gone closing row to its own anchor.
  */
 export function resolveAnchor(
   afterId: string | null,

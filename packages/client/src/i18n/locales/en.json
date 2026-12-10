@@ -185,7 +185,6 @@
     "closeRowArmed": "Delete {{name}} (click again to confirm)",
     "closeRowArmedHint": "Click again to delete",
     "deleting": "Deleting…",
-    "deleted": "Deleted",
     "cancelClose": "Cancel close",
     "cannotRename": "this session cannot be renamed yet",
     "rename": "Rename",

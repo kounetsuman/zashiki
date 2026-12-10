@@ -134,6 +134,7 @@ import { HelpModal } from "./ui/HelpModal.js";
 import { LimitIndicator } from "./ui/LimitIndicator.js";
 import { EmptyMainArea, NoTabOpen } from "./ui/MainAreaEmptyState.js";
 import { MemoEditor } from "./ui/MemoEditor.js";
+import { MOTION_STYLE, motionAttr } from "./ui/motion.js";
 import { NavigationBar } from "./ui/NavigationBar.js";
 import { NotificationView } from "./ui/NotificationView.js";
 import { PoppedOutNotice } from "./ui/PoppedOutNotice.js";
@@ -179,7 +180,10 @@ import { useStallRules } from "./ui/useStallRules.js";
 import { useTerminalFontSize } from "./ui/useTerminalFontSize.js";
 import { useUsageLimitWarning } from "./ui/useUsageLimitWarning.js";
 import { useViewer } from "./ui/useViewer.js";
-import { useViewSelection } from "./ui/useViewSelection.js";
+import {
+  useLeftAreaPresence,
+  useViewSelection,
+} from "./ui/useViewSelection.js";
 import { useXtermRenderer } from "./ui/useXtermRenderer.js";
 import { Viewer } from "./ui/Viewer.js";
 import { WelcomeOnboardingModal } from "./ui/WelcomeOnboardingModal.js";
@@ -385,6 +389,7 @@ export function App({
   }, []);
 
   const { selectedView, handleSelectView } = useViewSelection(viewStorage);
+  const leftArea = useLeftAreaPresence(selectedView);
 
   // Interpreting control messages and their side effects (notifications, pty reconnect)
   // is separated into a store outside React; App only subscribes (useSyncExternalStore)
@@ -1521,81 +1526,88 @@ export function App({
               notification: systemUnread,
             }}
           />
-          {selectedView !== null && (
-            <aside className="left-area">
-              {selectedView === "explorer" && (
-                <ExplorerView
-                  api={fsApi}
-                  orgColors={orgColors}
-                  orgAliases={orgAliases}
-                  onOpenFile={openViewer}
-                  onCopyText={copyExplorerText}
-                  onFsError={showFsFailure}
-                  onPathRenamed={handlePathRenamed}
-                  onPathDeleted={handlePathDeleted}
-                />
-              )}
-              {selectedView === "search" && (
-                <SearchView
-                  api={searchApi}
-                  orgColors={orgColors}
-                  orgAliases={orgAliases}
-                  onOpen={(file, line) =>
-                    openViewer(repoPathOfSearchFile(file), file.relPath, line)
-                  }
-                />
-              )}
-              {selectedView === "sourceControl" && (
-                <SourceControlView
-                  api={gitApi}
-                  gitStatus={gitStatus}
-                  orgColors={orgColors}
-                  orgAliases={orgAliases}
-                  onOpenDiff={openDiff}
-                />
-              )}
-              {selectedView === "activity" && (
-                <NotificationView
-                  title="ACTIVITY"
-                  dataView="activity"
-                  notifications={activityNotifications}
-                  seenIds={seenIds}
-                  onMarkRead={markRead}
-                  onDelete={deleteNotifications}
-                />
-              )}
-              {selectedView === "backgroundTasks" && (
-                <BackgroundTaskView
-                  tasks={backgroundTasks.tasks}
-                  fetchedAt={backgroundTasks.fetchedAt}
-                  rules={stallRules}
-                  onOpenCockpitTerminal={openCockpitTerminal}
-                  idleCockpitTerminals={
-                    cockpitTerminalsApi === undefined
-                      ? undefined
-                      : {
-                          rows: idleRows,
-                          api: cockpitTerminalsApi,
-                          orgColors,
-                          orgAliases,
-                          onCloseCockpitTerminal: (cockpitTerminalId) =>
-                            control.send({
-                              t: "cockpitTerminal.close",
-                              cockpitTerminalId,
-                            }),
-                        }
-                  }
-                />
-              )}
-              {selectedView === "notification" && (
-                <NotificationView
-                  notifications={systemNotifications}
-                  seenIds={seenIds}
-                  onMarkRead={markRead}
-                  onDelete={deleteNotifications}
-                />
-              )}
-            </aside>
+          {leftArea.phase !== "gone" && leftArea.view !== null && (
+            <div
+              className="left-area-slot"
+              data-motion={motionAttr(leftArea.phase)}
+              style={MOTION_STYLE}
+              inert={leftArea.phase === "exiting"}
+            >
+              <aside className="left-area">
+                {leftArea.view === "explorer" && (
+                  <ExplorerView
+                    api={fsApi}
+                    orgColors={orgColors}
+                    orgAliases={orgAliases}
+                    onOpenFile={openViewer}
+                    onCopyText={copyExplorerText}
+                    onFsError={showFsFailure}
+                    onPathRenamed={handlePathRenamed}
+                    onPathDeleted={handlePathDeleted}
+                  />
+                )}
+                {leftArea.view === "search" && (
+                  <SearchView
+                    api={searchApi}
+                    orgColors={orgColors}
+                    orgAliases={orgAliases}
+                    onOpen={(file, line) =>
+                      openViewer(repoPathOfSearchFile(file), file.relPath, line)
+                    }
+                  />
+                )}
+                {leftArea.view === "sourceControl" && (
+                  <SourceControlView
+                    api={gitApi}
+                    gitStatus={gitStatus}
+                    orgColors={orgColors}
+                    orgAliases={orgAliases}
+                    onOpenDiff={openDiff}
+                  />
+                )}
+                {leftArea.view === "activity" && (
+                  <NotificationView
+                    title="ACTIVITY"
+                    dataView="activity"
+                    notifications={activityNotifications}
+                    seenIds={seenIds}
+                    onMarkRead={markRead}
+                    onDelete={deleteNotifications}
+                  />
+                )}
+                {leftArea.view === "backgroundTasks" && (
+                  <BackgroundTaskView
+                    tasks={backgroundTasks.tasks}
+                    fetchedAt={backgroundTasks.fetchedAt}
+                    rules={stallRules}
+                    onOpenCockpitTerminal={openCockpitTerminal}
+                    idleCockpitTerminals={
+                      cockpitTerminalsApi === undefined
+                        ? undefined
+                        : {
+                            rows: idleRows,
+                            api: cockpitTerminalsApi,
+                            orgColors,
+                            orgAliases,
+                            onCloseCockpitTerminal: (cockpitTerminalId) =>
+                              control.send({
+                                t: "cockpitTerminal.close",
+                                cockpitTerminalId,
+                              }),
+                          }
+                    }
+                  />
+                )}
+                {leftArea.view === "notification" && (
+                  <NotificationView
+                    notifications={systemNotifications}
+                    seenIds={seenIds}
+                    onMarkRead={markRead}
+                    onDelete={deleteNotifications}
+                  />
+                )}
+              </aside>
+            </div>
           )}
           <div className="main-area" data-view="main">
             <TabBar

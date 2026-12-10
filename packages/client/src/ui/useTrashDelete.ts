@@ -3,10 +3,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ARM_SETTLE_MS } from "./RestartConfirm.js";
 import {
   DELETING_GIVE_UP_MS,
-  GONE_ROW_MS,
-  type GoneRow,
-  resolveAnchor,
-  rowAbove,
   TRASH_ARM_TIMEOUT_MS,
 } from "./trash-delete-model.js";
 
@@ -15,8 +11,7 @@ export type TrashState = "idle" | "settling" | "armed" | "deleting";
 
 export interface TrashDelete {
   trashState(cockpitTerminalId: string): TrashState;
-  goneRows: GoneRow[];
-  pressTrash(cockpitTerminalId: string, orgRows: CockpitTerminalInfo[]): void;
+  pressTrash(cockpitTerminalId: string): void;
 }
 
 /** The class an armed trash button carries; a pointer-down on anything else disarms it. */
@@ -24,8 +19,7 @@ export const ARMED_TRASH_CLASS = "session-row-close-armed";
 
 /**
  * Two-click delete for the row trash button. The first click arms it, the second closes the
- * Cockpit Terminal; the row then shows "Deleting…" until it leaves the list, and a placeholder
- * holds its place for a moment so the rows below do not jump under the pointer.
+ * Cockpit Terminal; the row then shows "Deleting…" until it leaves the list.
  */
 export function useTrashDelete(
   cockpitTerminals: CockpitTerminalInfo[],
@@ -34,12 +28,8 @@ export function useTrashDelete(
   const [armed, setArmed] = useState<{ id: string; settled: boolean } | null>(
     null,
   );
-  const [deleting, setDeleting] = useState<ReadonlyMap<string, GoneRow>>(
-    new Map(),
-  );
-  const [goneRows, setGoneRows] = useState<GoneRow[]>([]);
+  const [deleting, setDeleting] = useState<ReadonlySet<string>>(new Set());
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
-  const retiredAnchors = useRef(new Map<string, string | null>());
 
   const later = useCallback((fn: () => void, ms: number): void => {
     const timer = setTimeout(() => {
@@ -89,47 +79,28 @@ export function useTrashDelete(
   useEffect(() => {
     const present = new Set(cockpitTerminals.map((s) => s.cockpitTerminalId));
     if (armedId !== null && !present.has(armedId)) setArmed(null);
-    const finished = [...deleting.values()].filter(
-      (g) => !present.has(g.cockpitTerminalId),
-    );
+    const finished = [...deleting].filter((id) => !present.has(id));
     if (finished.length === 0) return;
     setDeleting((prev) => {
-      const next = new Map(prev);
-      for (const g of finished) next.delete(g.cockpitTerminalId);
+      const next = new Set(prev);
+      for (const id of finished) next.delete(id);
       return next;
     });
-    setGoneRows((prev) => [...prev, ...finished]);
-    for (const g of finished)
-      later(() => {
-        retiredAnchors.current.set(g.cockpitTerminalId, g.afterId);
-        setGoneRows((prev) => prev.filter((x) => x !== g));
-      }, GONE_ROW_MS);
-  }, [cockpitTerminals, deleting, armedId, later]);
+  }, [cockpitTerminals, deleting, armedId]);
 
-  const pressTrash = (
-    cockpitTerminalId: string,
-    orgRows: CockpitTerminalInfo[],
-  ): void => {
+  const pressTrash = (cockpitTerminalId: string): void => {
     if (armed?.id !== cockpitTerminalId) {
       setArmed({ id: cockpitTerminalId, settled: false });
       return;
     }
     if (!armed.settled) return;
     setArmed(null);
-    const row = orgRows.find((s) => s.cockpitTerminalId === cockpitTerminalId);
-    if (row === undefined) return;
-    const entry: GoneRow = {
-      cockpitTerminalId,
-      org: row.org,
-      afterId: rowAbove(orgRows, cockpitTerminalId),
-      index: orgRows.indexOf(row),
-    };
-    setDeleting((prev) => new Map(prev).set(cockpitTerminalId, entry));
+    setDeleting((prev) => new Set(prev).add(cockpitTerminalId));
     later(
       () =>
         setDeleting((prev) => {
-          if (prev.get(cockpitTerminalId) !== entry) return prev;
-          const next = new Map(prev);
+          if (!prev.has(cockpitTerminalId)) return prev;
+          const next = new Set(prev);
           next.delete(cockpitTerminalId);
           return next;
         }),
@@ -144,12 +115,5 @@ export function useTrashDelete(
     return armed.settled ? "armed" : "settling";
   };
 
-  return {
-    trashState,
-    goneRows: goneRows.map((g) => ({
-      ...g,
-      afterId: resolveAnchor(g.afterId, retiredAnchors.current),
-    })),
-    pressTrash,
-  };
+  return { trashState, pressTrash };
 }
