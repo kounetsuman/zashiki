@@ -71,6 +71,10 @@ async fn new_owned_session(
         .await
     {
         Ok(_) => {
+            let roots = services.repos.read().unwrap().roots.clone();
+            services
+                .hub
+                .publish_created(created_row(&plan.sid, &plan.wname, &plan.cwd, &roots));
             trigger_refresh(services);
             true
         }
@@ -377,6 +381,45 @@ pub(crate) async fn restart_in_place(
     RestartOutcome::Restarted
 }
 
+/// Closes a Cockpit Terminal for good. Its created row is withdrawn first: the process leaves the
+/// registry before its exit grace ends, and a pass in between would otherwise publish the row again.
+pub(crate) async fn close_cockpit_terminal(services: &ControlServices, cockpit_terminal_id: &str) {
+    services.hub.forget_created(cockpit_terminal_id);
+    services.sessions.close(cockpit_terminal_id).await;
+    trigger_refresh(services);
+}
+
+/// The row a just-created terminal shows until a status pass reads it: launched, nothing known yet.
+fn created_row(
+    cockpit_terminal_id: &str,
+    name: &str,
+    cwd: &str,
+    repos_roots: &[String],
+) -> crate::protocol::CockpitTerminalInfo {
+    let roots = crate::poller_eval_helpers::roots_ref(repos_roots);
+    crate::protocol::CockpitTerminalInfo {
+        cockpit_terminal_id: cockpit_terminal_id.to_string(),
+        name: name.to_string(),
+        org: zashiki_core::repos::org_of_cwd(cwd, &roots).to_string(),
+        repo: crate::poller_eval_helpers::last_path_segment(cwd).to_string(),
+        cwd: Some(cwd.to_string()),
+        state: "starting".to_string(),
+        title: None,
+        sid: None,
+        active: true,
+        running_subagents: None,
+        shells_running: None,
+        monitors_running: None,
+        vitest_running: None,
+        limited: false,
+        menu_open: false,
+        api_error: false,
+        model: None,
+        usage: None,
+        startup_step: Some(crate::protocol::StartupStep::Shell),
+    }
+}
+
 /// The last segment of a path (org name / window name).
 fn basename(path: &str) -> String {
     path.split('/')
@@ -397,6 +440,21 @@ mod tests {
     use crate::pty_host::PtyConfig;
     use crate::session_registry::SessionRegistry;
     use crate::term_registry::TermRegistry;
+
+    #[test]
+    fn a_created_row_is_starting_and_placed_like_a_status_pass_would() {
+        let roots = ["/ws/kilo".to_string(), "/ws/kilo/nested".to_string()];
+        let row = created_row(SID, "app", "/ws/kilo/nested/app", &roots);
+        assert_eq!(row.cockpit_terminal_id, SID);
+        assert_eq!(row.name, "app");
+        assert_eq!(row.org, "nested");
+        assert_eq!(row.repo, "app");
+        assert_eq!(row.cwd.as_deref(), Some("/ws/kilo/nested/app"));
+        assert_eq!(row.state, "starting");
+        assert!(row.active);
+        assert_eq!((row.title, row.sid), (None, None));
+        assert_eq!(row.startup_step, Some(crate::protocol::StartupStep::Shell));
+    }
 
     #[test]
     fn a_relaunch_resumes_the_session_the_terminal_was_last_seen_on() {
@@ -467,6 +525,30 @@ mod tests {
             claude_settings: None,
             app_version: None,
         }
+    }
+
+    /// The process is given a grace to exit after it leaves the registry, and a pass in that grace
+    /// no longer lists it. Its created row must already be gone by then, or the pass brings it back.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn closing_a_created_terminal_withdraws_its_row_before_the_process_is_gone() {
+        let services = services(Arc::new(SessionRegistry::new()));
+        services
+            .sessions
+            .create_with_meta(SID.to_string(), sleep_cfg(), meta())
+            .await
+            .unwrap();
+        services.hub.publish_created(created_row(SID, "work", "/tmp", &[]));
+
+        let ((), state_during_grace) = tokio::join!(close_cockpit_terminal(&services, SID), async {
+            while services.sessions.get(SID).await.is_some() {
+                tokio::task::yield_now().await;
+            }
+            services.hub.publish_snapshot(empty_snapshot());
+            services.hub.reported_state(SID)
+        });
+
+        assert_eq!(state_during_grace, None);
     }
 
     /// A restart replaces the process while the registration keeps its id, which is what lets the

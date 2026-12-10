@@ -94,6 +94,7 @@ import {
   LiveTerminalPool,
   type LiveTerminalSession,
 } from "./session/live-terminal-pool.js";
+import { shownCockpitTerminalId } from "./session/shown-terminal.js";
 import {
   clampFiveHourWhenLimited,
   fmtResetClock,
@@ -142,6 +143,7 @@ import { SessionStatsModal } from "./ui/SessionStatsModal.js";
 import { SessionStatusFooter } from "./ui/SessionStatusFooter.js";
 import { SessionToaster } from "./ui/SessionToaster.js";
 import { SettingsModal } from "./ui/SettingsModal.js";
+import { StartupCard } from "./ui/StartupProgress.js";
 import { TabBar } from "./ui/TabBar.js";
 import { TerminalView, type TerminalViewSession } from "./ui/TerminalView.js";
 import { Toaster } from "./ui/Toaster.js";
@@ -590,6 +592,16 @@ export function App({
           (k) => k.cockpitTerminalId === selectedCockpitTerminalId && k.live,
         )
       : undefined;
+  const shownId = shownCockpitTerminalId({
+    live: live !== null,
+    mainHeld,
+    selected: selectedCockpitTerminalId,
+    shownKept: shownKept?.cockpitTerminalId,
+  });
+  const shownTerminal =
+    shownId === null
+      ? undefined
+      : cockpitTerminals.find((c) => c.cockpitTerminalId === shownId);
   const claudeTerminalIdOf = (cockpitTerminalId: string): string | null => {
     const c = cockpitTerminals.find(
       (s) => s.cockpitTerminalId === cockpitTerminalId,
@@ -1666,6 +1678,13 @@ export function App({
                   </ErrorBoundary>
                 </div>
               ))}
+              {shownTerminal !== undefined &&
+                !poppedOut.ids.has(shownTerminal.cockpitTerminalId) && (
+                  <StartupCard
+                    cockpitTerminalId={shownTerminal.cockpitTerminalId}
+                    step={shownTerminal.startupStep}
+                  />
+                )}
               {controlStatus === "open" &&
                 cockpitTerminals.length === 0 &&
                 activeViewerKey === null &&

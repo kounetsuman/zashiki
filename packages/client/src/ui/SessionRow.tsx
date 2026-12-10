@@ -8,6 +8,7 @@ import {
 } from "../lib/conversation-title.js";
 import { MOTION_STYLE } from "./motion.js";
 import { ActivityChips, StateIcon } from "./SessionStateIcons.js";
+import { StartupLine } from "./StartupProgress.js";
 import { isFresh } from "./session-list-model.js";
 import { ARMED_TRASH_CLASS, type TrashState } from "./useTrashDelete.js";
 
@@ -155,7 +156,11 @@ export function SessionRow({
           >
             <StateIcon session={s} fresh={fresh} />
             <ActivityChips session={s} shellStalled={shellStalled} />
-            <span className="session-title"> {displayTitle}</span>
+            <span className="session-title">
+              {" "}
+              {displayTitle}
+              <StartupLine step={s.startupStep} />
+            </span>
             {poppedOut && (
               <span
                 className="material-symbols-outlined session-popped-out-mark"

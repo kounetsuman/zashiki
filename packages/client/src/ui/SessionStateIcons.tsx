@@ -34,7 +34,7 @@ const VITEST_GLYPH = "science";
 // Reaching the usage limit overlays this top-right badge on the state glyph. Orthogonal to the state.
 const LIMIT_BADGE = "error";
 
-/** Lifecycle-state glyph; a Claude Code menu overrides it with a gear and an API error overrides an idle one, background activity lives in ActivityChips, only the limit badge stays overlaid. */
+/** Lifecycle-state glyph; a Claude Code menu overrides it with a gear, a terminal starting up spins, and an API error overrides an idle one, background activity lives in ActivityChips, only the limit badge stays overlaid. */
 export function StateIcon({
   session,
   fresh,
@@ -47,20 +47,25 @@ export function StateIcon({
   const apiError =
     !menuOpen && session.apiError === true && session.state === "idle";
   const exited = session.state === "exited";
+  const startingUp = !menuOpen && session.startupStep !== undefined;
   const stateClass = menuOpen
     ? "menu"
-    : apiError
-      ? "api_error"
-      : fresh
-        ? "fresh"
-        : session.state;
+    : startingUp
+      ? "running"
+      : apiError
+        ? "api_error"
+        : fresh
+          ? "fresh"
+          : session.state;
   const glyph = menuOpen
     ? MENU_ICON
-    : apiError
-      ? API_ERROR_ICON
-      : fresh
-        ? FRESH_ICON
-        : STATE_ICONS[session.state];
+    : startingUp
+      ? STATE_ICONS.running
+      : apiError
+        ? API_ERROR_ICON
+        : fresh
+          ? FRESH_ICON
+          : STATE_ICONS[session.state];
   const showLimited = session.limited === true;
   return (
     <span

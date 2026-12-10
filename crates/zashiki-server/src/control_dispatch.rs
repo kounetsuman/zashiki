@@ -3,11 +3,10 @@ use tokio::sync::oneshot;
 use zashiki_core::terminal_size::clamp_terminal_size;
 
 use crate::control::{to_text, ControlServices, RefreshRequest};
-use crate::control_hub::{state_sync_of, ControlHub};
+use crate::control_hub::ControlHub;
 use crate::control_session::{handle_session_new, handle_session_restart};
 use crate::control_term::handle_term_open;
 use crate::protocol::{ClientMessage, ServerMessage};
-use crate::status_poller::StateSnapshot;
 
 /// Parses received text as a ClientMessage and dispatches it. Return value = whether the
 /// connection should continue. session.new/close and term.* come later (valid but
@@ -27,10 +26,8 @@ pub(crate) async fn handle_client_message(
     match msg {
         // Manual refresh: re-evaluate immediately and always return state.sync to the requester, even if nothing changed.
         ClientMessage::StateRefresh => {
-            let snapshot = request_refresh(services).await;
-            let reply = snapshot
-                .map(|s| state_sync_of(&s, services.hub.account_limits()))
-                .unwrap_or_else(|| services.hub.current_state_sync());
+            request_refresh(services).await;
+            let reply = services.hub.current_state_sync();
             socket.send(to_text(&reply)).await.is_ok()
         }
         // Remove only dismissible notifications, and broadcast notifications.sync to all connections if anything changed.
@@ -295,8 +292,7 @@ pub(crate) async fn handle_client_message(
         // close aggregates killpg + reap + deregistration + deleting the kept output, and is idempotent
         // even when absent (the bool is discarded).
         ClientMessage::CockpitTerminalClose { cockpit_terminal_id } => {
-            services.sessions.close(&cockpit_terminal_id).await;
-            trigger_refresh(services);
+            crate::control_session::close_cockpit_terminal(services, &cockpit_terminal_id).await;
             true
         }
         ClientMessage::CockpitTerminalRestart { cockpit_terminal_id } => {
@@ -462,13 +458,16 @@ pub(crate) async fn fail_session_create(
     send_internal_error(socket, &services.hub, err).await
 }
 
-/// Requests an immediate re-evaluation from the poller and receives the post-evaluation snapshot (None if the path is down).
-pub(crate) async fn request_refresh(services: &ControlServices) -> Option<StateSnapshot> {
+/// Requests an immediate re-evaluation from the poller and waits until it has run (returns at once if
+/// the path is down). The hub's state.sync afterwards is the pass plus any terminal created since.
+pub(crate) async fn request_refresh(services: &ControlServices) {
     let (tx, rx) = oneshot::channel();
-    services
+    if services
         .refresh
         .send(RefreshRequest { reply: Some(tx) })
         .await
-        .ok()?;
-    rx.await.ok()
+        .is_ok()
+    {
+        let _ = rx.await;
+    }
 }

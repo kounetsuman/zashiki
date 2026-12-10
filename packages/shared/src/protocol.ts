@@ -129,6 +129,11 @@ export const sessionUsageSchema = z.object({
 export type SessionUsage = z.infer<typeof sessionUsageSchema>;
 export type UsageBeforeCompaction = z.infer<typeof usageBeforeCompactionSchema>;
 
+/** The steps a starting Cockpit Terminal goes through, in order. */
+export const startupStepSchema = z.enum(["shell", "claude", "connect"]);
+
+export type StartupStep = z.infer<typeof startupStepSchema>;
+
 /** Per-window snapshot distributed via state.sync. */
 export const cockpitTerminalInfoSchema = z.object({
   cockpitTerminalId: cockpitTerminalIdSchema,
@@ -204,6 +209,12 @@ export const cockpitTerminalInfoSchema = z.object({
    * the transcript can't be read.
    */
   usage: sessionUsageSchema.optional(),
+  /**
+   * How far a starting terminal has come: the shell is up (`shell`), claude is running (`claude`),
+   * claude has reported its session (`connect`). Absent once it is ready, when its start failed, and
+   * for old servers.
+   */
+  startupStep: startupStepSchema.optional(),
 });
 
 export type CockpitTerminalInfo = z.infer<typeof cockpitTerminalInfoSchema>;

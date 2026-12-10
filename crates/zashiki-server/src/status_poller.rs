@@ -4,6 +4,7 @@
 //! the logic (timer driving and WS broadcast wiring come later).
 
 use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
 
 use zashiki_core::process_tree::{
     build_process_maps, count_monitors, count_vitest_in_tree, parse_ps_snapshot, pids_in_tree,
@@ -109,8 +110,13 @@ pub use zashiki_core::session_state::SubagentTranscript;
 use crate::poller_eval_helpers::{
     build_orgs, claude_is_alive, is_pane_in_mode, last_path_segment, pick_pane,
     resolve_bg_agent_marker, resolve_limit_markers, resolve_menu_markers, resolve_model, roots_ref,
-    state_wire,
+    startup_step, state_wire,
 };
+use crate::protocol::StartupStep;
+
+/// How long a starting claude is waited on to report its session before the steps stop waiting for
+/// it: without zashiki's hooks registered, no report ever comes.
+const SESSION_REPORT_WAIT: Duration = Duration::from_secs(15);
 
 /// The server-side state poller (the core evaluation logic). It holds the previous state for pane_in_mode skips
 /// and the title cache, keeping them across `evaluate` calls.
@@ -146,6 +152,11 @@ pub struct StatusPoller {
     remembered_sid: HashMap<String, String>,
     /// `cwd\0sid` → the title Claude Code wrote for the session (cached since it never changes).
     title_cache: HashMap<String, String>,
+    /// Terminals whose current process has finished starting (ready, or failed). They report no
+    /// startup step until their process is replaced, so a busy terminal never reads as starting.
+    started: HashSet<String>,
+    /// When claude was first seen in each terminal still starting, for [`SESSION_REPORT_WAIT`].
+    claude_seen_at: HashMap<String, Instant>,
 }
 
 impl StatusPoller {
@@ -161,6 +172,39 @@ impl StatusPoller {
     /// Terminals whose process was replaced during the last [`Self::evaluate`].
     pub fn replaced_this_round(&self) -> &HashSet<String> {
         &self.replaced_this_round
+    }
+
+    /// Ages every "claude first seen" mark by `by`, so a test can reach the report wait without waiting.
+    #[cfg(test)]
+    fn age_claude_seen_for_test(&mut self, by: Duration) {
+        for at in self.claude_seen_at.values_mut() {
+            *at = at.checked_sub(by).unwrap_or(*at);
+        }
+    }
+
+    fn startup_step_of(
+        &mut self,
+        cockpit_terminal_id: &str,
+        state: CockpitTerminalState,
+        claude_present: bool,
+        session_reported: bool,
+    ) -> Option<StartupStep> {
+        if self.started.contains(cockpit_terminal_id) {
+            return None;
+        }
+        let report_overdue = claude_present
+            && self
+                .claude_seen_at
+                .entry(cockpit_terminal_id.to_string())
+                .or_insert_with(Instant::now)
+                .elapsed()
+                >= SESSION_REPORT_WAIT;
+        let step = startup_step(state, claude_present, session_reported || report_overdue);
+        if step.is_none() {
+            self.started.insert(cockpit_terminal_id.to_string());
+            self.claude_seen_at.remove(cockpit_terminal_id);
+        }
+        step
     }
 
 
@@ -209,6 +253,8 @@ impl StatusPoller {
         self.last_pid.retain(|id, _| live.contains(id.as_str()));
         self.last_sid.retain(|id, _| live.contains(id.as_str()));
         self.remembered_sid.retain(|id, _| live.contains(id.as_str()));
+        self.started.retain(|id| live.contains(id.as_str()));
+        self.claude_seen_at.retain(|id, _| live.contains(id.as_str()));
         let claude_sessions: Vec<(&str, &str)> = sessions
             .iter()
             .filter_map(|s| Some((s.cwd.as_deref()?, s.sid.as_deref()?)))
@@ -260,15 +306,12 @@ impl StatusPoller {
         // An in-session `/resume` or `/clear` moves claude to a sid its launch arguments never show.
         // Its hooks report it, and only what the claude running the pane reported counts: a relaunched
         // claude has another pid, and a claude it started (`claude -p`) is not the pane's.
-        let sid = match (sid, claude_pid) {
-            (Some(launch_sid), Some(pid)) => Some(
-                ports
-                    .reported_claude_session(&win.cockpit_terminal_id, pid)
-                    .await
-                    .unwrap_or(launch_sid),
-            ),
-            (sid, _) => sid,
+        let reported_sid = match claude_pid {
+            Some(pid) => ports.reported_claude_session(&win.cockpit_terminal_id, pid).await,
+            None => None,
         };
+        let session_reported = reported_sid.is_some();
+        let sid = sid.map(|launch_sid| reported_sid.unwrap_or(launch_sid));
         if let Some(sid) = &sid {
             if self.remembered_sid.get(&win.cockpit_terminal_id) != Some(sid) {
                 ports.remember_claude_session(&win.cockpit_terminal_id, sid).await;
@@ -377,6 +420,8 @@ impl StatusPoller {
             if rebuilt || win.replacing {
                 self.replaced_this_round
                     .insert(win.cockpit_terminal_id.clone());
+                self.started.remove(&win.cockpit_terminal_id);
+                self.claude_seen_at.remove(&win.cockpit_terminal_id);
             }
             let streak = if state == CockpitTerminalState::NoClaude {
                 let entry = self
@@ -542,6 +587,12 @@ impl StatusPoller {
             }),
         });
 
+        let startup_step = self.startup_step_of(
+            &win.cockpit_terminal_id,
+            state,
+            claude_pid.is_some(),
+            session_reported,
+        );
         self.prev_states
             .insert(win.cockpit_terminal_id.clone(), scrape_state);
         self.prev_limited.insert(win.cockpit_terminal_id.clone(), limited);
@@ -572,6 +623,7 @@ impl StatusPoller {
             api_error,
             model,
             usage,
+            startup_step,
         })
     }
 }
@@ -1893,6 +1945,72 @@ mod tests {
         ports
     }
 
+    fn starting_ports(ps: &str, capture: &str) -> FakePorts {
+        FakePorts {
+            windows: vec![window("@1", "work", vec![pane("%1", 100, 0, "/repos/charlie/app")])],
+            ps: ps.to_string(),
+            captures: HashMap::from([("%1".to_string(), capture.to_string())]),
+            ..Default::default()
+        }
+    }
+
+    async fn step_of(poller: &mut StatusPoller, ports: &FakePorts) -> Option<StartupStep> {
+        poller.evaluate(ports, &config()).await.0.sessions[0].startup_step
+    }
+
+    #[tokio::test]
+    async fn a_new_terminal_walks_the_startup_steps_and_never_returns_to_them() {
+        let mut poller = StatusPoller::new();
+        let shell_only = starting_ports("  100    1 -zsh\n", "");
+        assert_eq!(step_of(&mut poller, &shell_only).await, Some(StartupStep::Shell));
+
+        let unreported = starting_ports(&ps_with_claude(100), "");
+        assert_eq!(step_of(&mut poller, &unreported).await, Some(StartupStep::Claude));
+
+        let connecting = reporting(starting_ports(&ps_with_claude(100), RUN_CAPTURE), PANE_CLAUDE);
+        assert_eq!(step_of(&mut poller, &connecting).await, Some(StartupStep::Connect));
+
+        let ready = reporting(starting_ports(&ps_with_claude(100), ""), PANE_CLAUDE);
+        assert_eq!(step_of(&mut poller, &ready).await, None);
+
+        assert_eq!(step_of(&mut poller, &connecting).await, None, "a busy terminal is not starting");
+        assert_eq!(step_of(&mut poller, &shell_only).await, None, "nor is one whose claude exited");
+    }
+
+    #[tokio::test]
+    async fn a_replaced_process_starts_over() {
+        let mut poller = StatusPoller::new();
+        let ready = reporting(starting_ports(&ps_with_claude(100), ""), PANE_CLAUDE);
+        assert_eq!(step_of(&mut poller, &ready).await, None);
+
+        let mut relaunched = starting_ports("  200    1 -zsh\n", "");
+        relaunched.windows[0].panes[0].pid = 200;
+        assert_eq!(step_of(&mut poller, &relaunched).await, Some(StartupStep::Shell));
+    }
+
+    #[tokio::test]
+    async fn a_claude_that_never_reports_its_session_is_not_waited_on_forever() {
+        let mut poller = StatusPoller::new();
+        let unreported = starting_ports(&ps_with_claude(100), "");
+        assert_eq!(step_of(&mut poller, &unreported).await, Some(StartupStep::Claude));
+
+        poller.age_claude_seen_for_test(SESSION_REPORT_WAIT);
+        assert_eq!(step_of(&mut poller, &unreported).await, None);
+    }
+
+    #[tokio::test]
+    async fn a_start_that_fails_ends_the_steps() {
+        let mut cfg = config();
+        cfg.poll_sec = zashiki_core::session_state::STARTUP_GRACE_SEC;
+        let mut poller = StatusPoller::new();
+        let shell_only = starting_ports("  100    1 -zsh\n", "");
+        let (first, _) = poller.evaluate(&shell_only, &cfg).await;
+        assert_eq!(first.sessions[0].startup_step, Some(StartupStep::Shell));
+        let (settled, _) = poller.evaluate(&shell_only, &cfg).await;
+        assert_eq!(settled.sessions[0].state, "no_claude");
+        assert_eq!(settled.sessions[0].startup_step, None);
+    }
+
     #[tokio::test]
     async fn the_session_the_pane_claude_reports_replaces_its_launch_sid() {
         let mut poller = StatusPoller::new();
@@ -2147,6 +2265,7 @@ mod tests {
             api_error: false,
             model: None,
             usage: None,
+            startup_step: None,
         }
     }
 

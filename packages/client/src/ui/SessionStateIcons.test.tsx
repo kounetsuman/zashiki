@@ -43,6 +43,18 @@ describe("StateIcon", () => {
     );
   });
 
+  it("spins the running glyph while the terminal starts up", () => {
+    const starting: CockpitTerminalInfo = {
+      ...base,
+      state: "starting",
+      startupStep: "shell",
+    };
+    const { container } = render(<StateIcon session={starting} fresh />);
+    const glyph = container.querySelector(".state-stack-glyph");
+    expect(glyph?.textContent).toBe("progress_activity");
+    expect(glyph?.classList.contains("state-running")).toBe(true);
+  });
+
   it("shows the plain idle glyph without the flag", () => {
     expect(glyphOf(base)).toBe("check");
   });

@@ -2,7 +2,6 @@ use axum::extract::ws::WebSocket;
 use zashiki_core::terminal_size::clamp_terminal_size;
 
 use crate::control::{report_error, request_refresh, to_text, ControlServices};
-use crate::control_hub::state_sync_of;
 use crate::term_registry::TermEntry;
 
 /// Creates a view term and registers it in the registry. PTY connection happens via `/ws/term`.
@@ -26,10 +25,8 @@ pub(crate) async fn handle_term_open(
         return false;
     };
     // As with manual refresh, on success return state.sync to the requester.
-    let snapshot = request_refresh(services).await;
-    let reply = snapshot
-        .map(|s| state_sync_of(&s, services.hub.account_limits()))
-        .unwrap_or_else(|| services.hub.current_state_sync());
+    request_refresh(services).await;
+    let reply = services.hub.current_state_sync();
     socket.send(to_text(&reply)).await.is_ok()
 }
 

@@ -373,11 +373,59 @@ textarea {
 }
 
 .session-title {
+  position: relative;
   flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   color: #777;
+}
+
+/* A starting row's progress under its title: a third per startup step, fading out once ready. */
+.startup-line {
+  --startup-tone: #19d3e6;
+  position: absolute;
+  left: 0.25em;
+  bottom: 0;
+  height: 2px;
+  width: calc((100% - 0.25em) * var(--startup-thirds) / 3);
+  border-radius: 1px;
+  background: var(--startup-tone);
+  transition: width 300ms ease-out;
+}
+
+.startup-line[data-motion="entering"] {
+  animation: startup-fade-in var(--motion-ms) ease-out;
+}
+
+.startup-line[data-motion="exiting"] {
+  animation: startup-fade-out var(--motion-ms) ease-out forwards;
+}
+
+@keyframes startup-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes startup-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .startup-line {
+    transition: none;
+  }
+
+  .startup-line[data-motion] {
+    animation: none;
+  }
+
+  .startup-line[data-motion="exiting"] {
+    display: none;
+  }
 }
 
 /* 状態アイコンは Material Symbols Outlined（footer と共通。issue #157）。
@@ -2238,6 +2286,87 @@ textarea {
 
 .terminal-slot[hidden] {
   display: none;
+}
+
+/* The startup steps over a starting terminal. The terminal stays mounted beneath; the card only
+ * covers it until the step goes absent. */
+.startup-card-backdrop {
+  --startup-tone: #19d3e6;
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #141414;
+}
+
+.startup-card-backdrop[data-motion="entering"] {
+  animation: startup-fade-in var(--motion-ms) ease-out;
+}
+
+.startup-card-backdrop[data-motion="exiting"] {
+  animation: startup-fade-out var(--motion-ms) ease-out forwards;
+}
+
+.startup-card {
+  display: flex;
+  flex-direction: column;
+  padding: 16px 24px;
+  border: 1px solid #2c2c2c;
+  border-radius: 8px;
+  background: #1c1c1c;
+}
+
+.startup-card-step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 28px;
+  color: #9a9a9a;
+  font-size: 13px;
+}
+
+.startup-card-step[data-status="pending"] {
+  opacity: 0.45;
+}
+
+.startup-card-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.startup-card-step[data-status="pending"] .startup-card-mark::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #444;
+}
+
+.startup-card-step[data-status="active"] .startup-card-mark {
+  color: var(--startup-tone);
+  animation: git-spin 1s linear infinite;
+}
+
+.startup-card-step[data-status="done"] .startup-card-mark {
+  color: #4caf7d;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .startup-card-backdrop[data-motion],
+  .startup-card-step[data-status="active"] .startup-card-mark {
+    animation: none;
+  }
+
+  .startup-card-backdrop[data-motion="exiting"] {
+    display: none;
+  }
 }
 
 .terminal-stack {

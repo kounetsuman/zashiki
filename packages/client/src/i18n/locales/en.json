@@ -114,6 +114,12 @@
     "contextMenu": {
       "copy": "Copy",
       "share": "Share"
+    },
+    "startup": {
+      "title": "Starting the terminal",
+      "shell": "Start the shell",
+      "claude": "Start claude",
+      "connect": "Connect the session"
     }
   },
   "emptyMainArea": {

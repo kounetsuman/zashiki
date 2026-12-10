@@ -114,6 +114,12 @@
     "contextMenu": {
       "copy": "コピー",
       "share": "共有"
+    },
+    "startup": {
+      "title": "ターミナルを起動しています",
+      "shell": "シェルを起動",
+      "claude": "claudeを起動",
+      "connect": "セッションにつなぐ"
     }
   },
   "emptyMainArea": {

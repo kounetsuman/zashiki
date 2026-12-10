@@ -137,6 +137,33 @@ describe("cockpitTerminalInfoSchema", () => {
     };
     expect(cockpitTerminalInfoSchema.parse(info)).toEqual(info);
   });
+  it("optionally accepts the startup step of a starting terminal", () => {
+    for (const startupStep of ["shell", "claude", "connect"] as const) {
+      const info = {
+        cockpitTerminalId: "@3",
+        name: "zashiki",
+        org: "kilo",
+        repo: "zashiki",
+        state: "starting",
+        title: null,
+        active: true,
+        startupStep,
+      };
+      expect(cockpitTerminalInfoSchema.parse(info)).toEqual(info);
+    }
+    expect(
+      cockpitTerminalInfoSchema.safeParse({
+        cockpitTerminalId: "@3",
+        name: "x",
+        org: "",
+        repo: "x",
+        state: "starting",
+        title: null,
+        active: true,
+        startupStep: "ready",
+      }).success,
+    ).toBe(false);
+  });
   it("rejects an unknown state", () => {
     expect(
       cockpitTerminalInfoSchema.safeParse({
