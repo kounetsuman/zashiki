@@ -701,7 +701,7 @@ impl ControlHub {
         self.tx.receiver_count()
     }
 
-    /// Broadcasts an arbitrary ServerMessage to all connections (hooks' notify / git.dirty).
+    /// Broadcasts an arbitrary ServerMessage to all connections (hooks' notify, select, update status).
     pub fn broadcast(&self, msg: ServerMessage) {
         let _ = self.tx.send(msg);
     }

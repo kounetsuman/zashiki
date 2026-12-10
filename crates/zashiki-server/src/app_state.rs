@@ -123,7 +123,7 @@ pub(crate) fn spawn_reveal(abs: &std::path::Path) -> std::io::Result<()> {
 }
 
 /// Scans repos.conf (run under spawn_blocking since it is blocking I/O). The result is reused only for the
-/// duration of SCAN_CACHE_TTL (shared by file read/poll, explorer, git, and search to avoid an FS walk each time).
+/// duration of SCAN_CACHE_TTL (shared by file read/poll, quick open, and the fs/git routes to avoid an FS walk each time).
 pub(crate) async fn scan(state: &AppState) -> Vec<repos::ScannedRepo> {
     let mut cache = state.scan_cache.lock().await;
     if let Some((at, repos)) = cache.as_ref() {
@@ -140,12 +140,6 @@ pub(crate) async fn scan(state: &AppState) -> Vec<repos::ScannedRepo> {
     .unwrap_or_default();
     *cache = Some((Instant::now(), repos.clone()));
     repos
-}
-
-/// Drop the cached scan so the next `scan` re-walks the filesystem (after the repo set changes,
-/// e.g. a worktree removal).
-pub(crate) async fn invalidate_scan_cache(state: &AppState) {
-    *state.scan_cache.lock().await = None;
 }
 
 pub(crate) fn now_ms() -> u64 {

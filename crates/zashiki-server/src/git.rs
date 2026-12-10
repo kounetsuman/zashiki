@@ -1,53 +1,11 @@
-//! Implementation behind `GET /api/git/status`.
-//! It only runs git (branch/porcelain); parsing the porcelain output reuses
-//! `zashiki_core::git::parse_git_status` (an example of wiring core + server together).
+//! Implementation behind `POST /api/git/diff` and `POST /api/git/open`: runs git read-only to load
+//! the two versions of a file, and checks an open target stays inside its repo.
 
 use std::path::Path;
 use std::process::Stdio;
-use std::sync::{Arc, OnceLock};
 
 use serde::Serialize;
 use tokio::process::Command;
-use tokio::sync::Semaphore;
-use tokio::task::JoinSet;
-
-use crate::repos::ScannedRepo;
-
-/// Max git processes run at once for status scans (bounded by [`status_semaphore`]).
-const STATUS_CONCURRENCY: usize = 8;
-
-/// Process-wide status-scan budget, shared by every concurrent `GET /api/git/status`.
-fn status_semaphore() -> Arc<Semaphore> {
-    static SEM: OnceLock<Arc<Semaphore>> = OnceLock::new();
-    SEM.get_or_init(|| Arc::new(Semaphore::new(STATUS_CONCURRENCY)))
-        .clone()
-}
-
-/// Response for `GET /api/git/status` (`GitStatusResponse`).
-#[derive(Serialize)]
-pub struct GitStatusResponse {
-    pub repos: Vec<RepoStatus>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RepoStatus {
-    pub org: String,
-    pub repo: String,
-    pub path: String,
-    pub branch: String,
-    pub is_worktree: bool,
-    /// Committer date of HEAD (ISO 8601), or empty when the repo has no commits.
-    pub last_commit: String,
-    pub staged: Vec<GitFileEntry>,
-    pub changed: Vec<GitFileEntry>,
-}
-
-#[derive(Serialize)]
-pub struct GitFileEntry {
-    pub code: String,
-    pub path: String,
-}
 
 /// Response for `POST /api/git/diff`. Carries the two file versions so the client can render both
 /// unified and split via CodeMirror's merge view. `oldText`/`newText` are empty when `binary` or
@@ -68,42 +26,14 @@ const DIFF_MAX_BYTES: u64 = 5 * 1024 * 1024;
 /// Upper bound on added+removed lines before a diff is refused as too large.
 const DIFF_MAX_LINES: u32 = 20_000;
 
-impl From<zashiki_core::git::GitFileEntry> for GitFileEntry {
-    fn from(e: zashiki_core::git::GitFileEntry) -> Self {
-        GitFileEntry {
-            code: e.code,
-            path: e.path,
-        }
-    }
-}
-
 // ---- git execution ----
 //
 // Every git process starts from `git_base`: no shell, `core.quotepath=false`,
 // `GIT_LITERAL_PATHSPECS=1` (file arguments always follow `--`, so pathspec magic such as a
 // leading `:` or `*` globs never widens "that one file"), and `core.fsmonitor=false`.
 //
-// Commands Zashiki runs without the user asking for a repo change (status, diff view) go through
-// `ReadOnlyGit`, which also refuses every other program a repo's own config can name. Write
-// commands (stage, commit, worktree remove) keep the repo's hooks and filters: they are explicit
-// user actions, and skipping a clean filter there would stage the wrong content.
-
-/// Timeout for commit (so it doesn't hang even while a GPG signing tool is locked).
-const COMMIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
-
-/// A git execution failure (non-zero exit or spawn failure).
-#[derive(Debug)]
-pub struct GitError {
-    pub stderr: String,
-}
-
-impl std::fmt::Display for GitError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "git failed: {}", self.stderr.trim())
-    }
-}
-
-impl std::error::Error for GitError {}
+// The diff view runs git through `ReadOnlyGit`, which also refuses every other program a repo's
+// own config can name.
 
 fn git_base(path: &Path) -> Command {
     let mut cmd = Command::new("git");
@@ -272,53 +202,6 @@ impl<'a> ReadOnlyGit<'a> {
     }
 }
 
-/// Run `git` without passing stdin; on a non-zero exit, return a `GitError` carrying stderr.
-async fn run_git(path: &Path, args: &[&str]) -> Result<(), GitError> {
-    let output = git_command(path, args)
-        .output()
-        .await
-        .map_err(|e| GitError {
-            stderr: e.to_string(),
-        })?;
-    if output.status.success() {
-        Ok(())
-    } else {
-        Err(GitError {
-            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
-        })
-    }
-}
-
-pub async fn stage(path: &Path, file: &str) -> Result<(), GitError> {
-    run_git(path, &["add", "--", file]).await
-}
-
-pub async fn unstage(path: &Path, file: &str) -> Result<(), GitError> {
-    run_git(path, &["reset", "-q", "--", file]).await
-}
-
-pub async fn stage_all(path: &Path) -> Result<(), GitError> {
-    run_git(path, &["add", "."]).await
-}
-
-pub async fn unstage_all(path: &Path) -> Result<(), GitError> {
-    run_git(path, &["reset", "-q", "--", "."]).await
-}
-
-/// Whether there is at least one staged change (a diff against the index). Used to reject empty commits early.
-/// `diff --cached --quiet` exits non-zero when there is a diff -> true. No diff or a git error
-/// (e.g. not a repo) falls to false, so before calling, guarantee that the repo is in the scanned
-/// list (isAllowedRepo).
-pub async fn has_staged(path: &Path) -> bool {
-    let Some(git) = ReadOnlyGit::open(path).await else {
-        return false;
-    };
-    match git.command(&["diff", "--cached", "--quiet"]).output().await {
-        Ok(output) => !output.status.success(),
-        Err(_) => false,
-    }
-}
-
 /// The byte size of a blob addressed as `<rev>:<file>` (e.g. `HEAD:app.ts`, `:app.ts`), or 0 when
 /// the object is absent (a new file at HEAD, a staged-deleted file in the index).
 async fn blob_size(git: &ReadOnlyGit<'_>, spec: &str) -> u64 {
@@ -469,128 +352,6 @@ pub async fn diff(path: &Path, file: &str, staged: bool, untracked: bool) -> Dif
     }
 }
 
-/// Commit the staged changes. The message is passed via `-F -` (stdin) so even a leading `-` is safe.
-/// Times out after 15s so it doesn't hang while GPG signing is locked.
-pub async fn commit(path: &Path, message: &str) -> Result<(), GitError> {
-    use tokio::io::AsyncWriteExt;
-
-    let mut cmd = git_command(path, &["commit", "-F", "-"]);
-    cmd.stdin(Stdio::piped());
-    let mut child = cmd.spawn().map_err(|e| GitError {
-        stderr: e.to_string(),
-    })?;
-    if let Some(mut stdin) = child.stdin.take() {
-        // A message-write failure (e.g. EPIPE) is caught by the non-zero exit on the wait side.
-        let _ = stdin.write_all(message.as_bytes()).await;
-        let _ = stdin.shutdown().await;
-    }
-    let output = match tokio::time::timeout(COMMIT_TIMEOUT, child.wait_with_output()).await {
-        Ok(Ok(output)) => output,
-        Ok(Err(e)) => {
-            return Err(GitError {
-                stderr: e.to_string(),
-            })
-        }
-        Err(_) => {
-            return Err(GitError {
-                stderr: "commit timed out".to_string(),
-            })
-        }
-    };
-    if output.status.success() {
-        Ok(())
-    } else {
-        Err(GitError {
-            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
-        })
-    }
-}
-
-/// The current branch, or the short SHA when HEAD is detached (`git branch --show-current` prints
-/// nothing there). Keeps `branch` non-empty for a valid-but-headless repo so the client can show it.
-async fn resolve_branch(git: &ReadOnlyGit<'_>) -> String {
-    let current = git.stdout(&["branch", "--show-current"]).await;
-    let current = current.trim();
-    if !current.is_empty() {
-        return current.to_string();
-    }
-    git.stdout(&["rev-parse", "--short", "HEAD"])
-        .await
-        .trim()
-        .to_string()
-}
-
-/// The committer date of HEAD (ISO 8601), or empty for a repo with no commits.
-async fn last_commit_iso(git: &ReadOnlyGit<'_>) -> String {
-    git.stdout(&["log", "-1", "--format=%cI"])
-        .await
-        .trim()
-        .to_string()
-}
-
-async fn build_repo_status(r: ScannedRepo) -> RepoStatus {
-    let path = Path::new(&r.path);
-    // Awaited in series, not joined: one git process per held permit keeps STATUS_CONCURRENCY an exact process cap.
-    let (branch, raw, last_commit) = match ReadOnlyGit::open(path).await {
-        Some(git) => (
-            resolve_branch(&git).await,
-            git.stdout(&["status", "--porcelain=v1"]).await,
-            last_commit_iso(&git).await,
-        ),
-        None => Default::default(),
-    };
-    let parsed = zashiki_core::git::parse_git_status(&raw);
-    RepoStatus {
-        org: r.org,
-        repo: r.repo,
-        path: r.path,
-        branch,
-        is_worktree: r.is_worktree,
-        last_commit,
-        staged: parsed.staged.into_iter().map(Into::into).collect(),
-        changed: parsed.changed.into_iter().map(Into::into).collect(),
-    }
-}
-
-/// Remove a linked worktree without `--force`, so git refuses a dirty worktree rather than
-/// discarding uncommitted work; the explicit path argument bounds what is removed.
-pub async fn remove_worktree(path: &Path) -> Result<(), GitError> {
-    let path_str = path.to_string_lossy();
-    run_git(path, &["worktree", "remove", "--", &path_str]).await
-}
-
-/// Runs `work` over `items` with at most `sem`'s permits in flight, returning results in input order.
-async fn run_bounded<I, R, F, Fut>(items: Vec<I>, sem: Arc<Semaphore>, work: F) -> Vec<R>
-where
-    I: Send + 'static,
-    R: Send + 'static,
-    F: Fn(I) -> Fut + Send + Sync + Clone + 'static,
-    Fut: std::future::Future<Output = R> + Send,
-{
-    let mut set = JoinSet::new();
-    for (index, item) in items.into_iter().enumerate() {
-        let sem = sem.clone();
-        let work = work.clone();
-        set.spawn(async move {
-            let _permit = sem.acquire_owned().await.expect("semaphore not closed");
-            (index, work(item).await)
-        });
-    }
-    let mut indexed: Vec<(usize, R)> = Vec::new();
-    while let Some(joined) = set.join_next().await {
-        if let Ok(pair) = joined {
-            indexed.push(pair);
-        }
-    }
-    indexed.sort_by_key(|(i, _)| *i);
-    indexed.into_iter().map(|(_, r)| r).collect()
-}
-
-/// Collect each repo's status under the process-wide concurrency cap, preserving input order.
-pub async fn git_status(scanned: Vec<ScannedRepo>) -> Vec<RepoStatus> {
-    run_bounded(scanned, status_semaphore(), build_repo_status).await
-}
-
 /// Body validation for `POST /api/git/open`. Does not open files whose symlink
 /// points outside the repository. A realpath failure returns 404; resolving outside the repo returns 400; safe returns None.
 pub fn reject_open_target(repo_path: &str, file: &str) -> Option<(axum::http::StatusCode, String)> {
@@ -646,112 +407,6 @@ mod tests {
         git(p, &["commit", "-q", "-m", "init"]);
     }
 
-    fn status_paths(p: &Path) -> (Vec<String>, Vec<String>) {
-        let raw = std::process::Command::new("git")
-            .arg("-C")
-            .arg(p)
-            .args(["status", "--porcelain=v1"])
-            .output()
-            .unwrap();
-        let parsed =
-            zashiki_core::git::parse_git_status(&String::from_utf8_lossy(&raw.stdout));
-        (
-            parsed.staged.into_iter().map(|e| e.path).collect(),
-            parsed.changed.into_iter().map(|e| e.path).collect(),
-        )
-    }
-
-    #[tokio::test]
-    async fn stage_then_unstage_one_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let p = dir.path();
-        init_repo(p);
-        std::fs::write(p.join("base.txt"), "modified\n").unwrap();
-
-        stage(p, "base.txt").await.unwrap();
-        assert!(status_paths(p).0.contains(&"base.txt".to_string()));
-        unstage(p, "base.txt").await.unwrap();
-        let (staged, changed) = status_paths(p);
-        assert!(!staged.contains(&"base.txt".to_string()));
-        assert!(changed.contains(&"base.txt".to_string()));
-    }
-
-    #[tokio::test]
-    async fn stage_dash_prefixed_and_glob_literal() {
-        let dir = tempfile::tempdir().unwrap();
-        let p = dir.path();
-        init_repo(p);
-        std::fs::write(p.join("--force.txt"), "tricky\n").unwrap();
-        // Even with a leading `-` it isn't treated as an option (thanks to the `--` separator).
-        stage(p, "--force.txt").await.unwrap();
-        assert!(status_paths(p).0.contains(&"--force.txt".to_string()));
-
-        // `*` is not glob-expanded; since the literal `*` doesn't exist it fails and stages no other files.
-        std::fs::write(p.join("victim.txt"), "stay\n").unwrap();
-        assert!(stage(p, "*").await.is_err());
-        assert!(!status_paths(p).0.contains(&"victim.txt".to_string()));
-    }
-
-    #[tokio::test]
-    async fn stage_all_then_unstage_all() {
-        let dir = tempfile::tempdir().unwrap();
-        let p = dir.path();
-        init_repo(p);
-        std::fs::write(p.join("base.txt"), "modified\n").unwrap();
-        std::fs::write(p.join("untracked.txt"), "new\n").unwrap();
-
-        stage_all(p).await.unwrap();
-        assert!(status_paths(p).1.is_empty());
-        assert!(!status_paths(p).0.is_empty());
-        unstage_all(p).await.unwrap();
-        assert!(status_paths(p).0.is_empty());
-        assert!(!status_paths(p).1.is_empty());
-    }
-
-    #[tokio::test]
-    async fn commit_advances_head_and_has_staged_gate() {
-        let dir = tempfile::tempdir().unwrap();
-        let p = dir.path();
-        init_repo(p);
-        // When nothing is staged, has_staged=false (triggers a 409).
-        assert!(!has_staged(p).await);
-
-        std::fs::write(p.join("commit-me.txt"), "hello\n").unwrap();
-        stage(p, "commit-me.txt").await.unwrap();
-        assert!(has_staged(p).await);
-
-        let before = std::process::Command::new("git")
-            .arg("-C")
-            .arg(p)
-            .args(["rev-parse", "HEAD"])
-            .output()
-            .unwrap()
-            .stdout;
-        // A message with a leading `-` is passed safely via -F -.
-        commit(p, "--amend looking message").await.unwrap();
-        let after = std::process::Command::new("git")
-            .arg("-C")
-            .arg(p)
-            .args(["rev-parse", "HEAD"])
-            .output()
-            .unwrap()
-            .stdout;
-        assert_ne!(before, after);
-        let subject = std::process::Command::new("git")
-            .arg("-C")
-            .arg(p)
-            .args(["log", "-1", "--pretty=%s"])
-            .output()
-            .unwrap()
-            .stdout;
-        assert_eq!(
-            String::from_utf8_lossy(&subject).trim(),
-            "--amend looking message"
-        );
-        assert!(!has_staged(p).await);
-    }
-
-    #[cfg(unix)]
     #[test]
     fn reject_open_target_blocks_escape_symlink_and_missing() {
         let dir = tempfile::tempdir().unwrap();
@@ -766,247 +421,6 @@ mod tests {
         assert_eq!(code, axum::http::StatusCode::BAD_REQUEST);
         let (code, _) = reject_open_target(&repo_str, "no-such.txt").unwrap();
         assert_eq!(code, axum::http::StatusCode::NOT_FOUND);
-    }
-
-    #[tokio::test]
-    async fn git_status_reports_branch_staged_and_changed() {
-        let dir = tempfile::tempdir().unwrap();
-        let p = dir.path();
-        git(p, &["init", "-q"]);
-        git(p, &["checkout", "-q", "-b", "main"]);
-        std::fs::write(p.join("staged.txt"), "s").unwrap();
-        git(p, &["add", "staged.txt"]); // -> staged "A"
-        std::fs::write(p.join("untracked.md"), "u").unwrap(); // -> changed "??"
-
-        let scanned = vec![ScannedRepo {
-            org: "org1".to_string(),
-            repo: "repo-a".to_string(),
-            path: p.to_string_lossy().into_owned(),
-            is_worktree: false,
-        }];
-        let repos = git_status(scanned).await;
-
-        assert_eq!(repos.len(), 1);
-        let rs = &repos[0];
-        assert_eq!(rs.org, "org1");
-        assert_eq!(rs.repo, "repo-a");
-        assert_eq!(rs.branch, "main");
-        assert_eq!(rs.staged.len(), 1);
-        assert_eq!(rs.staged[0].code, "A");
-        assert_eq!(rs.staged[0].path, "staged.txt");
-        assert!(rs
-            .changed
-            .iter()
-            .any(|e| e.code == "??" && e.path == "untracked.md"));
-    }
-
-    #[tokio::test]
-    async fn run_bounded_caps_concurrency_and_keeps_order() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-
-        let permits = 3;
-        let sem = Arc::new(Semaphore::new(permits));
-        let live = Arc::new(AtomicUsize::new(0));
-        let peak = Arc::new(AtomicUsize::new(0));
-
-        let out = run_bounded((0..50).collect::<Vec<usize>>(), sem, {
-            let live = live.clone();
-            let peak = peak.clone();
-            move |n: usize| {
-                let live = live.clone();
-                let peak = peak.clone();
-                async move {
-                    let in_flight = live.fetch_add(1, Ordering::SeqCst) + 1;
-                    peak.fetch_max(in_flight, Ordering::SeqCst);
-                    tokio::time::sleep(std::time::Duration::from_millis(2)).await;
-                    live.fetch_sub(1, Ordering::SeqCst);
-                    n * 2
-                }
-            }
-        })
-        .await;
-
-        assert_eq!(out, (0..50).map(|n| n * 2).collect::<Vec<usize>>());
-        assert!(
-            peak.load(Ordering::SeqCst) <= permits,
-            "peak {} exceeded cap {permits}",
-            peak.load(Ordering::SeqCst)
-        );
-    }
-
-    #[tokio::test]
-    async fn git_status_preserves_input_order() {
-        // Even with non-existent paths (git produces empty output), it doesn't fail and preserves input order.
-        let scanned = (0..5)
-            .map(|i| ScannedRepo {
-                org: "o".to_string(),
-                repo: format!("r{i}"),
-                path: format!("/no/such/repo-{i}"),
-                is_worktree: false,
-            })
-            .collect();
-        let repos = git_status(scanned).await;
-        let order: Vec<String> = repos.into_iter().map(|r| r.repo).collect();
-        assert_eq!(order, vec!["r0", "r1", "r2", "r3", "r4"]);
-    }
-
-    #[tokio::test]
-    async fn git_status_falls_back_to_short_sha_on_detached_head() {
-        let dir = tempfile::tempdir().unwrap();
-        let p = dir.path();
-        init_repo(p);
-        // Detached HEAD: `git branch --show-current` prints nothing, so branch must not be empty.
-        git(p, &["checkout", "-q", "--detach"]);
-
-        let scanned = vec![ScannedRepo {
-            org: "o".to_string(),
-            repo: "r".to_string(),
-            path: p.to_string_lossy().into_owned(),
-            is_worktree: false,
-        }];
-        let repos = git_status(scanned).await;
-
-        let short_sha = String::from_utf8_lossy(
-            &std::process::Command::new("git")
-                .arg("-C")
-                .arg(p)
-                .args(["rev-parse", "--short", "HEAD"])
-                .output()
-                .unwrap()
-                .stdout,
-        )
-        .trim()
-        .to_string();
-        assert!(!short_sha.is_empty());
-        assert_eq!(repos[0].branch, short_sha);
-    }
-
-    /// Adds a linked worktree of `main` at `wt_path` on a new branch, returning the worktree path.
-    fn add_worktree(main: &Path, wt_path: &Path, branch: &str) {
-        git(
-            main,
-            &[
-                "worktree",
-                "add",
-                "-q",
-                "-b",
-                branch,
-                &wt_path.to_string_lossy(),
-            ],
-        );
-    }
-
-    #[tokio::test]
-    async fn build_repo_status_reports_worktree_flag_and_last_commit() {
-        let dir = tempfile::tempdir().unwrap();
-        let main = dir.path().join("main");
-        std::fs::create_dir_all(&main).unwrap();
-        init_repo(&main);
-        let wt = dir.path().join("wt");
-        add_worktree(&main, &wt, "feature");
-
-        let main_status = build_repo_status(ScannedRepo {
-            org: "o".to_string(),
-            repo: "main".to_string(),
-            path: main.to_string_lossy().into_owned(),
-            is_worktree: false,
-        })
-        .await;
-        assert!(!main_status.is_worktree);
-        assert!(!main_status.last_commit.is_empty());
-
-        let wt_status = build_repo_status(ScannedRepo {
-            org: "o".to_string(),
-            repo: "wt".to_string(),
-            path: wt.to_string_lossy().into_owned(),
-            is_worktree: true,
-        })
-        .await;
-        assert!(wt_status.is_worktree);
-        assert!(!wt_status.last_commit.is_empty());
-    }
-
-    #[tokio::test]
-    async fn build_repo_status_empty_last_commit_before_first_commit() {
-        let dir = tempfile::tempdir().unwrap();
-        let p = dir.path();
-        git(p, &["init", "-q", "-b", "main"]);
-
-        let status = build_repo_status(ScannedRepo {
-            org: "o".to_string(),
-            repo: "r".to_string(),
-            path: p.to_string_lossy().into_owned(),
-            is_worktree: false,
-        })
-        .await;
-        assert_eq!(status.last_commit, "");
-    }
-
-    #[test]
-    fn repo_status_serializes_new_fields_in_camel_case() {
-        let rs = RepoStatus {
-            org: "o".to_string(),
-            repo: "r".to_string(),
-            path: "/p".to_string(),
-            branch: "main".to_string(),
-            is_worktree: true,
-            last_commit: "2026-08-22T16:21:44+09:00".to_string(),
-            staged: Vec::new(),
-            changed: Vec::new(),
-        };
-        let json = serde_json::to_string(&rs).unwrap();
-        assert!(json.contains(r#""isWorktree":true"#));
-        assert!(json.contains(r#""lastCommit":"2026-08-22T16:21:44+09:00""#));
-    }
-
-    #[tokio::test]
-    async fn remove_worktree_removes_clean_and_keeps_branch() {
-        let dir = tempfile::tempdir().unwrap();
-        let main = dir.path().join("main");
-        std::fs::create_dir_all(&main).unwrap();
-        init_repo(&main);
-        let wt = dir.path().join("wt");
-        add_worktree(&main, &wt, "feature");
-        assert!(wt.exists());
-
-        remove_worktree(&wt).await.unwrap();
-        assert!(!wt.exists());
-        // The branch survives worktree removal.
-        let branches = std::process::Command::new("git")
-            .arg("-C")
-            .arg(&main)
-            .args(["branch", "--list", "feature"])
-            .output()
-            .unwrap()
-            .stdout;
-        assert!(String::from_utf8_lossy(&branches).contains("feature"));
-    }
-
-    #[tokio::test]
-    async fn remove_worktree_refuses_dirty_without_force() {
-        let dir = tempfile::tempdir().unwrap();
-        let main = dir.path().join("main");
-        std::fs::create_dir_all(&main).unwrap();
-        init_repo(&main);
-        let wt = dir.path().join("wt");
-        add_worktree(&main, &wt, "feature");
-        std::fs::write(wt.join("dirty.txt"), "uncommitted\n").unwrap();
-
-        let err = remove_worktree(&wt).await.unwrap_err();
-        assert!(err.stderr.contains("use --force"));
-        assert!(wt.exists());
-    }
-
-    #[tokio::test]
-    async fn remove_worktree_refuses_main_working_tree() {
-        let dir = tempfile::tempdir().unwrap();
-        let main = dir.path().join("main");
-        std::fs::create_dir_all(&main).unwrap();
-        init_repo(&main);
-
-        let err = remove_worktree(&main).await.unwrap_err();
-        assert!(err.stderr.contains("main working tree"));
-        assert!(main.exists());
     }
 
     #[tokio::test]
@@ -1211,24 +625,6 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn periodic_status_runs_no_program_from_repo_config() {
-        let h = HostileRepo::new();
-
-        let status = build_repo_status(ScannedRepo {
-            org: "o".to_string(),
-            repo: "r".to_string(),
-            path: h.repo.to_string_lossy().into_owned(),
-            is_worktree: false,
-        })
-        .await;
-
-        assert_eq!(h.ran(), "");
-        assert_eq!(status.branch, "main");
-        assert!(status.changed.iter().any(|e| e.path == "untracked.txt"));
-    }
-
-    #[cfg(unix)]
-    #[tokio::test]
     async fn read_only_git_disables_a_filter_whose_name_is_not_utf8() {
         use std::io::Write;
         let h = HostileRepo::new();
@@ -1242,13 +638,6 @@ mod tests {
         config.write_all(b"\n").unwrap();
         std::fs::write(h.repo.join(".git/info/attributes"), b"* filter=\xff\n").unwrap();
 
-        build_repo_status(ScannedRepo {
-            org: "o".to_string(),
-            repo: "r".to_string(),
-            path: h.repo.to_string_lossy().into_owned(),
-            is_worktree: false,
-        })
-        .await;
         diff(&h.repo, "base.txt", false, false).await;
         diff(&h.repo, "untracked.txt", false, true).await;
 
@@ -1346,54 +735,10 @@ mod tests {
         std::fs::write(attributes, "* filter=subevil\n").unwrap();
         make_stat_dirty(&sub.join("base.txt"));
 
-        let status = build_repo_status(ScannedRepo {
-            org: "o".to_string(),
-            repo: "outer".to_string(),
-            path: outer.to_string_lossy().into_owned(),
-            is_worktree: false,
-        })
-        .await;
         let d = diff(&outer, "sub", false, false).await;
 
         assert_eq!(std::fs::read_to_string(&marker).unwrap_or_default(), "");
-        assert!(status.changed.iter().any(|e| e.path == "sub"));
         assert_eq!((d.added, d.removed), (1, 1));
-    }
-
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn periodic_status_does_not_verify_signatures_with_repo_gpg_program() {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = tempfile::tempdir().unwrap();
-        let p = dir.path().join("repo");
-        std::fs::create_dir_all(&p).unwrap();
-        init_repo(&p);
-        let marker = dir.path().join("marker");
-        let gpg = dir.path().join("gpg");
-        std::fs::write(
-            &gpg,
-            format!(
-                "#!/bin/sh\ncase \"$*\" in\n*--verify*) echo verify >> '{}' ;;\n*) cat >/dev/null; printf '\\n[GNUPG:] SIG_CREATED D\\n' >&2; printf -- '-----BEGIN PGP SIGNATURE-----\\nAAAA\\n-----END PGP SIGNATURE-----\\n' ;;\nesac\n",
-                marker.display()
-            ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&gpg, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let gpg = gpg.to_string_lossy().into_owned();
-        git(&p, &["config", "gpg.program", &gpg]);
-        git(&p, &["commit", "-q", "-S", "--allow-empty", "-m", "signed"]);
-        git(&p, &["config", "log.showSignature", "true"]);
-
-        let status = build_repo_status(ScannedRepo {
-            org: "o".to_string(),
-            repo: "r".to_string(),
-            path: p.to_string_lossy().into_owned(),
-            is_worktree: false,
-        })
-        .await;
-
-        assert_eq!(std::fs::read_to_string(&marker).unwrap_or_default(), "");
-        assert!(!status.last_commit.is_empty());
     }
 
     #[cfg(unix)]
@@ -1412,35 +757,11 @@ mod tests {
         let changed = diff(&h.repo, "base.txt", false, false).await;
         let staged = diff(&h.repo, "staged.txt", true, false).await;
         let untracked = diff(&h.repo, "untracked.txt", false, true).await;
-        let has = has_staged(&h.repo).await;
 
         assert_eq!(h.ran(), "");
         assert_eq!(changed.new_text, "base\nagain\n");
         assert_eq!(staged.new_text, "s\n");
         assert_eq!(untracked.added, 1);
-        assert!(has);
-    }
-
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn stage_still_applies_the_repo_clean_filter() {
-        let dir = tempfile::tempdir().unwrap();
-        let p = dir.path();
-        init_repo(p);
-        git(p, &["config", "filter.upper.clean", "tr a-z A-Z"]);
-        std::fs::write(p.join(".git/info/attributes"), "*.txt filter=upper\n").unwrap();
-        std::fs::write(p.join("note.txt"), "quiet\n").unwrap();
-
-        stage(p, "note.txt").await.unwrap();
-
-        let blob = std::process::Command::new("git")
-            .arg("-C")
-            .arg(p)
-            .args(["show", ":note.txt"])
-            .output()
-            .unwrap()
-            .stdout;
-        assert_eq!(String::from_utf8_lossy(&blob), "QUIET\n");
     }
 
     #[cfg(unix)]

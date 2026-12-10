@@ -6,14 +6,14 @@ use axum::{
 use serde::Deserialize;
 
 use crate::app_state::{scan, AppState};
-use crate::{git, session_persist};
+use crate::session_persist;
 
 /// JSON error response of `{"error": msg}`.
 pub(crate) fn json_error(status: StatusCode, msg: &str) -> Response {
     (status, Json(serde_json::json!({ "error": msg }))).into_response()
 }
 
-/// JSON response of `{"ok": true}` (the success body of stage/unstage/commit etc.).
+/// JSON response of `{"ok": true}` (the success body of open/reveal/rename etc.).
 pub(crate) fn json_ok() -> Response {
     Json(serde_json::json!({ "ok": true })).into_response()
 }
@@ -82,7 +82,7 @@ pub(crate) async fn is_allowed_repo(state: &AppState, repo_path: &str) -> bool {
     scan(state).await.iter().any(|r| r.path == repo_path)
 }
 
-/// Shared guard for file actions (stage/unstage/open). Order: schema -> safe path -> repo allowlist.
+/// Guard for file actions (open). Order: schema -> safe path -> repo allowlist.
 /// Open additionally calls realpath verification.
 pub(crate) async fn guard_file_action(
     state: &AppState,
@@ -110,22 +110,6 @@ pub(crate) fn forbidden_repo() -> GuardErr {
         StatusCode::FORBIDDEN,
         "repoPath is not in the scanned repo list".to_string(),
     )
-}
-
-/// repoPath allowlist guard for repo actions (stage-all/unstage-all/commit).
-pub(crate) async fn guard_repo(state: &AppState, repo_path: &str) -> Result<(), GuardErr> {
-    if !is_allowed_repo(state, repo_path).await {
-        return Err(forbidden_repo());
-    }
-    Ok(())
-}
-
-/// Maps a git mutation result to 200 `{ok:true}` / 500 `{error}` (failures become 500).
-pub(crate) fn git_result(result: Result<(), git::GitError>) -> Response {
-    match result {
-        Ok(()) => json_ok(),
-        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
-    }
 }
 
 /// Allowlist + safe-path guard for `/api/file` (from realpath onward it's file.rs).

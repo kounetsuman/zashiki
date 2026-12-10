@@ -179,8 +179,6 @@ pub struct NotifyEvent {
 pub struct HookActions {
     /// Whether the event was mapped to a work window (response `matched`).
     pub matched: bool,
-    /// Trigger to refetch the git panel (PostToolUse).
-    pub git_dirty: bool,
     /// Accumulate into ACTIVITY (kind, Cockpit Terminal id, window name). None when off.
     pub record: Option<(NotifyKind, String, String)>,
     /// The notification to hand to the hub for delivery. None when there is nothing to deliver.
@@ -222,12 +220,6 @@ pub fn decide(
     record_history: bool,
     snap_title: Option<String>,
 ) -> HookActions {
-    if kind == HookKind::Tool {
-        return HookActions {
-            git_dirty: true,
-            ..Default::default()
-        };
-    }
     let (Some(nk), Some(win)) = (notify_kind_of(kind), resolved) else {
         return HookActions::default();
     };
@@ -417,9 +409,9 @@ mod tests {
     }
 
     #[test]
-    fn decide_tool_only_marks_git_dirty() {
+    fn decide_tool_does_nothing() {
         let a = decide(HookKind::Tool, None, NotifyMode::Web, true, None);
-        assert!(a.git_dirty && !a.matched && a.record.is_none() && a.notify.is_none());
+        assert_eq!(a, HookActions::default());
     }
 
     #[test]
