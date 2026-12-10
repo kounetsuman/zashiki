@@ -2,16 +2,14 @@ import type { Page } from "@playwright/test";
 
 import { expect, gotoApp, test } from "../harness/app.js";
 
-// Feature: navigation activity-bar view switching (explorer / search / source control / notification)
+// Feature: navigation-bar view switching and Cmd+B opening/closing the left area.
 // Why guard this: single-select mutual exclusion and toggle-close are the paths users
-// touch most. The correctness of each view's contents is guarded by unit tests, so here
-// we only thinly check the "can switch / can close" path.
+// touch most. The contents of each view are guarded by unit tests, so here we only
+// thinly check the "can open / can switch / can close" path.
 
-// The default selection (explorer) is covered by the "initial display" test, so the
-// switching loop only iterates over the non-default views.
-const SWITCHABLE_VIEWS = [
-  { label: "Search", view: "search" },
-  { label: "Source Control", view: "sourceControl" },
+const VIEWS = [
+  { label: "Activity", view: "activity" },
+  { label: "Background Tasks", view: "backgroundTasks" },
   { label: "Notifications", view: "notification" },
 ] as const;
 
@@ -21,19 +19,21 @@ function viewTab(page: Page, label: string) {
     .getByRole("radio", { name: label });
 }
 
-test.describe("Footer view switching", () => {
-  // Story: by default the explorer is open
-  test("on initial display the explorer view is selected", async ({ page }) => {
+test.describe("Navigation view switching", () => {
+  // Story: with nothing saved, the left area starts closed
+  test("on initial display no view is selected", async ({ page }) => {
     await gotoApp(page);
-    await expect(viewTab(page, "Explorer")).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
-    await expect(page.locator('[data-view="explorer"]')).toBeVisible();
+    for (const { label, view } of VIEWS) {
+      await expect(viewTab(page, label)).toHaveAttribute(
+        "aria-checked",
+        "false",
+      );
+      await expect(page.locator(`[data-view="${view}"]`)).toHaveCount(0);
+    }
   });
 
   // Story: each view can be switched to
-  for (const { label, view } of SWITCHABLE_VIEWS) {
+  for (const { label, view } of VIEWS) {
     test(`switching to "${label}" displays the ${view} view`, async ({
       page,
     }) => {
@@ -50,13 +50,30 @@ test.describe("Footer view switching", () => {
   // Story: re-clicking the icon of the currently selected view closes it (toggle close)
   test("re-clicking the currently shown view closes it", async ({ page }) => {
     await gotoApp(page);
-    await expect(page.locator('[data-view="explorer"]')).toBeVisible();
-    await viewTab(page, "Explorer").click();
-    await expect(viewTab(page, "Explorer")).toHaveAttribute(
+    await viewTab(page, "Notifications").click();
+    await expect(page.locator('[data-view="notification"]')).toBeVisible();
+    await viewTab(page, "Notifications").click();
+    await expect(viewTab(page, "Notifications")).toHaveAttribute(
       "aria-checked",
       "false",
     );
-    await expect(page.locator('[data-view="explorer"]')).toHaveCount(0);
+    await expect(page.locator('[data-view="notification"]')).toHaveCount(0);
+  });
+
+  // Story: Cmd+B opens the first view, closes it, and reopens the view last opened
+  test("Cmd+B toggles the left area and reopens the last opened view", async ({
+    page,
+  }) => {
+    await gotoApp(page);
+    await page.keyboard.press("Meta+b");
+    await expect(page.locator('[data-view="activity"]')).toBeVisible();
+
+    await viewTab(page, "Notifications").click();
+    await page.keyboard.press("Meta+b");
+    await expect(page.locator('[data-view="notification"]')).toHaveCount(0);
+
+    await page.keyboard.press("Meta+b");
+    await expect(page.locator('[data-view="notification"]')).toBeVisible();
   });
 
   // Story: Help is a pinned modal (not a switchable view); its button opens and closes the dialog
