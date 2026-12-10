@@ -9,8 +9,8 @@ import {
 } from "@testing-library/react";
 import type { Notification } from "@zashiki/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
-
 import { Toaster, visibleToasts } from "./Toaster.js";
+import { TOAST_ENTER_MS, TOAST_EXIT_MS } from "./toast-motion.js";
 
 afterEach(cleanup);
 
@@ -57,15 +57,54 @@ describe("Toaster", () => {
       <Toaster notifications={[note({ title: "再起動して", sticky: true })]} />,
     );
     expect(screen.getByText("再起動して")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
-    expect(screen.queryByText("再起動して")).toBeNull();
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
+      expect(screen.queryByRole("button", { name: "閉じる" })).toBeNull();
+      expect(
+        screen
+          .getByText("再起動して")
+          .closest(".toast")
+          ?.getAttribute("data-motion"),
+      ).toBe("exiting");
+      act(() => {
+        vi.advanceTimersByTime(TOAST_EXIT_MS);
+      });
+      expect(screen.queryByText("再起動して")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("a non-sticky toast disappears in place via the close button", () => {
     render(<Toaster notifications={[note({ title: "一時通知" })]} />);
     expect(screen.getByText("一時通知")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
-    expect(screen.queryByText("一時通知")).toBeNull();
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
+      act(() => {
+        vi.advanceTimersByTime(TOAST_EXIT_MS);
+      });
+      expect(screen.queryByText("一時通知")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a new toast slides in and settles", () => {
+    vi.useFakeTimers();
+    try {
+      const { rerender } = render(<Toaster notifications={[]} />);
+      rerender(<Toaster notifications={[note({ title: "新着" })]} />);
+      const toast = screen.getByText("新着").closest(".toast");
+      expect(toast?.getAttribute("data-motion")).toBe("entering");
+      act(() => {
+        vi.advanceTimersByTime(TOAST_ENTER_MS);
+      });
+      expect(toast?.hasAttribute("data-motion")).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("non-sticky auto-dismisses after autoHideMs elapses", () => {
@@ -80,6 +119,9 @@ describe("Toaster", () => {
       expect(screen.getByText("自動消灯")).toBeTruthy();
       act(() => {
         vi.advanceTimersByTime(150);
+      });
+      act(() => {
+        vi.advanceTimersByTime(TOAST_EXIT_MS);
       });
       expect(screen.queryByText("自動消灯")).toBeNull();
     } finally {

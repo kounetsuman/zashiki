@@ -1,4 +1,5 @@
 import { notifyCategoryForKind } from "@zashiki/shared";
+import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -6,6 +7,13 @@ import {
   type SessionToast,
   visibleSessionToasts,
 } from "../state/session-toast-model.js";
+import {
+  TOAST_MOTION_STYLE,
+  useToastGlide,
+  useToastStack,
+} from "./toast-motion.js";
+
+const toastKey = (toast: SessionToast): string => toast.cockpitTerminalId;
 
 export interface SessionToasterProps {
   toasts: readonly SessionToast[];
@@ -29,15 +37,27 @@ export function SessionToaster({
   max = SESSION_TOAST_MAX,
 }: SessionToasterProps) {
   const { t } = useTranslation();
-  const shown = visibleSessionToasts(toasts, max);
-  if (shown.length === 0) return null;
+  const stack = useToastStack(visibleSessionToasts(toasts, max), toastKey);
+  const stackRef = useRef<HTMLDivElement>(null);
+  useToastGlide(stackRef, "top");
+  if (stack.length === 0) return null;
 
   return (
-    <div className="session-toaster" role="status" aria-live="polite">
-      {shown.map((toast) => (
+    <div
+      ref={stackRef}
+      className="session-toaster"
+      role="status"
+      aria-live="polite"
+      style={TOAST_MOTION_STYLE}
+    >
+      {stack.map(({ key, item: toast, motion }) => (
         <div
-          key={toast.cockpitTerminalId}
+          key={key}
           className={`toast session-toast session-toast-${toast.kind}`}
+          data-toast-key={key}
+          data-motion={motion}
+          aria-hidden={motion === "exiting" || undefined}
+          inert={motion === "exiting"}
         >
           <button
             type="button"

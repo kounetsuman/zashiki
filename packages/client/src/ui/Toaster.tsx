@@ -1,6 +1,11 @@
 import type { Notification, NotificationLevel } from "@zashiki/shared";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import {
+  TOAST_MOTION_STYLE,
+  useToastGlide,
+  useToastStack,
+} from "./toast-motion.js";
 
 export interface ToasterProps {
   notifications: readonly Notification[];
@@ -13,6 +18,8 @@ const LEVEL_ICON: Record<NotificationLevel, string> = {
   warn: "warning",
   error: "error",
 };
+
+const toastKey = (n: Notification): string => n.id;
 
 /**
  * Notifications that should currently be shown as toasts (pure function, for testing). Any toast is
@@ -74,13 +81,28 @@ export function Toaster({ notifications, autoHideMs = 6000 }: ToasterProps) {
   const close = (id: string): void =>
     setHidden((prev) => new Set(prev).add(id));
 
-  const shown = visibleToasts(notifications, hidden);
-  if (shown.length === 0) return null;
+  const stack = useToastStack(visibleToasts(notifications, hidden), toastKey);
+  const stackRef = useRef<HTMLDivElement>(null);
+  useToastGlide(stackRef, "bottom");
+  if (stack.length === 0) return null;
 
   return (
-    <div className="toaster" role="status" aria-live="polite">
-      {shown.map((n) => (
-        <div key={n.id} className={`toast toast-${n.level}`}>
+    <div
+      ref={stackRef}
+      className="toaster"
+      role="status"
+      aria-live="polite"
+      style={TOAST_MOTION_STYLE}
+    >
+      {stack.map(({ key, item: n, motion }) => (
+        <div
+          key={key}
+          className={`toast toast-${n.level}`}
+          data-toast-key={key}
+          data-motion={motion}
+          aria-hidden={motion === "exiting" || undefined}
+          inert={motion === "exiting"}
+        >
           <span
             className="material-symbols-outlined toast-icon"
             aria-hidden="true"

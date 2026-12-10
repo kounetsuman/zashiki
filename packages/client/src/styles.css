@@ -3850,6 +3850,38 @@ textarea {
   text-overflow: ellipsis;
 }
 
+.toast[data-motion="entering"] {
+  animation: toast-enter var(--toast-enter-ms) ease-out;
+}
+
+.toast[data-motion="exiting"] {
+  animation: toast-exit var(--toast-exit-ms) ease-in forwards;
+}
+
+@keyframes toast-enter {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+
+@keyframes toast-exit {
+  to {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast[data-motion] {
+    animation: none;
+  }
+
+  .toast[data-motion="exiting"] {
+    display: none;
+  }
+}
+
 /* 記号グリフから移行した Material Symbols アイコンの寸法（issue #9）。
  * 折りたたみ矢印・ビューヘッダボタン・行アクション・タブ閉じ等で共通。 */
 .view-arrow.material-symbols-outlined,
