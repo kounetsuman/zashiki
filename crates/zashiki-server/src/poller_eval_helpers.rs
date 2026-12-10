@@ -8,8 +8,27 @@ use zashiki_core::session_state::{
 use zashiki_core::process_tree::{find_claude_pid_in_tree, find_sid_in_tree};
 
 use crate::poller_types::ModelReading;
-use crate::protocol::CockpitTerminalInfo;
+use crate::protocol::{CockpitTerminalInfo, StartupStep};
 use crate::status_poller::{CockpitTerminal, CockpitTerminalPane, PollConfig};
+
+/// The step a terminal that has not been ready yet is on. `session_reported` is whether its claude
+/// has reported its session through a hook (or has been given up waiting on). A screen waiting for
+/// input ends the steps even before the report, since a prompt such as the folder-trust question
+/// needs the user.
+pub(crate) fn startup_step(
+    state: CockpitTerminalState,
+    claude_present: bool,
+    session_reported: bool,
+) -> Option<StartupStep> {
+    use CockpitTerminalState as S;
+    match state {
+        S::NoClaude | S::Exited | S::WaitingInput => None,
+        _ if !claude_present => Some(StartupStep::Shell),
+        _ if !session_reported => Some(StartupStep::Claude),
+        S::Idle | S::Watching => None,
+        _ => Some(StartupStep::Connect),
+    }
+}
 
 /// The wire CockpitTerminalState string.
 pub(crate) fn state_wire(state: CockpitTerminalState) -> &'static str {
@@ -180,6 +199,30 @@ pub(crate) fn build_orgs(repos_roots: &[String], sessions: &[CockpitTerminalInfo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn startup_step_follows_the_launch_until_the_screen_is_ready() {
+        use CockpitTerminalState as S;
+        use StartupStep::*;
+        let cases = [
+            (S::Starting, false, false, Some(Shell)),
+            (S::Unknown, false, false, Some(Shell)),
+            (S::Idle, true, false, Some(Claude)),
+            (S::Running, true, false, Some(Claude)),
+            (S::Running, true, true, Some(Connect)),
+            (S::Unknown, true, true, Some(Connect)),
+            (S::Idle, true, true, None),
+            (S::Watching, true, true, None),
+            (S::WaitingInput, true, true, None),
+            (S::WaitingInput, true, false, None),
+            (S::NoClaude, false, false, None),
+            (S::Exited, false, false, None),
+            (S::Exited, true, true, None),
+        ];
+        for (state, claude, reported, want) in cases {
+            assert_eq!(startup_step(state, claude, reported), want, "{state:?} {claude} {reported}");
+        }
+    }
     use zashiki_core::process_tree::{build_process_maps, parse_ps_snapshot};
 
     const SID: &str = "0b6cbc45-83a9-4f2e-9c3d-1a2b3c4d5e6f";

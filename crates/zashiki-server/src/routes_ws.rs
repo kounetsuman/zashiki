@@ -79,6 +79,7 @@ mod ws_control_tests {
                 api_error: false,
                 model: None,
                 usage: None,
+                startup_step: None,
             }],
             orgs: vec!["org".to_string()],
             org_colors: BTreeMap::new(),
@@ -191,6 +192,7 @@ mod ws_control_tests {
             api_error: false,
             model: None,
             usage: None,
+            startup_step: None,
         }
     }
 

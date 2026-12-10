@@ -409,6 +409,7 @@ fn created_row(
         api_error: false,
         model: None,
         usage: None,
+        startup_step: Some(crate::protocol::StartupStep::Shell),
     }
 }
 
@@ -444,6 +445,7 @@ mod tests {
         assert_eq!(row.state, "starting");
         assert!(row.active);
         assert_eq!((row.title, row.sid), (None, None));
+        assert_eq!(row.startup_step, Some(crate::protocol::StartupStep::Shell));
     }
 
     #[test]
