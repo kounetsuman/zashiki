@@ -1731,6 +1731,17 @@ describe("CockpitTerminalListView: two-click trash button", () => {
     expect(screen.queryByText(/^charlie/)).toBeNull();
   });
 
+  it("shrinks a row away however it was closed, not only by the trash button", () => {
+    const props = renderView();
+    props.update({ cockpitTerminals: without(SID2) });
+    expect(closing()).toHaveLength(1);
+    expect(closing()[0]?.textContent).toContain("tango");
+    act(() => {
+      vi.advanceTimersByTime(MOTION_MS);
+    });
+    expect(closing()).toHaveLength(0);
+  });
+
   it("does not offer the shrinking row to the keyboard or screen readers", () => {
     const props = renderView();
     arm("tango");

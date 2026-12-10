@@ -236,10 +236,10 @@ export function SessionRow({
 
 /** A just-closed row shrinking away in its place, so the rows below follow it up. */
 export function ClosingCockpitTerminalRow({
-  session: s,
+  cockpitTerminal: s,
   conversationTitles,
 }: {
-  session: CockpitTerminalInfo;
+  cockpitTerminal: CockpitTerminalInfo;
   conversationTitles: TitleMap;
 }) {
   const custom = effectiveCustomTitle(conversationTitles, s);

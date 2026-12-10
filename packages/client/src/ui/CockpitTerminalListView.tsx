@@ -21,6 +21,7 @@ import {
   reorderRowsWithinOrg,
 } from "./session-list-model.js";
 import { placeGoneRows, withGoneRowOrgs } from "./trash-delete-model.js";
+import { useClosingRows } from "./useClosingRows.js";
 import { useConfirmClose } from "./useConfirmClose.js";
 import { useRowRename } from "./useRowRename.js";
 import { useSessionContextMenu } from "./useSessionContextMenu.js";
@@ -128,17 +129,17 @@ export function CockpitTerminalListView({
   // otherwise snap the list back); reconcileOrgOrder drops it once the org set actually changes.
   const [optimisticOrder, setOptimisticOrder] = useState<string[] | null>(null);
   const trash = useTrashDelete(cockpitTerminals, onClose);
-  const orgList = reconcileOrgOrder(
-    optimisticOrder,
-    withGoneRowOrgs(displayOrgs(orgs, cockpitTerminals), trash.goneRows),
-  );
-
   const [dragRow, setDragRow] = useState<CockpitTerminalInfo | null>(null);
   const [dropRow, setDropRow] = useState<string | null>(null);
   const [optimisticRowOrder, setOptimisticRowOrder] = useState<string[] | null>(
     null,
   );
   const displayTerminals = applyRowOrder(cockpitTerminals, optimisticRowOrder);
+  const closingRows = useClosingRows(displayTerminals);
+  const orgList = reconcileOrgOrder(
+    optimisticOrder,
+    withGoneRowOrgs(displayOrgs(orgs, cockpitTerminals), closingRows),
+  );
   // The server sends the org names and the rows together, so either one means the list has come in.
   const justOpened = useNewlyListed(
     displayTerminals.map((s) => s.cockpitTerminalId),
@@ -404,13 +405,13 @@ export function CockpitTerminalListView({
               <Collapsible open={!isCollapsed}>
                 {placeGoneRows(
                   orgSessions,
-                  trash.goneRows.filter((g) => g.org === org),
+                  closingRows.filter((g) => g.org === org),
                 ).map((item) => {
                   if (item.kind === "gone")
                     return (
                       <ClosingCockpitTerminalRow
                         key={`gone:${item.cockpitTerminalId}`}
-                        session={item.session}
+                        cockpitTerminal={item.cockpitTerminal}
                         conversationTitles={conversationTitles}
                       />
                     );
@@ -454,7 +455,7 @@ export function CockpitTerminalListView({
                         onFocusRow={focusRow}
                         onSelect={select}
                         trashState={trash.trashState(s.cockpitTerminalId)}
-                        onTrash={(id) => trash.pressTrash(id, orgSessions)}
+                        onTrash={trash.pressTrash}
                         onConfirmClose={confirmClose}
                         onCancelConfirm={cancelClose}
                         draggable={

@@ -9,7 +9,7 @@ export const DELETING_GIVE_UP_MS = 15000;
 export interface GoneRow {
   cockpitTerminalId: string;
   /** The row as it was listed, drawn while it shrinks. */
-  session: CockpitTerminalInfo;
+  cockpitTerminal: CockpitTerminalInfo;
   org: string;
   /** The row above it at deletion time; null when it was the first row of its org. */
   afterId: string | null;
@@ -19,7 +19,11 @@ export interface GoneRow {
 
 export type OrgListItem =
   | { kind: "row"; session: CockpitTerminalInfo }
-  | { kind: "gone"; cockpitTerminalId: string; session: CockpitTerminalInfo };
+  | {
+      kind: "gone";
+      cockpitTerminalId: string;
+      cockpitTerminal: CockpitTerminalInfo;
+    };
 
 const itemId = (item: OrgListItem): string =>
   item.kind === "row" ? item.session.cockpitTerminalId : item.cockpitTerminalId;
@@ -55,7 +59,7 @@ export function placeGoneRows(
     items.splice(at, 0, {
       kind: "gone",
       cockpitTerminalId: g.cockpitTerminalId,
-      session: g.session,
+      cockpitTerminal: g.cockpitTerminal,
     });
   };
   const anchorIndex = (g: GoneRow): number =>

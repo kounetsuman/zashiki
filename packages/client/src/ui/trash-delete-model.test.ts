@@ -43,7 +43,7 @@ describe("placeGoneRows", () => {
           [
             {
               cockpitTerminalId: "b",
-              session: row("b"),
+              cockpitTerminal: row("b"),
               org: "kilo",
               afterId: "a",
               index: 1,
@@ -62,7 +62,7 @@ describe("placeGoneRows", () => {
           [
             {
               cockpitTerminalId: "a",
-              session: row("a"),
+              cockpitTerminal: row("a"),
               org: "kilo",
               afterId: null,
               index: 0,
@@ -81,14 +81,14 @@ describe("placeGoneRows", () => {
           [
             {
               cockpitTerminalId: "b",
-              session: row("b"),
+              cockpitTerminal: row("b"),
               org: "kilo",
               afterId: "a",
               index: 1,
             },
             {
               cockpitTerminalId: "c",
-              session: row("c"),
+              cockpitTerminal: row("c"),
               org: "kilo",
               afterId: "b",
               index: 2,
@@ -107,14 +107,14 @@ describe("placeGoneRows", () => {
           [
             {
               cockpitTerminalId: "c",
-              session: row("c"),
+              cockpitTerminal: row("c"),
               org: "kilo",
               afterId: "b",
               index: 2,
             },
             {
               cockpitTerminalId: "b",
-              session: row("b"),
+              cockpitTerminal: row("b"),
               org: "kilo",
               afterId: "a",
               index: 1,
@@ -134,14 +134,14 @@ describe("placeGoneRows", () => {
           [
             {
               cockpitTerminalId: "b",
-              session: row("b"),
+              cockpitTerminal: row("b"),
               org: "kilo",
               afterId: "a",
               index: 1,
             },
             {
               cockpitTerminalId: "c",
-              session: row("c"),
+              cockpitTerminal: row("c"),
               org: "kilo",
               afterId: "a",
               index: 1,
@@ -157,14 +157,14 @@ describe("placeGoneRows", () => {
           [
             {
               cockpitTerminalId: "a",
-              session: row("a"),
+              cockpitTerminal: row("a"),
               org: "kilo",
               afterId: null,
               index: 0,
             },
             {
               cockpitTerminalId: "b",
-              session: row("b"),
+              cockpitTerminal: row("b"),
               org: "kilo",
               afterId: null,
               index: 0,
@@ -183,7 +183,7 @@ describe("placeGoneRows", () => {
           [
             {
               cockpitTerminalId: "c",
-              session: row("c"),
+              cockpitTerminal: row("c"),
               org: "kilo",
               afterId: "b",
               index: 1,
