@@ -512,96 +512,113 @@ fn compaction_at_ms(event: &Value) -> Option<u64> {
         .and_then(parse_iso8601_ms)
 }
 
-/// Aggregates per-turn / per-session token totals and their starting timestamps from a full transcript.
-/// Returns None when no user/assistant event carries a parseable timestamp (nothing to anchor elapsed on).
+/// Per-turn / per-session token totals and their starting timestamps, folded over transcript lines fed
+/// in file order, so a reader can feed only the lines appended since its last pass.
 /// A turn boundary (`is_human_prompt`) resets the turn total and moves the turn start. A compaction
 /// boundary resets both the turn and the session, carrying the session's totals into `before_compaction`.
-pub fn session_usage(content: &str) -> Option<SessionUsageData> {
-    let mut session_tokens: u64 = 0;
-    let mut turn_tokens: u64 = 0;
-    let mut first_event_at_ms: Option<u64> = None;
-    let mut turn_started_at_ms: Option<u64> = None;
-    let mut model: Option<String> = None;
-    let mut model_at_ms: Option<u64> = None;
-    let mut before_compaction: Option<BeforeCompaction> = None;
-    // Kept across a compaction, so a reply whose lines reappear after the boundary is not charged twice.
-    let mut session_replies = ReplyUsage::default();
-    // A turn counts its replies on its own: Claude Code can inject a user line into the middle of a
-    // reply, and the turn that starts there must still be charged for the rest of that reply.
-    let mut turn_replies = ReplyUsage::default();
+#[derive(Clone, Default)]
+pub struct SessionUsageScan {
+    session_tokens: u64,
+    turn_tokens: u64,
+    first_event_at_ms: Option<u64>,
+    turn_started_at_ms: Option<u64>,
+    model: Option<String>,
+    model_at_ms: Option<u64>,
+    before_compaction: Option<BeforeCompaction>,
+    /// Kept across a compaction, so a reply whose lines reappear after the boundary is not charged twice.
+    session_replies: ReplyUsage,
+    /// A turn counts its replies on its own: Claude Code can inject a user line into the middle of a
+    /// reply, and the turn that starts there must still be charged for the rest of that reply.
+    turn_replies: ReplyUsage,
+}
 
-    for line in content.split('\n') {
+impl SessionUsageScan {
+    pub fn feed(&mut self, line: &str) {
         if !(line.contains("\"type\":\"user\"")
             || line.contains("\"type\":\"assistant\"")
             || line.contains("\"compact_boundary\""))
         {
-            continue;
+            return;
         }
         let Some(event) = parse_line(line) else {
-            continue;
+            return;
         };
         if let Some(compacted_at_ms) = compaction_at_ms(&event) {
-            let earlier = before_compaction.map_or(0, |b| b.session_tokens);
-            let started_at_ms = before_compaction
+            let earlier = self.before_compaction.map_or(0, |b| b.session_tokens);
+            let started_at_ms = self
+                .before_compaction
                 .map(|b| b.started_at_ms)
-                .or(first_event_at_ms)
+                .or(self.first_event_at_ms)
                 .unwrap_or(compacted_at_ms);
-            before_compaction = Some(BeforeCompaction {
-                session_tokens: earlier + session_tokens,
+            self.before_compaction = Some(BeforeCompaction {
+                session_tokens: earlier + self.session_tokens,
                 subagent_tokens: 0,
                 started_at_ms,
                 compacted_at_ms,
             });
-            session_tokens = 0;
-            turn_tokens = 0;
-            turn_replies = session_replies.clone();
-            turn_started_at_ms = None;
-            continue;
+            self.session_tokens = 0;
+            self.turn_tokens = 0;
+            self.turn_replies = self.session_replies.clone();
+            self.turn_started_at_ms = None;
+            return;
         }
         let kind = event.get("type").and_then(Value::as_str);
         if kind != Some("user") && kind != Some("assistant") {
-            continue;
+            return;
         }
         let ts = event
             .get("timestamp")
             .and_then(Value::as_str)
             .and_then(parse_iso8601_ms);
         if let Some(ts) = ts {
-            first_event_at_ms.get_or_insert(ts);
+            self.first_event_at_ms.get_or_insert(ts);
         }
         if is_human_prompt(&event) {
-            turn_tokens = 0;
-            turn_replies = ReplyUsage::default();
+            self.turn_tokens = 0;
+            self.turn_replies = ReplyUsage::default();
             if let Some(ts) = ts {
-                let compacted_at_ms = before_compaction.map_or(0, |b| b.compacted_at_ms);
-                turn_started_at_ms = Some(ts.max(compacted_at_ms));
+                let compacted_at_ms = self.before_compaction.map_or(0, |b| b.compacted_at_ms);
+                self.turn_started_at_ms = Some(ts.max(compacted_at_ms));
             }
-            continue;
+            return;
         }
         if kind == Some("assistant") {
-            session_tokens += session_replies.add(&event);
-            turn_tokens += turn_replies.add(&event);
+            self.session_tokens += self.session_replies.add(&event);
+            self.turn_tokens += self.turn_replies.add(&event);
             if let Some(m) = main_session_model(&event) {
-                model = Some(m);
-                model_at_ms = ts;
+                self.model = Some(m);
+                self.model_at_ms = ts;
             }
         }
     }
 
-    let session_started_at_ms = match before_compaction {
-        Some(b) => b.compacted_at_ms,
-        None => first_event_at_ms?,
-    };
-    Some(SessionUsageData {
-        turn_tokens,
-        session_tokens,
-        subagent_tokens: 0,
-        turn_started_at_ms: turn_started_at_ms.unwrap_or(session_started_at_ms),
-        session_started_at_ms,
-        before_compaction,
-        model,
-        model_at_ms,
-    })
+    /// The totals of every line fed so far. None when no user/assistant event carried a parseable
+    /// timestamp (nothing to anchor elapsed on).
+    pub fn usage(&self) -> Option<SessionUsageData> {
+        let session_started_at_ms = match self.before_compaction {
+            Some(b) => b.compacted_at_ms,
+            None => self.first_event_at_ms?,
+        };
+        Some(SessionUsageData {
+            turn_tokens: self.turn_tokens,
+            session_tokens: self.session_tokens,
+            subagent_tokens: 0,
+            turn_started_at_ms: self.turn_started_at_ms.unwrap_or(session_started_at_ms),
+            session_started_at_ms,
+            before_compaction: self.before_compaction,
+            model: self.model.clone(),
+            model_at_ms: self.model_at_ms,
+        })
+    }
+}
+
+/// [`SessionUsageScan`] over a whole transcript.
+pub fn session_usage(content: &str) -> Option<SessionUsageData> {
+    let mut scan = SessionUsageScan::default();
+    for line in content.split('\n') {
+        scan.feed(line);
+    }
+    scan.usage()
 }
 
 /// Sum of the tokens the API touched across one subagent transcript's assistant replies, split at
@@ -630,30 +647,25 @@ pub fn subagent_tokens(content: &str, compacted_at_ms: Option<u64>) -> SubagentT
     tokens
 }
 
-/// Collects every background shell launch ID (`toolUseResult.backgroundTaskId`) in the transcript
-/// (present only for Bash run_in_background, not for foreground). Stays lightweight even on huge
-/// transcripts by JSON-parsing only the candidate lines.
-pub fn background_task_ids(content: &str) -> std::collections::HashSet<String> {
-    let mut ids = std::collections::HashSet::new();
-    for line in content.split('\n') {
-        if line.is_empty() || !line.contains("\"backgroundTaskId\"") {
-            continue;
-        }
-        let Some(event) = parse_line(line) else {
-            continue;
-        };
-        if let Some(id) = event
-            .get("toolUseResult")
-            .filter(|r| r.is_object())
-            .and_then(|r| r.get("backgroundTaskId"))
-            .and_then(Value::as_str)
-        {
-            if !id.is_empty() {
-                ids.insert(id.to_string());
-            }
-        }
+/// The background shell launch ID (`toolUseResult.backgroundTaskId`) a transcript line records
+/// (present only for Bash run_in_background, not for foreground). Only candidate lines are
+/// JSON-parsed, so this stays lightweight even on huge transcripts.
+pub fn background_task_id(line: &str) -> Option<String> {
+    if !line.contains("\"backgroundTaskId\"") {
+        return None;
     }
-    ids
+    parse_line(line)?
+        .get("toolUseResult")
+        .filter(|r| r.is_object())
+        .and_then(|r| r.get("backgroundTaskId"))
+        .and_then(Value::as_str)
+        .filter(|id| !id.is_empty())
+        .map(str::to_string)
+}
+
+/// Every [`background_task_id`] in the transcript, deduplicated.
+pub fn background_task_ids(content: &str) -> std::collections::HashSet<String> {
+    content.split('\n').filter_map(background_task_id).collect()
 }
 
 #[cfg(test)]

@@ -114,8 +114,8 @@ impl PollerPorts for PtyPollerPorts {
         self.projects.subagent_transcripts(cwd, sid).await
     }
 
-    async fn lsof_fd_outputs(&self) -> String {
-        self.lsof.fd1_outputs().await
+    async fn lsof_fd_outputs(&self, pids: &[i64]) -> String {
+        self.lsof.fd1_outputs_of(pids).await
     }
 
     async fn background_task_ids(&self, cwd: &str, sid: &str) -> HashSet<String> {
@@ -128,6 +128,10 @@ impl PollerPorts for PtyPollerPorts {
         sid: &str,
     ) -> Option<crate::jsonl::SessionUsageData> {
         self.projects.session_usage(cwd, sid).await
+    }
+
+    fn keep_status_scans(&self, sessions: &[(&str, &str)]) {
+        self.projects.keep_status_scans(sessions.iter().copied());
     }
 
     async fn last_hook_event(&self, sid: &str) -> Option<HookEventAge> {

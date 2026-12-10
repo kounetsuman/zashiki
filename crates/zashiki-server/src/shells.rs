@@ -20,7 +20,7 @@ static OUTPUT_PATH_RE: LazyLock<Regex> = LazyLock::new(|| {
         .expect("static regex is valid")
 });
 
-/// From the machine-readable output of `lsof -F pfn -a -d 1`, extracts the `{sid, task_id}` of
+/// From the machine-readable output of `lsof -F pfn -n -P -w -a -d 1 [-p <pids>]`, extracts the `{sid, task_id}` of
 /// entries whose fd1 points to `<sid>/tasks/<ID>.output`. Entries other than fd1, and non-output
 /// files, are ignored.
 pub fn parse_lsof_fd_outputs(lsof_output: &str) -> Vec<ShellOutput> {
@@ -52,7 +52,7 @@ pub fn parse_lsof_fd_outputs(lsof_output: &str) -> Vec<ShellOutput> {
     outputs
 }
 
-/// From the same `lsof -F pfn -a -d 1` output, the pids whose fd1 is a socket or pipe (macOS lsof names
+/// From the same `lsof -F pfn -n -P -w -a -d 1 [-p <pids>]` output, the pids whose fd1 is a socket or pipe (macOS lsof names
 /// both `->0x…`) rather than a file: the shape of a Monitor's tool shell, whose stdout streams back to
 /// claude.
 pub fn parse_lsof_socket_stdout_pids(lsof_output: &str) -> HashSet<i64> {
