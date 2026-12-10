@@ -156,8 +156,8 @@ export function helpNotNeededReason(prBody: string): string | undefined {
 
 /**
  * Problems that keep a pull request from passing the Help check; empty when it passes.
- * A topic is satisfied when its Help file changed in every locale. Any topic left unsatisfied
- * is accepted only with a `Not needed: <reason>` line in the body's `## Help` section.
+ * A Help topic changed in some locales but not all is always a problem. A topic whose source files
+ * changed must change too, unless the body's `## Help` section has a `Not needed: <reason>` line.
  */
 export function helpDeclarationProblems(input: {
   changedFiles: readonly string[];
@@ -173,6 +173,7 @@ export function helpDeclarationProblems(input: {
       );
     }
   }
+  if (helpNotNeededReason(input.prBody) !== undefined) return problems;
   for (const topicId of topicsWithChangedSources(input.changedFiles)) {
     if (!changedHelp.has(topicId)) {
       problems.push(
@@ -180,7 +181,5 @@ export function helpDeclarationProblems(input: {
       );
     }
   }
-  if (problems.length === 0 || helpNotNeededReason(input.prBody) !== undefined)
-    return [];
   return problems;
 }

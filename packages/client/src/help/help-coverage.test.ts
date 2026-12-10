@@ -84,7 +84,13 @@ describe("helpDeclarationProblems", () => {
   it("accepts a stated reason in the Help section", () => {
     const body = "## Summary\nx\n\n## Help\n- Not needed: internal refactor\n";
     expect(problems([VIEWER_SOURCE], body)).toEqual([]);
-    expect(problems([VIEWER_JA], body)).toEqual([]);
+  });
+
+  it("does not let a stated reason excuse a topic changed in one locale only", () => {
+    const body = "## Help\n- Not needed: internal refactor\n";
+    expect(problems([VIEWER_JA], body)).toEqual([
+      'Help topic "viewer" changed without its en version.',
+    ]);
   });
 
   it("checks each matching topic separately", () => {
