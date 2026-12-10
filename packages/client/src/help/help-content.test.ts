@@ -52,7 +52,9 @@ describe("view-switch shortcuts in the Help", () => {
         const body =
           getHelpTopics(locale).find((t) => t.id === topicId)?.body ?? "";
         for (const def of VIEW_DEFS) {
-          expect(body).toContain(`Ctrl+Alt+${def.shortcutKey.toUpperCase()}`);
+          expect(body).toContain(
+            `\`Ctrl+Alt+${def.shortcutKey.toUpperCase()}\``,
+          );
         }
       });
     }
