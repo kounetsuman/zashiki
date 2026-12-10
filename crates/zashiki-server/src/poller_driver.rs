@@ -97,8 +97,9 @@ async fn evaluate_and_publish<P: PollerPorts>(
 
 /// Start the poller as a long-running task. `interval` ticks immediately on the first cycle (one
 /// evaluation at startup). Uses `MissedTickBehavior::Skip` to avoid pile-ups. `refresh_rx` carries
-/// immediate re-evaluation requests (originating from term.select and session.*); if `reply` is
-/// present, the post-evaluation snapshot is returned, guaranteeing a response to state.refresh.
+/// immediate re-evaluation requests (originating from term.select and session.*); every request
+/// already queued is answered by the same evaluation, and each that carries a `reply` gets the
+/// post-evaluation snapshot, guaranteeing a response to state.refresh.
 pub fn spawn_poller<P: PollerPorts + Send + Sync + 'static>(
     ports: P,
     mut config: PollConfig,
@@ -122,10 +123,14 @@ pub fn spawn_poller<P: PollerPorts + Send + Sync + 'static>(
                     evaluate_and_publish(&mut poller, &ports, &config, &hub).await;
                 }
                 Some(req) = refresh_rx.recv() => {
+                    let mut replies: Vec<_> = req.reply.into_iter().collect();
+                    while let Ok(queued) = refresh_rx.try_recv() {
+                        replies.extend(queued.reply);
+                    }
                     sync_repos(&mut config, &repos);
                     let snapshot = evaluate_and_publish(&mut poller, &ports, &config, &hub).await;
-                    if let Some(reply) = req.reply {
-                        let _ = reply.send(snapshot);
+                    for reply in replies {
+                        let _ = reply.send(snapshot.clone());
                     }
                 }
             }
@@ -140,6 +145,7 @@ mod tests {
     use crate::protocol::ServerMessage;
     use crate::status_poller::{Slices, StateSnapshot, CockpitTerminal, CockpitTerminalPane};
     use std::collections::BTreeMap;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     const SID: &str = "0b6cbc45-83a9-4f2e-9c3d-1a2b3c4d5e6f";
     const RUN_CAPTURE: &str = "✻ Simmering… (esc to interrupt · ctrl+t)";
@@ -148,10 +154,12 @@ mod tests {
         windows: Vec<CockpitTerminal>,
         ps: String,
         capture: String,
+        evaluations: Arc<AtomicUsize>,
     }
 
     impl PollerPorts for FakePorts {
         async fn list_work_windows(&self) -> Vec<CockpitTerminal> {
+            self.evaluations.fetch_add(1, Ordering::SeqCst);
             self.windows.clone()
         }
         async fn capture_pane(&self, _target: &str) -> String {
@@ -170,7 +178,7 @@ mod tests {
         ) -> Vec<zashiki_core::session_state::SubagentTranscript> {
             Vec::new()
         }
-        async fn lsof_fd_outputs(&self) -> String {
+        async fn lsof_fd_outputs(&self, _pids: &[i64]) -> String {
             String::new()
         }
         async fn background_task_ids(
@@ -201,6 +209,7 @@ mod tests {
             }],
             ps: format!("  100    1 -zsh\n  300  100 claude --session-id {SID}\n"),
             capture: RUN_CAPTURE.to_string(),
+            evaluations: Arc::default(),
         }
     }
 
@@ -285,6 +294,41 @@ mod tests {
             .expect("reply within timeout")
             .expect("reply channel open");
         assert_eq!(snapshot.sessions[0].cockpit_terminal_id, "@1");
+        handle.abort();
+    }
+
+    /// Requests queued while a pass runs are answered together by one following pass, so a burst of
+    /// hook POSTs costs one evaluation rather than one each. The interval's first tick is the only
+    /// other pass.
+    #[tokio::test]
+    async fn queued_refresh_requests_share_one_evaluation() {
+        let hub = ControlHub::new(ConfigView::default(), vec![], empty_snapshot());
+        let (refresh_tx, refresh_rx) = mpsc::channel(8);
+        let mut replies = Vec::new();
+        for wants_reply in [true, false, true, true] {
+            let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
+            refresh_tx
+                .send(RefreshRequest { reply: wants_reply.then_some(reply_tx) })
+                .await
+                .unwrap();
+            if wants_reply {
+                replies.push(reply_rx);
+            }
+        }
+        let ports = one_running_window();
+        let evaluations = Arc::clone(&ports.evaluations);
+        let repos =
+            crate::repos::shared_repos(vec!["/repos/charlie".to_string()], Default::default(), Default::default());
+        let handle = spawn_poller(ports, PollConfig { poll_sec: 3600.0, ..config() }, repos, hub, refresh_rx);
+
+        for reply_rx in replies {
+            let snapshot = tokio::time::timeout(Duration::from_secs(5), reply_rx)
+                .await
+                .expect("reply within timeout")
+                .expect("reply channel open");
+            assert_eq!(snapshot.sessions[0].cockpit_terminal_id, "@1");
+        }
+        assert!(evaluations.load(Ordering::SeqCst) <= 2);
         handle.abort();
     }
 
