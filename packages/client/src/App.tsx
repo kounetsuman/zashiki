@@ -149,6 +149,7 @@ import { TabBar } from "./ui/TabBar.js";
 import { TerminalView, type TerminalViewSession } from "./ui/TerminalView.js";
 import { Toaster } from "./ui/Toaster.js";
 import { UpdateBanner } from "./ui/UpdateBanner.js";
+import { UpdateOverlay } from "./ui/UpdateOverlay.js";
 import { UsageLimitWarningDialog } from "./ui/UsageLimitWarningDialog.js";
 import { useAppKeyboardShortcuts } from "./ui/useAppKeyboardShortcuts.js";
 import { useAppTabs } from "./ui/useAppTabs.js";
@@ -2029,6 +2030,7 @@ export function App({
         <ErrorDialog message={lastError} onDismiss={handleDismissError} />
       )}
       {savingMemoForQuit && <QuitSaveOverlay />}
+      {selfUpdate.updating && <UpdateOverlay />}
     </div>
   );
 }

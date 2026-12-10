@@ -4370,6 +4370,42 @@ textarea {
   font-size: 13px;
 }
 
+.update-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: rgba(0, 0, 0, 0.7);
+  cursor: progress;
+}
+
+.update-overlay:focus {
+  outline: none;
+}
+
+.update-overlay .update-overlay-spinner {
+  width: 32px;
+  height: 32px;
+  border-width: 3px;
+  border-top-color: #3794ff;
+  margin-bottom: 8px;
+}
+
+.update-overlay-title {
+  color: #fff;
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.update-overlay-detail {
+  color: #a0a0a0;
+  font-size: 12px;
+}
+
 /* Markdown preview find (issue #545): painted through the CSS Custom Highlight API, so the
  * rendered DOM is never rewritten. Colors mirror the terminal find bar's matches. */
 ::highlight(viewer-find-match) {
