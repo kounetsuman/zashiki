@@ -292,9 +292,7 @@ pub(crate) async fn handle_client_message(
         // close aggregates killpg + reap + deregistration + deleting the kept output, and is idempotent
         // even when absent (the bool is discarded).
         ClientMessage::CockpitTerminalClose { cockpit_terminal_id } => {
-            services.sessions.close(&cockpit_terminal_id).await;
-            services.hub.forget_created(&cockpit_terminal_id);
-            trigger_refresh(services);
+            crate::control_session::close_cockpit_terminal(services, &cockpit_terminal_id).await;
             true
         }
         ClientMessage::CockpitTerminalRestart { cockpit_terminal_id } => {

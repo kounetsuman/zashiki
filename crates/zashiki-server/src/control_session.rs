@@ -381,6 +381,14 @@ pub(crate) async fn restart_in_place(
     RestartOutcome::Restarted
 }
 
+/// Closes a Cockpit Terminal for good. Its created row is withdrawn first: the process leaves the
+/// registry before its exit grace ends, and a pass in between would otherwise publish the row again.
+pub(crate) async fn close_cockpit_terminal(services: &ControlServices, cockpit_terminal_id: &str) {
+    services.hub.forget_created(cockpit_terminal_id);
+    services.sessions.close(cockpit_terminal_id).await;
+    trigger_refresh(services);
+}
+
 /// The row a just-created terminal shows until a status pass reads it: launched, nothing known yet.
 fn created_row(
     cockpit_terminal_id: &str,
@@ -517,6 +525,30 @@ mod tests {
             claude_settings: None,
             app_version: None,
         }
+    }
+
+    /// The process is given a grace to exit after it leaves the registry, and a pass in that grace
+    /// no longer lists it. Its created row must already be gone by then, or the pass brings it back.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn closing_a_created_terminal_withdraws_its_row_before_the_process_is_gone() {
+        let services = services(Arc::new(SessionRegistry::new()));
+        services
+            .sessions
+            .create_with_meta(SID.to_string(), sleep_cfg(), meta())
+            .await
+            .unwrap();
+        services.hub.publish_created(created_row(SID, "work", "/tmp", &[]));
+
+        let ((), state_during_grace) = tokio::join!(close_cockpit_terminal(&services, SID), async {
+            while services.sessions.get(SID).await.is_some() {
+                tokio::task::yield_now().await;
+            }
+            services.hub.publish_snapshot(empty_snapshot());
+            services.hub.reported_state(SID)
+        });
+
+        assert_eq!(state_during_grace, None);
     }
 
     /// A restart replaces the process while the registration keeps its id, which is what lets the
