@@ -381,7 +381,6 @@ pub(crate) async fn restart_in_place(
     RestartOutcome::Restarted
 }
 
-/// The last segment of a path (org name / window name).
 /// The row a just-created terminal shows until a status pass reads it: launched, nothing known yet.
 fn created_row(
     cockpit_terminal_id: &str,
@@ -413,6 +412,7 @@ fn created_row(
     }
 }
 
+/// The last segment of a path (org name / window name).
 fn basename(path: &str) -> String {
     path.split('/')
         .rfind(|s| !s.is_empty())
