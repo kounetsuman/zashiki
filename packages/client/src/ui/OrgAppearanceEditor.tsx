@@ -63,6 +63,7 @@ export function OrgAppearanceEditor({
           <li key={org} className="settings-org-appearance-row">
             <span
               className="settings-org-appearance-name"
+              title={name}
               style={{ color: resolveOrgColor(org, colors) }}
             >
               {name}

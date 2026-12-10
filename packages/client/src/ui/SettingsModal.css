@@ -20,11 +20,16 @@
 }
 
 .settings-org-appearance-name {
+  flex: 0 1 200px;
   min-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-weight: 600;
 }
 
 .settings-org-appearance-row .settings-org-color {
+  flex-shrink: 0;
   width: 32px;
   height: 24px;
   padding: 0;
