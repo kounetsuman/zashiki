@@ -207,6 +207,11 @@ impl StatusPoller {
         self.last_pid.retain(|id, _| live.contains(id.as_str()));
         self.last_sid.retain(|id, _| live.contains(id.as_str()));
         self.remembered_sid.retain(|id, _| live.contains(id.as_str()));
+        let claude_sessions: Vec<(&str, &str)> = sessions
+            .iter()
+            .filter_map(|s| Some((s.cwd.as_deref()?, s.sid.as_deref()?)))
+            .collect();
+        ports.keep_status_scans(&claude_sessions);
 
         let snapshot = StateSnapshot {
             orgs: build_orgs(&config.repos_roots, &sessions),
@@ -613,6 +618,7 @@ mod tests {
         active_models: HashMap<String, ModelReading>,
         reported_sessions: HashMap<(String, i64), String>,
         remembered_sessions: std::sync::Mutex<Vec<(String, String)>>,
+        kept_status_scans: std::sync::Mutex<Vec<Vec<(String, String)>>>,
     }
 
     impl PollerPorts for FakePorts {
@@ -694,6 +700,14 @@ mod tests {
             self.reported_sessions
                 .get(&(cockpit_terminal_id.to_string(), claude_pid))
                 .cloned()
+        }
+        fn keep_status_scans(&self, sessions: &[(&str, &str)]) {
+            self.kept_status_scans.lock().unwrap().push(
+                sessions
+                    .iter()
+                    .map(|(cwd, sid)| (cwd.to_string(), sid.to_string()))
+                    .collect(),
+            );
         }
     }
 
@@ -820,6 +834,27 @@ mod tests {
         let (snap, _) = poller.evaluate(&ports, &config()).await;
         assert_eq!(snap.sessions[0].model.as_deref(), Some("claude-opus-5[1m]"));
         assert!(snap.sessions[0].usage.is_none());
+    }
+
+    /// Transcript read progress is kept only for the Claude Sessions of the terminals still listed.
+    #[tokio::test]
+    async fn status_scans_are_kept_for_the_listed_claude_sessions_only() {
+        let cwd = "/repos/charlie/app";
+        let ports = FakePorts {
+            windows: vec![
+                window("@1", "work", vec![pane("%1", 100, 0, cwd)]),
+                window("@2", "shell", vec![pane("%2", 200, 0, cwd)]),
+            ],
+            ps: format!("{}  200    1 -zsh\n", ps_with_claude(100)),
+            captures: HashMap::from([("%1".to_string(), RUN_CAPTURE.to_string())]),
+            ..Default::default()
+        };
+        let mut poller = StatusPoller::new();
+        poller.evaluate(&ports, &config()).await;
+        assert_eq!(
+            *ports.kept_status_scans.lock().unwrap(),
+            vec![vec![(cwd.to_string(), SID.to_string())]]
+        );
     }
 
     /// A report newer than the last reply outranks the transcript: the user switched model and the

@@ -90,6 +90,10 @@ pub trait PollerPorts {
     /// The set of `toolUseResult.backgroundTaskId` in the transcript (separates bg shells from fg).
     fn background_task_ids(&self, cwd: &str, sid: &str)
         -> impl Future<Output = HashSet<String>> + Send;
+    /// Forgets how far the transcripts of every Claude Session but these `(cwd, sid)` pairs were read
+    /// for `session_usage` and `background_task_ids`. Defaulted to nothing so stubs that keep no read
+    /// progress need not implement it.
+    fn keep_status_scans(&self, _sessions: &[(&str, &str)]) {}
     /// Token/timing rollup for the status footer (None when there is no readable transcript).
     /// Defaulted to None so stubs that do not exercise the footer need not implement it.
     fn session_usage(

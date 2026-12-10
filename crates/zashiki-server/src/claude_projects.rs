@@ -13,9 +13,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::background_tasks::{BackgroundTaskScan, TaskRecord};
 use crate::jsonl::{
-    background_task_ids, claude_project_dir_name, session_usage, subagent_tokens, SessionUsageData,
-    SubagentTokens,
-    TitleScan, user_prompt_ms, TranscriptTitle,
+    background_task_id, claude_project_dir_name, subagent_tokens, SessionUsageData,
+    SessionUsageScan, SubagentTokens, TitleScan, user_prompt_ms, TranscriptTitle,
 };
 use crate::protocol::{ConversationItem, SessionEvent, SessionLink};
 use crate::session_links::session_links;
@@ -52,12 +51,18 @@ struct TitleProgress {
 type TitleScans = Arc<Mutex<HashMap<PathBuf, TitleProgress>>>;
 
 /// How far a transcript has been scanned, and what its lines added up to; the next pass resumes at
-/// `offset`.
+/// `offset`. `tail` holds the bytes just before `offset`, so a transcript rewritten with other
+/// content is read from the start again rather than resumed mid-way.
 #[derive(Default)]
 struct ScanProgress<S> {
     offset: u64,
+    tail: Vec<u8>,
     scan: S,
 }
+
+/// How many bytes before the resume offset are compared to tell an appended transcript from a
+/// rewritten one.
+const SCAN_TAIL_BYTES: usize = 64;
 
 type LineScans<S> = Arc<Mutex<HashMap<PathBuf, ScanProgress<S>>>>;
 
@@ -133,6 +138,8 @@ pub struct ClaudeProjectsAdapter {
     title_scans: TitleScans,
     task_scans: LineScans<BackgroundTaskScan>,
     prompt_scans: LineScans<Option<u64>>,
+    usage_scans: LineScans<SessionUsageScan>,
+    task_id_scans: LineScans<HashSet<String>>,
     link_cache: TranscriptCache<Vec<SessionLink>>,
     stats_cache: TranscriptCache<Vec<SessionEvent>>,
     conversation_cache: TranscriptCache<Arc<Vec<ConversationItem>>>,
@@ -166,6 +173,8 @@ impl ClaudeProjectsAdapter {
             title_scans: TitleScans::default(),
             task_scans: LineScans::default(),
             prompt_scans: LineScans::default(),
+            usage_scans: LineScans::default(),
+            task_id_scans: LineScans::default(),
             link_cache: TranscriptCache::default(),
             stats_cache: TranscriptCache::default(),
             conversation_cache: Arc::new(Mutex::new(TranscriptCacheEntries::holding(CONVERSATION_CACHE_CAPACITY))),
@@ -221,17 +230,18 @@ impl ClaudeProjectsAdapter {
     }
 
     /// Token/timing rollup for the session status footer (None when the file is missing/unreadable or
-    /// has no timestamped event). Like `background_task_ids`, it reads the whole file: session totals
-    /// need every assistant `usage`, not just the tail slice. Bytes are decoded leniently, as they are
-    /// everywhere else here: a poll can land mid-append, in the middle of a multi-byte character, and
-    /// a whole footer of dashes is a poor answer to one split character.
+    /// has no timestamped event). Session totals need every assistant `usage`, not just the tail
+    /// slice, so the whole transcript is folded, reading only what was appended since the previous
+    /// call for the same transcript.
     pub async fn session_usage(&self, cwd: &str, sid: &str) -> Option<SessionUsageData> {
         let project_dir = self.root_dir.join(claude_project_dir_name(cwd));
         let path = project_dir.join(format!("{sid}.jsonl"));
         let subagents_dir = project_dir.join(sid).join("subagents");
         let totals = Arc::clone(&self.subagent_totals);
+        let scans = Arc::clone(&self.usage_scans);
         tokio::task::spawn_blocking(move || {
-            let mut data = session_usage(&String::from_utf8_lossy(&fs::read(&path).ok()?))?;
+            let mut data =
+                scan_appended_lines_sync(&path, &scans, SessionUsageScan::feed, SessionUsageScan::usage)??;
             let compacted_at_ms = data.before_compaction.map(|b| b.compacted_at_ms);
             let tokens = subagent_tokens_sync(&subagents_dir, compacted_at_ms, &totals);
             data.subagent_tokens = tokens.since_compaction;
@@ -296,6 +306,13 @@ impl ClaudeProjectsAdapter {
         self.keep_scans(&self.prompt_scans, sessions);
     }
 
+    /// Drops the saved session usage and background task id read progress of every transcript but
+    /// these `(cwd, sid)` pairs.
+    pub fn keep_status_scans<'a>(&self, sessions: impl IntoIterator<Item = (&'a str, &'a str)> + Clone) {
+        self.keep_scans(&self.usage_scans, sessions.clone());
+        self.keep_scans(&self.task_id_scans, sessions);
+    }
+
     fn keep_scans<'a, S>(&self, scans: &LineScans<S>, sessions: impl IntoIterator<Item = (&'a str, &'a str)>) {
         let keep: HashSet<PathBuf> = sessions
             .into_iter()
@@ -345,19 +362,25 @@ impl ClaudeProjectsAdapter {
     }
 
     /// The set of `toolUseResult.backgroundTaskId` in the transcript (empty when the file is missing
-    /// or has none). Unlike `read_slices`, this reads the whole file: a still-live background shell
-    /// may have been launched far from the tail, so its launch line must not be sliced away.
+    /// or has none). Unlike `read_slices`, this covers the whole file: a still-live background shell
+    /// may have been launched far from the tail, so its launch line must not be sliced away. Reads
+    /// only what was appended since the previous call for the same transcript.
     pub async fn background_task_ids(&self, cwd: &str, sid: &str) -> HashSet<String> {
-        let path = self
-            .root_dir
-            .join(claude_project_dir_name(cwd))
-            .join(format!("{sid}.jsonl"));
-        tokio::task::spawn_blocking(move || match fs::read(&path) {
-            Ok(bytes) => background_task_ids(&String::from_utf8_lossy(&bytes)),
-            Err(_) => HashSet::new(),
+        let path = self.transcript_path(cwd, sid);
+        let scans = Arc::clone(&self.task_id_scans);
+        tokio::task::spawn_blocking(move || {
+            scan_appended_lines_sync(&path, &scans, remember_background_task_id, HashSet::clone)
         })
         .await
+        .ok()
+        .flatten()
         .unwrap_or_default()
+    }
+}
+
+fn remember_background_task_id(ids: &mut HashSet<String>, line: &str) {
+    if let Some(id) = background_task_id(line) {
+        ids.insert(id);
     }
 }
 
@@ -368,20 +391,21 @@ fn remember_latest_prompt(last: &mut Option<u64>, line: &str) {
 }
 
 /// Feeds `feed` the complete lines appended to `path` since the previous call and returns `result` of
-/// everything fed so far (None when the file cannot be opened).
+/// everything fed so far (None when the file cannot be opened). A file that shrank, or whose bytes
+/// before the saved offset changed, is fed again from its start.
 fn scan_appended_lines_sync<S: Default, T>(
     path: &Path,
     scans: &Mutex<HashMap<PathBuf, ScanProgress<S>>>,
     feed: impl Fn(&mut S, &str),
     result: impl FnOnce(&S) -> T,
 ) -> Option<T> {
-    let file = fs::File::open(path).ok()?;
+    let mut file = fs::File::open(path).ok()?;
     let len = file.metadata().map(|m| m.len()).unwrap_or(0);
     let mut progress = scans
         .lock()
         .ok()
         .and_then(|mut scans| scans.remove(path))
-        .filter(|p| p.offset <= len)
+        .filter(|p| p.offset <= len && ends_with_tail(&mut file, p.offset, &p.tail))
         .unwrap_or_default();
     let mut reader = BufReader::new(file);
     let mut buf = Vec::new();
@@ -395,6 +419,7 @@ fn scan_appended_lines_sync<S: Default, T>(
                 break;
             }
             progress.offset += read as u64;
+            progress.tail = buf[buf.len().saturating_sub(SCAN_TAIL_BYTES)..].to_vec();
             feed(&mut progress.scan, String::from_utf8_lossy(&buf).trim_end_matches(['\r', '\n']));
         }
     }
@@ -403,6 +428,15 @@ fn scan_appended_lines_sync<S: Default, T>(
         scans.insert(path.to_path_buf(), progress);
     }
     Some(value)
+}
+
+/// Whether the bytes of `file` just before `offset` are `tail`.
+fn ends_with_tail(file: &mut fs::File, offset: u64, tail: &[u8]) -> bool {
+    let Some(start) = offset.checked_sub(tail.len() as u64) else {
+        return false;
+    };
+    let mut found = vec![0; tail.len()];
+    file.seek(SeekFrom::Start(start)).is_ok() && file.read_exact(&mut found).is_ok() && found == tail
 }
 
 fn read_cached_sync<T: Clone + Default>(
@@ -792,6 +826,138 @@ mod tests {
         adapter.keep_prompt_scans([(CWD, SID)]);
         let kept: Vec<PathBuf> = adapter.prompt_scans.lock().unwrap().keys().cloned().collect();
         assert_eq!(kept, vec![adapter.transcript_path(CWD, SID)]);
+    }
+
+    fn usage_reply_at(ts: &str, tokens: u64) -> String {
+        format!(
+            "{{\"type\":\"assistant\",\"timestamp\":\"{ts}\",\"message\":{{\"usage\":{{\"input_tokens\":{tokens}}}}}}}\n"
+        )
+    }
+
+    fn compaction_at(ts: &str) -> String {
+        format!("{{\"type\":\"system\",\"subtype\":\"compact_boundary\",\"timestamp\":\"{ts}\"}}\n")
+    }
+
+    fn task_launch(id: &str) -> String {
+        format!("{{\"type\":\"user\",\"toolUseResult\":{{\"backgroundTaskId\":\"{id}\"}}}}\n")
+    }
+
+    #[tokio::test]
+    async fn session_usage_resumes_after_appended_lines_and_matches_the_whole_transcript() {
+        let tmp = tempfile::tempdir().unwrap();
+        let lines = [
+            prompt_at("2000-01-01T00:00:00Z", "go"),
+            usage_reply_at("2000-01-01T00:00:05Z", 10),
+            compaction_at("2000-01-01T01:00:00Z"),
+            prompt_at("2000-01-01T01:00:10Z", "again"),
+            usage_reply_at("2000-01-01T01:00:15Z", 7),
+        ];
+        let path = write_jsonl(tmp.path(), SID, "", BASE_SEC);
+        let adapter = ClaudeProjectsAdapter::new(tmp.path().to_path_buf());
+        let mut written = String::new();
+        for line in &lines {
+            written.push_str(line);
+            fs::write(&path, &written).unwrap();
+            assert_eq!(
+                adapter.session_usage(CWD, SID).await,
+                crate::jsonl::session_usage(&written),
+            );
+        }
+        let u = adapter.session_usage(CWD, SID).await.unwrap();
+        assert_eq!(u.session_tokens, 7);
+        assert_eq!(u.before_compaction.unwrap().session_tokens, 10);
+    }
+
+    #[tokio::test]
+    async fn session_usage_holds_a_partial_line_until_it_is_complete() {
+        let tmp = tempfile::tempdir().unwrap();
+        let first = usage_reply_at("2000-01-01T00:00:05Z", 10);
+        let second = usage_reply_at("2000-01-01T00:00:06Z", 4);
+        let path = write_jsonl(tmp.path(), SID, &format!("{first}{}", &second[..30]), BASE_SEC);
+        let adapter = ClaudeProjectsAdapter::new(tmp.path().to_path_buf());
+        assert_eq!(adapter.session_usage(CWD, SID).await.unwrap().session_tokens, 10);
+
+        fs::write(&path, format!("{first}{second}")).unwrap();
+        assert_eq!(adapter.session_usage(CWD, SID).await.unwrap().session_tokens, 14);
+    }
+
+    #[tokio::test]
+    async fn session_usage_reads_from_the_start_again_when_the_transcript_shrank() {
+        let tmp = tempfile::tempdir().unwrap();
+        let long = format!(
+            "{}{}",
+            usage_reply_at("2000-01-01T00:00:05Z", 10),
+            usage_reply_at("2000-01-01T00:00:06Z", 20),
+        );
+        let path = write_jsonl(tmp.path(), SID, &long, BASE_SEC);
+        let adapter = ClaudeProjectsAdapter::new(tmp.path().to_path_buf());
+        assert_eq!(adapter.session_usage(CWD, SID).await.unwrap().session_tokens, 30);
+
+        fs::write(&path, usage_reply_at("2000-01-01T00:00:07Z", 3)).unwrap();
+        assert_eq!(adapter.session_usage(CWD, SID).await.unwrap().session_tokens, 3);
+    }
+
+    #[tokio::test]
+    async fn session_usage_reads_from_the_start_again_when_the_transcript_was_replaced_by_a_longer_one() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = write_jsonl(tmp.path(), SID, &usage_reply_at("2000-01-01T00:00:05Z", 10), BASE_SEC);
+        let adapter = ClaudeProjectsAdapter::new(tmp.path().to_path_buf());
+        assert_eq!(adapter.session_usage(CWD, SID).await.unwrap().session_tokens, 10);
+
+        let replaced = format!(
+            "{}{}",
+            usage_reply_at("2000-01-01T00:00:05Z", 90),
+            usage_reply_at("2000-01-01T00:00:06Z", 2),
+        );
+        fs::write(&path, &replaced).unwrap();
+        assert_eq!(adapter.session_usage(CWD, SID).await.unwrap().session_tokens, 92);
+    }
+
+    #[tokio::test]
+    async fn background_task_ids_resume_after_appended_lines_and_hold_a_partial_line() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (first, second) = (task_launch("b1"), task_launch("b2"));
+        let path = write_jsonl(tmp.path(), SID, &format!("{first}{}", &second[..20]), BASE_SEC);
+        let adapter = ClaudeProjectsAdapter::new(tmp.path().to_path_buf());
+        assert_eq!(adapter.background_task_ids(CWD, SID).await, HashSet::from(["b1".to_string()]));
+
+        fs::write(&path, format!("{first}{second}")).unwrap();
+        assert_eq!(
+            adapter.background_task_ids(CWD, SID).await,
+            HashSet::from(["b1".to_string(), "b2".to_string()])
+        );
+    }
+
+    #[tokio::test]
+    async fn background_task_ids_read_from_the_start_again_when_the_transcript_was_replaced() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = write_jsonl(tmp.path(), SID, &task_launch("b1"), BASE_SEC);
+        let adapter = ClaudeProjectsAdapter::new(tmp.path().to_path_buf());
+        assert_eq!(adapter.background_task_ids(CWD, SID).await, HashSet::from(["b1".to_string()]));
+
+        fs::write(&path, format!("{}{}", task_launch("c1"), task_launch("c2"))).unwrap();
+        assert_eq!(
+            adapter.background_task_ids(CWD, SID).await,
+            HashSet::from(["c1".to_string(), "c2".to_string()])
+        );
+    }
+
+    #[tokio::test]
+    async fn status_scans_of_sessions_no_longer_listed_are_dropped() {
+        let tmp = tempfile::tempdir().unwrap();
+        write_jsonl(tmp.path(), SID, "", BASE_SEC);
+        write_jsonl(tmp.path(), "other-sid", "", BASE_SEC);
+        let adapter = ClaudeProjectsAdapter::new(tmp.path().to_path_buf());
+        for sid in [SID, "other-sid"] {
+            adapter.session_usage(CWD, sid).await;
+            adapter.background_task_ids(CWD, sid).await;
+        }
+        adapter.keep_status_scans([(CWD, SID)]);
+        let expected = vec![adapter.transcript_path(CWD, SID)];
+        let usage_kept: Vec<PathBuf> = adapter.usage_scans.lock().unwrap().keys().cloned().collect();
+        let task_id_kept: Vec<PathBuf> = adapter.task_id_scans.lock().unwrap().keys().cloned().collect();
+        assert_eq!(usage_kept, expected);
+        assert_eq!(task_id_kept, expected);
     }
 
     fn link_line(url: &str) -> String {
@@ -1375,6 +1541,8 @@ mod tests {
             title_scans: TitleScans::default(),
             task_scans: LineScans::default(),
             prompt_scans: LineScans::default(),
+            usage_scans: LineScans::default(),
+            task_id_scans: LineScans::default(),
             link_cache: TranscriptCache::default(),
             stats_cache: TranscriptCache::default(),
             conversation_cache: TranscriptCache::default(),

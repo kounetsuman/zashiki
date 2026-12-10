@@ -130,6 +130,10 @@ impl PollerPorts for PtyPollerPorts {
         self.projects.session_usage(cwd, sid).await
     }
 
+    fn keep_status_scans(&self, sessions: &[(&str, &str)]) {
+        self.projects.keep_status_scans(sessions.iter().copied());
+    }
+
     async fn last_hook_event(&self, sid: &str) -> Option<HookEventAge> {
         self.hook_events.get(sid, now_ms())
     }
