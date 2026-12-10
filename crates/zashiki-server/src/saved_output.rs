@@ -44,7 +44,7 @@ impl SavedOutput {
 
     /// Removes the terminal's files, for a terminal closed for good.
     pub fn delete(&self) {
-        for path in [&self.out, &self.prev] {
+        for path in [&self.out, &self.prev, &self.out.with_extension("tmp"), &self.prev.with_extension("tmp")] {
             if let Err(e) = fs::remove_file(path) {
                 if e.kind() != io::ErrorKind::NotFound {
                     tracing::warn!("zashiki-server: 端末の出力の保存ファイルを消せませんでした: {e}");
@@ -100,26 +100,38 @@ impl Writer {
 
 fn run(saved: SavedOutput, jobs: Receiver<Job>) {
     let mut file = OpenOptions::new().append(true).create(true).open(&saved.out);
+    // Logged once per run of failures: a full disk would otherwise log every chunk of output.
+    let mut failing = false;
     for job in jobs {
         let result = match job {
             Job::Append(bytes) => file
                 .as_mut()
                 .map_err(|e| io::Error::new(e.kind(), e.to_string()))
                 .and_then(|f| f.write_all(&bytes)),
-            Job::KeepInFront(kept) => keep_in_front(&saved, &kept).map(|reopened| file = Ok(reopened)),
+            Job::KeepInFront(kept) => {
+                let joined = keep_in_front(&saved, &kept);
+                // Whatever happened, the old handle may now point at a replaced file.
+                file = OpenOptions::new().append(true).create(true).open(&saved.out);
+                joined
+            }
         };
-        if let Err(e) = result {
-            tracing::warn!("zashiki-server: 端末の出力を保存できませんでした: {e}");
+        match result {
+            Err(e) if !failing => {
+                failing = true;
+                tracing::warn!("zashiki-server: 端末の出力を保存できませんでした: {e}");
+            }
+            Err(_) => {}
+            Ok(()) => failing = false,
         }
     }
 }
 
-fn keep_in_front(saved: &SavedOutput, kept: &[u8]) -> io::Result<File> {
+fn keep_in_front(saved: &SavedOutput, kept: &[u8]) -> io::Result<()> {
     let mut joined = kept.to_vec();
     joined.extend_from_slice(&read_or_empty(&saved.out)?);
     write_replacing(&saved.out, &joined)?;
     let _ = fs::remove_file(&saved.prev);
-    OpenOptions::new().append(true).open(&saved.out)
+    Ok(())
 }
 
 #[cfg(test)]
