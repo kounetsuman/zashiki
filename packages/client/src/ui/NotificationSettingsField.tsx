@@ -1,4 +1,6 @@
 import {
+  MAX_VISIBLE_TOASTS_MAX,
+  MAX_VISIBLE_TOASTS_MIN,
   NOTIFY_CATEGORIES,
   type NotificationSettings,
   type NotifyCategory,
@@ -11,6 +13,11 @@ import { useTranslation } from "react-i18next";
 
 import { playNotifySound } from "../lib/notify-sound.js";
 
+const MAX_VISIBLE_TOASTS_CHOICES = Array.from(
+  { length: MAX_VISIBLE_TOASTS_MAX - MAX_VISIBLE_TOASTS_MIN + 1 },
+  (_, i) => MAX_VISIBLE_TOASTS_MIN + i,
+);
+
 export interface NotificationSettingsFieldProps {
   value: NotificationSettings;
   /** Persist the whole settings object (the server re-broadcasts it via config.sync). */
@@ -20,9 +27,9 @@ export interface NotificationSettingsFieldProps {
 }
 
 /**
- * The notifications section of SETTINGS: a master switch; per category an independent "show" toggle,
- * "sound" toggle, and sound-preset picker; and a preview strip to audition every preset. Category
- * rows are inert while the master is off. Each change persists the whole settings object immediately
+ * The notifications section of SETTINGS: a master switch; how many toasts show at once; per category
+ * an independent "show" toggle, "sound" toggle, and sound-preset picker; and a preview strip to
+ * audition every preset. Everything but the preview is inert while the master is off. Each change persists the whole settings object immediately
  * (no Save button), matching the other live toggles. Preview plays regardless of the switches.
  */
 export function NotificationSettingsField({
@@ -57,6 +64,25 @@ export function NotificationSettingsField({
         <span className="settings-label">
           {t("settings.notificationsMaster")}
         </span>
+      </label>
+      <label className="notifications-max-visible-toasts">
+        <span className="settings-label">
+          {t("settings.notificationsMaxVisibleToasts")}
+        </span>
+        <select
+          className="settings-select notifications-max-visible-toasts-select"
+          value={value.maxVisibleToasts}
+          disabled={!value.enabled}
+          onChange={(e) =>
+            onChange({ ...value, maxVisibleToasts: Number(e.target.value) })
+          }
+        >
+          {MAX_VISIBLE_TOASTS_CHOICES.map((count) => (
+            <option key={count} value={count}>
+              {count}
+            </option>
+          ))}
+        </select>
       </label>
       <div className="notifications-grid">
         <span />

@@ -247,6 +247,19 @@
   filter: brightness(1.08);
 }
 
+.notifications-max-visible-toasts {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+@media (any-pointer: coarse) {
+  .notifications-max-visible-toasts-select {
+    font-size: 16px;
+  }
+}
+
 .notifications-grid {
   display: grid;
   grid-template-columns: 1fr auto auto auto;

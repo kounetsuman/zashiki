@@ -28,7 +28,7 @@ function settings(
       },
     ]),
   ) as Record<NotifyCategory, NotifyCategoryPref>;
-  return { enabled, categories };
+  return { ...DEFAULT_NOTIFICATION_SETTINGS, enabled, categories };
 }
 
 interface CreatedNotification extends NotificationLike {

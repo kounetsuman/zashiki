@@ -18,7 +18,7 @@ use crate::control::{ConfigView, ControlHub};
 use crate::protocol::{
     DashboardFrequency, DashboardSettings, DashboardShowOn, ElapsedBands, FileSizeLimits,
     FooterBand, FooterThresholds, NotificationSettings, NotifyCategories, NotifyCategoryPref, SoundPreset,
-    LiveTerminalMemoryPercent, TokenBands, UsageBands,
+    LiveTerminalMemoryPercent, MaxVisibleToasts, TokenBands, UsageBands,
 };
 
 /// Polling interval for config watching.
@@ -74,9 +74,14 @@ fn parse_live_terminal_memory_percent(
     obj: Option<&serde_json::Map<String, serde_json::Value>>,
 ) -> LiveTerminalMemoryPercent {
     obj.and_then(|o| o.get("liveTerminalMemoryPercent"))
-        .and_then(|v| v.as_i64().or_else(|| v.as_u64().map(|_| i64::MAX)))
+        .and_then(whole_number_saturating)
         .map(LiveTerminalMemoryPercent::clamped)
         .unwrap_or_default()
+}
+
+/// A JSON whole number as i64, saturating one too large for i64; `None` for anything else.
+fn whole_number_saturating(v: &serde_json::Value) -> Option<i64> {
+    v.as_i64().or_else(|| v.as_u64().map(|_| i64::MAX))
 }
 
 /// Parse `fileSizeLimits`. A size that is not a whole number of bytes in range falls back on its
@@ -175,6 +180,11 @@ fn parse_notifications(
             shell_start: read_pref(cats, "shellStart", d.categories.shell_start),
             shell_end: read_pref(cats, "shellEnd", d.categories.shell_end),
         },
+        max_visible_toasts: node
+            .and_then(|o| o.get("maxVisibleToasts"))
+            .and_then(whole_number_saturating)
+            .map(MaxVisibleToasts::clamped)
+            .unwrap_or_default(),
     }
 }
 
@@ -421,6 +431,32 @@ mod tests {
     }
 
     #[test]
+    fn parse_notifications_max_visible_toasts_defaults_to_3_and_clamps_whole_numbers() {
+        let max = |v: serde_json::Value| {
+            parse(json!({ "notifications": { "enabled": false, "maxVisibleToasts": v } }))
+                .notifications
+                .max_visible_toasts
+                .get()
+        };
+        assert_eq!(parse(json!({})).notifications.max_visible_toasts.get(), 3);
+        assert_eq!(
+            parse(json!({ "notifications": { "enabled": true } })).notifications.max_visible_toasts.get(),
+            3
+        );
+        assert_eq!(max(json!(3)), 3);
+        assert_eq!(max(json!(7)), 7);
+        assert_eq!(max(json!(10)), 10);
+        assert_eq!(max(json!(2)), 3);
+        assert_eq!(max(json!(-5)), 3);
+        assert_eq!(max(json!(11)), 10);
+        assert_eq!(max(json!(u64::MAX)), 10);
+        assert_eq!(max(json!(4.5)), 3);
+        assert_eq!(max(json!("5")), 3);
+        assert_eq!(max(json!(null)), 3);
+        assert_eq!(max(json!(true)), 3);
+    }
+
+    #[test]
     fn parse_notifications_explicit_block_wins_over_legacy() {
         let n = parse(json!({"notifySound": false, "notifications": {"enabled": true}})).notifications;
         assert!(n.enabled);
@@ -643,7 +679,11 @@ mod tests {
             },
             ..Default::default()
         };
-        let settings = NotificationSettings { enabled: false, categories };
+        let settings = NotificationSettings {
+            enabled: false,
+            categories,
+            max_visible_toasts: MaxVisibleToasts::clamped(8),
+        };
         write_config_notifications(&path, &settings).unwrap();
 
         let c = read_config(&path);

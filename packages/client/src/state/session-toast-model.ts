@@ -15,9 +15,6 @@ export interface SessionToast {
   title: string | null;
 }
 
-/** Toasts shown at once; extras stay queued and surface as visible ones are dismissed. */
-export const SESSION_TOAST_MAX = 5;
-
 /** Upsert by cockpitTerminalId, moving the (possibly updated) toast to the front. Newest first. */
 export function upsertSessionToast(
   list: readonly SessionToast[],
@@ -46,10 +43,10 @@ export function pruneClosedSessionToasts(
   return next.length === list.length ? (list as SessionToast[]) : next;
 }
 
-/** The capped, newest-first slice currently shown. */
+/** The capped, newest-first slice currently shown; extras stay queued until visible ones clear. */
 export function visibleSessionToasts(
   list: readonly SessionToast[],
-  max: number = SESSION_TOAST_MAX,
+  max: number,
 ): SessionToast[] {
   return list.slice(0, max);
 }

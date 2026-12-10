@@ -6,6 +6,7 @@ import {
   DEFAULT_FILE_SIZE_LIMITS,
   DEFAULT_FOOTER_THRESHOLDS,
   DEFAULT_LIVE_TERMINAL_MEMORY_PERCENT,
+  DEFAULT_MAX_VISIBLE_TOASTS,
   DEFAULT_NOTIFICATION_SETTINGS,
   DEFAULT_STARTUP_CONFIG,
   dashboardSettingsSchema,
@@ -211,6 +212,39 @@ describe("notificationSettingsSchema", () => {
     expect(result.categories.done.soundType).toBe(
       DEFAULT_NOTIFICATION_SETTINGS.categories.done.soundType,
     );
+  });
+
+  describe("maxVisibleToasts", () => {
+    const maxVisibleToasts = (value: unknown) =>
+      parse({ maxVisibleToasts: value }).maxVisibleToasts;
+
+    it("is 3 when absent (configs saved before the setting existed)", () => {
+      expect(DEFAULT_MAX_VISIBLE_TOASTS).toBe(3);
+      expect(parse({ enabled: true }).maxVisibleToasts).toBe(3);
+      expect(parse(undefined).maxVisibleToasts).toBe(3);
+    });
+
+    it("keeps whole numbers from 3 to 10", () => {
+      expect(maxVisibleToasts(3)).toBe(3);
+      expect(maxVisibleToasts(7)).toBe(7);
+      expect(maxVisibleToasts(10)).toBe(10);
+    });
+
+    it("clamps whole numbers outside 3 to 10 into that range", () => {
+      expect(maxVisibleToasts(2)).toBe(3);
+      expect(maxVisibleToasts(0)).toBe(3);
+      expect(maxVisibleToasts(-5)).toBe(3);
+      expect(maxVisibleToasts(11)).toBe(10);
+      expect(maxVisibleToasts(1000)).toBe(10);
+    });
+
+    it("falls back to 3 for malformed values, keeping the other settings", () => {
+      for (const value of [null, "5", 4.5, Number.NaN, true, {}]) {
+        const result = parse({ enabled: false, maxVisibleToasts: value });
+        expect(result.maxVisibleToasts).toBe(3);
+        expect(result.enabled).toBe(false);
+      }
+    });
   });
 });
 

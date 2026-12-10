@@ -480,6 +480,7 @@
     "memoEnabled": "メモタブを表示",
     "notifications": "アクティビティ",
     "notificationsMaster": "通知を有効にする",
+    "notificationsMaxVisibleToasts": "同時に表示する通知の最大件数",
     "notificationsShow": "通知",
     "notificationsSound": "音",
     "notificationsSoundType": "音の種類",

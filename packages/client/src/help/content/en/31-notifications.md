@@ -4,6 +4,7 @@ Use the 🔔 (notification) icon at the far right of the footer to check message
 
 - Clicking the icon opens the **NOTIFICATION view**, which lists notifications newest first. Opening the view marks unread items as read.
 - New notifications also appear briefly as a **toast** at the bottom right of the screen. They remain in the list after the toast disappears.
+- Claude Code events such as awaiting response or done appear at the top right as **toasts you can click to jump to that terminal**. Choose how many show at once (3–10, default 3) with "Notifications shown at once (max)" in SETTINGS > Activity. Any extras appear as the visible ones clear.
 - Dismissible notifications can be removed with the ✕ in the list. Non-dismissible ones (such as the restart-required notice below) disappear automatically once their cause is resolved.
 
 ## Current notifications
