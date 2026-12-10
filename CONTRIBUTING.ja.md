@@ -39,6 +39,7 @@ cargo test --manifest-path crates/zashiki-server/Cargo.toml --locked
 3. 変更はテストで守る（仕様はテストコードが正本）。
 4. ゲートを green にしてから PR を出す。作業中は draft、レビュー可能になったら ready にする。
 5. PR 本文に対象 Issue（`Closes #<issue>` など）を記載する。
+6. PR本文の `## Help` 節を埋める。利用者から見える変更ならアプリ内ヘルプを日英とも直し、要らないならその理由を書く（[CLAUDE.md](./CLAUDE.md) の "Keeping the Help Up to Date"）。
 
 ## コーディング規約
 
