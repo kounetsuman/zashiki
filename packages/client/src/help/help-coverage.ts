@@ -18,7 +18,13 @@ export const HELP_TOPIC_SOURCES: Readonly<Record<string, readonly string[]>> = {
     "ui/views.ts",
     "ui/terminal-key-handler.ts",
   ],
-  navigation: ["ui/NavigationBar.tsx", "ui/views.ts", "ui/useViewSelection.ts"],
+  navigation: [
+    "ui/NavigationBar.tsx",
+    "ui/views.ts",
+    "ui/useViewSelection.ts",
+    "ui/BackgroundTaskView.tsx",
+    "ui/useBackgroundTasks.ts",
+  ],
   "session-list": [
     "ui/CockpitTerminalListView.tsx",
     "ui/SessionRow.tsx",
