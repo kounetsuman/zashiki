@@ -90,6 +90,9 @@ struct Inner {
     retain: bool,
     /// Writes output to the terminal's file as it arrives.
     saving: Option<Writer>,
+    /// The size last marked in the terminal's file, which can differ from the history's: a resize
+    /// that is undone before any output takes its marker back out of the history, but not the file.
+    saved_size: (u16, u16),
     /// Output an earlier run saved, held until the seam with this run's redraw is found.
     restoring: Option<Restoring>,
     /// Bumped when output was put in front of the history, so attached views replay it again.
@@ -112,7 +115,7 @@ const REDRAW_SEARCH_BYTES: usize = 256 * 1024;
 /// How long a new run gets to redraw before the earlier output is restored without cutting it.
 const RESTORE_DEADLINE: Duration = Duration::from_secs(10);
 
-/// A run that printed something other than Claude Code's banner and then went quiet this long is not
+/// A run that printed text other than Claude Code's banner and then went quiet this long is not
 /// going to redraw (a plain shell), so the earlier output comes back without waiting for the deadline.
 const QUIET_WITHOUT_BANNER: Duration = Duration::from_secs(2);
 
@@ -120,7 +123,9 @@ const RESTORE_CHECK_INTERVAL: Duration = Duration::from_millis(250);
 
 /// Ends whatever the saved output was in the middle of (an escape sequence, colours, the alternate
 /// screen) and clears below the cursor, so this run draws on a clean line as it does on a fresh pty.
-const RESTORED_OUTPUT_END: &[u8] = b"\x18\x1b[0m\x1b[?1049l\r\x1b[J";
+/// `?1047l` rather than `?1049l`: the latter also restores a saved cursor, which xterm.js does even
+/// outside the alternate screen, and the clear would then wipe the last screen of the restored output.
+const RESTORED_OUTPUT_END: &[u8] = b"\x18\x1b[0m\x1b[?1047l\r\x1b[J";
 
 impl Inner {
     fn save(&self, bytes: Arc<[u8]>) {
@@ -135,7 +140,9 @@ impl Inner {
         let Some(restoring) = self.restoring.as_mut() else {
             return;
         };
-        restoring.last_output = Some(Instant::now());
+        if output_seam::has_text(chunk) {
+            restoring.last_output = Some(Instant::now());
+        }
         let room = REDRAW_SEARCH_BYTES.saturating_sub(restoring.seen.len());
         restoring.seen.extend_from_slice(&chunk[..chunk.len().min(room)]);
         if !chunk.contains(&b'\n') && room > 0 {
@@ -330,6 +337,7 @@ impl PtySession {
             reader_done: false,
             retain: true,
             saving,
+            saved_size: (config.cols, config.rows),
             restoring,
             history_replaced: watch::Sender::new(0),
         }));
@@ -423,8 +431,12 @@ impl PtySession {
             })
             .map_err(to_io)?;
         inner.parser.screen_mut().set_size(rows, cols);
-        if inner.retain && inner.scrollback.mark_size(cols, rows) {
-            inner.save(Arc::from(replay_size_marker(cols, rows)));
+        if inner.retain {
+            inner.scrollback.mark_size(cols, rows);
+            if inner.saved_size != (cols, rows) {
+                inner.saved_size = (cols, rows);
+                inner.save(Arc::from(replay_size_marker(cols, rows)));
+            }
         }
         Ok(())
     }
@@ -886,19 +898,17 @@ impl ScrollbackBuffer {
         sb
     }
 
-    /// Whether a marker was added (none when the size is already the one marked).
-    fn mark_size(&mut self, cols: u16, rows: u16) -> bool {
+    fn mark_size(&mut self, cols: u16, rows: u16) {
         if let Some((start, size_before)) = self.trailing_marker.take() {
             self.buf.truncate(start);
             self.marked_size = size_before;
         }
         if self.marked_size == Some((cols, rows)) {
-            return false;
+            return;
         }
         self.trailing_marker = Some((self.buf.len(), self.marked_size));
         self.marked_size = Some((cols, rows));
         self.buf.extend_from_slice(&replay_size_marker(cols, rows));
-        true
     }
 
     fn prepend(&mut self, bytes: &[u8]) {

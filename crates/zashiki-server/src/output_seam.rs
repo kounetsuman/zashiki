@@ -111,7 +111,6 @@ fn normalize(text: &str) -> String {
 /// The text after a message marker, or None when the line does not start a prompt or a reply. A tool
 /// call (`Read(…)`) or a folded run of them is not a message.
 fn message_start(line: &str) -> Option<&str> {
-    let line = line.trim_start();
     let marker = line.chars().next()?;
     if !REPLY_BULLETS.contains(&marker) && !PROMPT_MARKERS.contains(&marker) {
         return None;
@@ -172,6 +171,11 @@ fn messages(lines: &[Line]) -> Vec<Message> {
         }
     }
     out
+}
+
+/// Whether `output` prints anything visible, as opposed to only setting the terminal up.
+pub fn has_text(output: &[u8]) -> bool {
+    lines(output).iter().any(|l| !l.text.trim().is_empty())
 }
 
 /// Whether `output` has drawn Claude Code's banner, after which a redraw may still be coming.
@@ -254,6 +258,21 @@ mod tests {
             redraw_needles(out.as_bytes()),
             needles(&["Thefirstpartofalongreplythatwrapped"])
         );
+    }
+
+    #[test]
+    fn an_indented_quote_inside_a_message_does_not_start_one() {
+        let out = format!("{BANNER}❯ fix\r\n  > quoted mail text here\r\n⏺ The fix is in place now\r\n");
+        assert_eq!(
+            redraw_needles(out.as_bytes()),
+            needles(&["fix>quotedmailtexthere", "Thefixisinplacenow"])
+        );
+    }
+
+    #[test]
+    fn only_printed_text_counts_as_text() {
+        assert!(!has_text(b"\x1b[?2004h\x1b[?25l\x1b]0;title\x07\r\n"));
+        assert!(has_text(b"\x1b[1mLast login\x1b[0m\r\n"));
     }
 
     #[test]
