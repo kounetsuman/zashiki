@@ -7,13 +7,12 @@ use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, RwLock};
 
-/// One entry from scanRepos (org/repo/path). Maps directly onto the wire `FsRepo`.
+/// One entry from scanRepos (org/repo/path).
 #[derive(Clone)]
 pub struct ScannedRepo {
     pub org: String,
     pub repo: String,
     pub path: String,
-    pub is_worktree: bool,
 }
 
 /// Collapses `.` / `..` lexically (does not resolve symlinks).
@@ -557,32 +556,6 @@ fn is_repo(path: &Path) -> bool {
     path.join(".git").exists()
 }
 
-/// The main working tree a linked worktree belongs to. A worktree's `.git` file reads `gitdir: <MAIN>/.git/worktrees/<name>`,
-/// so the main working tree is that target stripped of `/.git/worktrees/<name>`. `None` when `path`
-/// is a main working tree, a submodule (`.../modules/<name>`), or the pointer is malformed.
-pub fn worktree_main_path(path: &Path) -> Option<String> {
-    let dot_git = path.join(".git");
-    if !dot_git.is_file() {
-        return None;
-    }
-    let content = std::fs::read_to_string(&dot_git).ok()?;
-    let target = content
-        .lines()
-        .find_map(|line| line.strip_prefix("gitdir:"))?
-        .trim();
-    let worktrees_dir = Path::new(target).parent()?;
-    if worktrees_dir.file_name()? != "worktrees" {
-        return None;
-    }
-    let main = worktrees_dir.parent()?.parent()?;
-    Some(main.to_string_lossy().into_owned())
-}
-
-/// Whether `path` is a linked worktree (as opposed to a main working tree or a submodule).
-pub fn is_linked_worktree(path: &Path) -> bool {
-    worktree_main_path(path).is_some()
-}
-
 /// Visible subdirectories directly under `dir` (excluding those starting with `.`).
 fn visible_subdirs(dir: &Path) -> Vec<PathBuf> {
     let Ok(rd) = std::fs::read_dir(dir) else {
@@ -644,7 +617,6 @@ pub fn scan_repos(conf_path: &Path) -> Vec<ScannedRepo> {
             out.push(ScannedRepo {
                 org: zashiki_core::repos::org_of_cwd(&path, &root_strs).to_string(),
                 repo: basename(&repo_path),
-                is_worktree: is_linked_worktree(&repo_path),
                 path,
             });
         }
@@ -1255,68 +1227,5 @@ rel/dir
         let roots = browse_roots(&conf);
         assert!(!roots.iter().any(|r| *r == PathBuf::from("/opt"))); // parent depth 1
         assert!(!roots.iter().any(|r| *r == PathBuf::from("/"))); // parent of "/Users"
-    }
-
-    #[test]
-    fn is_linked_worktree_distinguishes_worktree_from_main_and_submodule() {
-        let dir = tempfile::tempdir().unwrap();
-        let base = dir.path();
-
-        let main = base.join("main");
-        std::fs::create_dir_all(main.join(".git")).unwrap();
-        assert!(!is_linked_worktree(&main));
-
-        let worktree = base.join("wt");
-        std::fs::create_dir_all(&worktree).unwrap();
-        std::fs::write(
-            worktree.join(".git"),
-            "gitdir: /repo/.git/worktrees/wt\n",
-        )
-        .unwrap();
-        assert!(is_linked_worktree(&worktree));
-
-        let submodule = base.join("sub");
-        std::fs::create_dir_all(&submodule).unwrap();
-        std::fs::write(submodule.join(".git"), "gitdir: ../.git/modules/sub\n").unwrap();
-        assert!(!is_linked_worktree(&submodule));
-
-        // A submodule whose superproject lives under a directory literally named "worktrees" must
-        // not be misread as a worktree: the gitdir still ends in modules/<name>, not worktrees/<name>.
-        let nested = base.join("nested");
-        std::fs::create_dir_all(&nested).unwrap();
-        std::fs::write(
-            nested.join(".git"),
-            "gitdir: /repo/worktrees/super/.git/modules/sub\n",
-        )
-        .unwrap();
-        assert!(!is_linked_worktree(&nested));
-
-        let plain = base.join("plain");
-        std::fs::create_dir_all(&plain).unwrap();
-        assert!(!is_linked_worktree(&plain));
-    }
-
-    #[test]
-    fn worktree_main_path_strips_git_worktrees_name_to_the_main_tree() {
-        let dir = tempfile::tempdir().unwrap();
-        let base = dir.path();
-
-        let worktree = base.join("wt");
-        std::fs::create_dir_all(&worktree).unwrap();
-        std::fs::write(worktree.join(".git"), "gitdir: /repo/.git/worktrees/wt\n").unwrap();
-        assert_eq!(
-            worktree_main_path(&worktree),
-            Some("/repo".to_string()),
-            "the main tree is the gitdir target stripped of /.git/worktrees/<name>"
-        );
-
-        let main = base.join("main");
-        std::fs::create_dir_all(main.join(".git")).unwrap();
-        assert_eq!(worktree_main_path(&main), None);
-
-        let submodule = base.join("sub");
-        std::fs::create_dir_all(&submodule).unwrap();
-        std::fs::write(submodule.join(".git"), "gitdir: /repo/.git/modules/sub\n").unwrap();
-        assert_eq!(worktree_main_path(&submodule), None);
     }
 }
