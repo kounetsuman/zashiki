@@ -4376,7 +4376,6 @@ textarea {
   text-overflow: ellipsis;
 }
 
-/* A new toast slides in from the right; a closed one slides back out before it leaves. */
 .toast[data-motion="entering"] {
   animation: toast-enter var(--toast-enter-ms) ease-out;
 }

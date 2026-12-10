@@ -86,7 +86,12 @@ export function useToastStack<T>(
   const [stack, setStack] = useState<ToastSlot<T>[]>(() =>
     mergeToastStack([], shown, keyOf),
   );
-  const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const timers = useRef(
+    new Map<
+      string,
+      { motion: ToastMotion; timer: ReturnType<typeof setTimeout> }
+    >(),
+  );
 
   useLayoutEffect(() => {
     setStack((prev) => mergeToastStack(prev, shown, keyOf));
@@ -95,23 +100,24 @@ export function useToastStack<T>(
   useEffect(() => {
     for (const { key, motion } of stack) {
       if (motion === undefined) continue;
-      const id = `${motion}:${key}`;
-      if (timers.current.has(id)) continue;
+      const running = timers.current.get(key);
+      if (running?.motion === motion) continue;
+      if (running) clearTimeout(running.timer);
       const timer = setTimeout(
         () => {
-          timers.current.delete(id);
+          timers.current.delete(key);
           setStack((prev) => settleToastStack(prev, key, motion));
         },
         motion === "entering" ? TOAST_ENTER_MS : TOAST_EXIT_MS,
       );
-      timers.current.set(id, timer);
+      timers.current.set(key, { motion, timer });
     }
   }, [stack]);
 
   useEffect(() => {
     const pending = timers.current;
     return () => {
-      for (const timer of pending.values()) clearTimeout(timer);
+      for (const { timer } of pending.values()) clearTimeout(timer);
       pending.clear();
     };
   }, []);
@@ -130,28 +136,45 @@ function glideOffset(el: HTMLElement): number {
   return new DOMMatrix(getComputedStyle(el).transform).m42;
 }
 
+/** Moves smaller than this are measurement noise, not a toast changing place. */
+const GLIDE_MIN_PX = 0.5;
+
 /**
- * Glides each toast (found by `data-toast-key`) that moved on screen from its old place to its new
- * one. Measured on screen because a bottom-anchored stack grows upward, carrying older toasts.
+ * Glides each toast (found by `data-toast-key`) that moved within the stack from its old place to
+ * its new one. Positions are measured from the stack's fixed edge (`anchor`), so a bottom stack
+ * growing upward moves its older toasts while a window resize moves none.
  */
-export function useToastGlide(stackRef: RefObject<HTMLElement | null>): void {
+export function useToastGlide(
+  stackRef: RefObject<HTMLElement | null>,
+  anchor: "top" | "bottom",
+): void {
   const tops = useRef(new Map<string, number>());
   const glides = useRef(new WeakMap<HTMLElement, Animation>());
 
   useLayoutEffect(() => {
+    const stackEl = stackRef.current;
     const next = new Map<string, number>();
-    for (const el of stackRef.current?.querySelectorAll<HTMLElement>(
+    if (stackEl === null) {
+      tops.current = next;
+      return;
+    }
+    const stackRect = stackEl.getBoundingClientRect();
+    const edge = anchor === "bottom" ? stackRect.bottom : stackRect.top;
+    for (const el of stackEl.querySelectorAll<HTMLElement>(
       ":scope > [data-toast-key]",
-    ) ?? []) {
+    )) {
       if (typeof el.animate !== "function") continue;
       const key = el.dataset.toastKey ?? "";
       const offset = glideOffset(el);
-      const top = el.getBoundingClientRect().top - offset;
-      next.set(key, top);
+      const top = el.getBoundingClientRect().top - offset - edge;
       const before = tops.current.get(key);
+      if (before !== undefined && Math.abs(before - top) < GLIDE_MIN_PX) {
+        next.set(key, before);
+        continue;
+      }
+      next.set(key, top);
       if (
         before === undefined ||
-        before === top ||
         el.dataset.motion === "exiting" ||
         reducedMotion()
       )

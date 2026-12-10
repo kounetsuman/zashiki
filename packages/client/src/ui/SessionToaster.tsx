@@ -39,7 +39,7 @@ export function SessionToaster({
   const { t } = useTranslation();
   const stack = useToastStack(visibleSessionToasts(toasts, max), toastKey);
   const stackRef = useRef<HTMLDivElement>(null);
-  useToastGlide(stackRef);
+  useToastGlide(stackRef, "top");
   if (stack.length === 0) return null;
 
   return (

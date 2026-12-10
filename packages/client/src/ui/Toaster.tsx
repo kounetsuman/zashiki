@@ -83,7 +83,7 @@ export function Toaster({ notifications, autoHideMs = 6000 }: ToasterProps) {
 
   const stack = useToastStack(visibleToasts(notifications, hidden), toastKey);
   const stackRef = useRef<HTMLDivElement>(null);
-  useToastGlide(stackRef);
+  useToastGlide(stackRef, "bottom");
   if (stack.length === 0) return null;
 
   return (
