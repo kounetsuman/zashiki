@@ -170,7 +170,7 @@ mod tests {
         ) -> Vec<zashiki_core::session_state::SubagentTranscript> {
             Vec::new()
         }
-        async fn lsof_fd_outputs(&self) -> String {
+        async fn lsof_fd_outputs(&self, _pids: &[i64]) -> String {
             String::new()
         }
         async fn background_task_ids(

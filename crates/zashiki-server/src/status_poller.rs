@@ -6,7 +6,7 @@
 use std::collections::{HashMap, HashSet};
 
 use zashiki_core::process_tree::{
-    build_process_maps, count_monitors, count_vitest_in_tree, parse_ps_snapshot,
+    build_process_maps, count_monitors, count_vitest_in_tree, parse_ps_snapshot, pids_in_tree,
 };
 use zashiki_core::repos::org_of_cwd;
 use zashiki_core::session_state::{
@@ -178,7 +178,9 @@ impl StatusPoller {
         let lsof = if windows.is_empty() {
             String::new()
         } else {
-            ports.lsof_fd_outputs().await
+            ports
+                .lsof_fd_outputs(&pids_in_tree(ports.server_pid(), &maps))
+                .await
         };
         let shell_outputs = parse_lsof_fd_outputs(&lsof);
         let socket_stdout_pids = parse_lsof_socket_stdout_pids(&lsof);
@@ -611,6 +613,8 @@ mod tests {
         slices: HashMap<String, Slices>,
         subagent_ages: HashMap<String, Vec<f64>>,
         lsof: String,
+        server_pid: Option<i64>,
+        lsof_pids: std::sync::Mutex<Vec<Vec<i64>>>,
         bg_task_ids: HashMap<String, HashSet<String>>,
         hook_events: HashMap<String, HookEventAge>,
         subagent_stops: HashMap<String, HashMap<String, f64>>,
@@ -668,7 +672,13 @@ mod tests {
                 })
                 .collect()
         }
-        async fn lsof_fd_outputs(&self) -> String {
+        fn server_pid(&self) -> i64 {
+            self.server_pid.unwrap_or(i64::from(std::process::id()))
+        }
+        async fn lsof_fd_outputs(&self, pids: &[i64]) -> String {
+            let mut sorted = pids.to_vec();
+            sorted.sort_unstable();
+            self.lsof_pids.lock().unwrap().push(sorted);
             self.lsof.clone()
         }
         async fn background_task_ids(&self, cwd: &str, sid: &str) -> HashSet<String> {
@@ -834,6 +844,31 @@ mod tests {
         let (snap, _) = poller.evaluate(&ports, &config()).await;
         assert_eq!(snap.sessions[0].model.as_deref(), Some("claude-opus-5[1m]"));
         assert!(snap.sessions[0].usage.is_none());
+    }
+
+    /// lsof looks only at the server's own process subtree, where every terminal's shells live.
+    #[tokio::test]
+    async fn lsof_is_asked_about_the_server_subtree_only() {
+        let cwd = "/repos/charlie/app";
+        let ports = FakePorts {
+            windows: vec![window("@1", "work", vec![pane("%1", 100, 0, cwd)])],
+            ps: format!("   50     1 server\n  100    50 -zsh\n  300   100 claude --session-id {SID}\n  700     1 other\n"),
+            server_pid: Some(50),
+            ..Default::default()
+        };
+        StatusPoller::new().evaluate(&ports, &config()).await;
+        assert_eq!(*ports.lsof_pids.lock().unwrap(), vec![vec![50, 100, 300]]);
+    }
+
+    #[tokio::test]
+    async fn lsof_is_not_run_without_windows() {
+        let ports = FakePorts {
+            ps: "   50     1 server\n".to_string(),
+            server_pid: Some(50),
+            ..Default::default()
+        };
+        StatusPoller::new().evaluate(&ports, &config()).await;
+        assert!(ports.lsof_pids.lock().unwrap().is_empty());
     }
 
     /// Transcript read progress is kept only for the Claude Sessions of the terminals still listed.

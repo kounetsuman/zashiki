@@ -296,6 +296,11 @@ pub fn claude_pid_owning(pid: i64, maps: &ProcessMaps) -> Option<i64> {
     None
 }
 
+/// Every pid in the subtree rooted at `start_pid` (inclusive).
+pub fn pids_in_tree(start_pid: i64, maps: &ProcessMaps) -> Vec<i64> {
+    subtree(start_pid, maps).collect()
+}
+
 /// The number of vitest processes in the subtree rooted at `start_pid` (inclusive).
 pub fn count_vitest_in_tree(start_pid: i64, maps: &ProcessMaps) -> u32 {
     subtree(start_pid, maps)
@@ -329,6 +334,17 @@ mod tests {
         assert_eq!(find_sid_in_tree(0, &maps), None);
         assert_eq!(find_sid_in_tree(-1, &maps), None);
         assert_eq!(count_vitest_in_tree(0, &maps), 0);
+        assert_eq!(pids_in_tree(0, &maps), Vec::<i64>::new());
+    }
+
+    #[test]
+    fn pids_in_tree_lists_the_root_and_every_descendant_only() {
+        let maps = build_process_maps(&parse_ps_snapshot(
+            "  100     1 server\n  200   100 -zsh\n  300   200 claude\n  400     1 other\n  500   400 child-of-other\n",
+        ));
+        let mut pids = pids_in_tree(100, &maps);
+        pids.sort_unstable();
+        assert_eq!(pids, vec![100, 200, 300]);
     }
 
     const SID: &str = "0b6cbc45-83a9-4f2e-9c3d-1a2b3c4d5e6f";

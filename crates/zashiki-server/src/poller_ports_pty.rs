@@ -114,8 +114,8 @@ impl PollerPorts for PtyPollerPorts {
         self.projects.subagent_transcripts(cwd, sid).await
     }
 
-    async fn lsof_fd_outputs(&self) -> String {
-        self.lsof.fd1_outputs().await
+    async fn lsof_fd_outputs(&self, pids: &[i64]) -> String {
+        self.lsof.fd1_outputs_of(pids).await
     }
 
     async fn background_task_ids(&self, cwd: &str, sid: &str) -> HashSet<String> {
