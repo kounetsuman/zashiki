@@ -197,8 +197,8 @@ function defaultViewStorage(): ViewStorage | null {
   return typeof localStorage === "undefined" ? null : localStorage;
 }
 
-/** Derives repoPath by subtracting the repo-relative relPath from a SearchFile's absolute path. */
-function repoPathOfSearchFile(file: { path: string; relPath: string }): string {
+/** Derives repoPath by subtracting the repo-relative relPath from a Quick Open file's absolute path. */
+function repoPathOfListedFile(file: { path: string; relPath: string }): string {
   return file.path
     .slice(0, file.path.length - file.relPath.length)
     .replace(/\/+$/, "");
@@ -1803,7 +1803,7 @@ export function App({
             orgColors={orgColors}
             orgAliases={orgAliases}
             onOpen={(file, line) => {
-              openViewer(repoPathOfSearchFile(file), file.relPath, line);
+              openViewer(repoPathOfListedFile(file), file.relPath, line);
               closeQuickOpen();
             }}
             onClose={closeQuickOpen}
