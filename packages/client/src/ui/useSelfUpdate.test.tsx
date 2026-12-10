@@ -3,6 +3,8 @@ import { act, cleanup, render } from "@testing-library/react";
 import type { ClientMessage, ServerMessage } from "@zashiki/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import type { ControlStatus } from "../ws/control.js";
+
 import {
   FLUSH_TIMEOUT_MS,
   type SelfUpdate,
@@ -15,11 +17,15 @@ afterEach(cleanup);
 
 function makeControl(sendResult = true) {
   const listeners = new Set<(m: ServerMessage) => void>();
+  const statusListeners = new Set<(s: ControlStatus) => void>();
   const sent: ClientMessage[] = [];
   return {
     sent,
     emit(m: ServerMessage) {
       for (const fn of listeners) fn(m);
+    },
+    emitStatus(s: ControlStatus) {
+      for (const fn of statusListeners) fn(s);
     },
     control: {
       send(msg: ClientMessage): boolean {
@@ -29,6 +35,10 @@ function makeControl(sendResult = true) {
       onMessage(fn: (m: ServerMessage) => void): () => void {
         listeners.add(fn);
         return () => listeners.delete(fn);
+      },
+      onStatus(fn: (s: ControlStatus) => void): () => void {
+        statusListeners.add(fn);
+        return () => statusListeners.delete(fn);
       },
     },
   };
@@ -281,5 +291,26 @@ describe("useSelfUpdate", () => {
     await act(async () => latest.perform());
     expect(latest.updating).toBe(false);
     expect(showUpdateFailure).toHaveBeenCalledWith(null);
+  });
+
+  it("leaves the updating state when the connection comes back after the request went out", async () => {
+    // The outcome is broadcast once; one lost to a dropped connection must not lock the window.
+    const h = makeControl();
+    let latest: SelfUpdate = IDLE;
+    render(
+      <Harness
+        ctl={h.control}
+        flashToast={() => undefined}
+        onState={(s) => (latest = s)}
+      />,
+    );
+    await act(async () => latest.perform());
+    act(() => h.emit({ t: "update.status", state: "running", detail: null }));
+    expect(latest.updating).toBe(true);
+
+    act(() => h.emitStatus("closed"));
+    expect(latest.updating).toBe(true);
+    act(() => h.emitStatus("open"));
+    expect(latest.updating).toBe(false);
   });
 });

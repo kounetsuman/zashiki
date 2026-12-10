@@ -415,7 +415,9 @@
     "button": "Update",
     "updating": "Updating…",
     "tooltip": "Update to version {{version}}",
-    "opened": "Opened the releases page"
+    "opened": "Opened the releases page",
+    "preparing": "Preparing the update…",
+    "preparingDetail": "zashiki will close shortly and reopen on the new version"
   },
   "nav": {
     "ariaLabel": "Navigation"

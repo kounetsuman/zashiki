@@ -1,9 +1,13 @@
-import type { ClientMessage, ServerMessage } from "@zashiki/shared";
-import { useCallback, useEffect, useState } from "react";
+import type { ClientMessage } from "@zashiki/shared";
+import { useCallback, useEffect, useRef, useState } from "react";
 
-interface ControlLike {
+import {
+  type UpdateStatusSource,
+  useUpdateInProgress,
+} from "./useUpdateInProgress.js";
+
+interface ControlLike extends UpdateStatusSource {
   send(msg: ClientMessage): boolean;
-  onMessage(fn: (m: ServerMessage) => void): () => void;
 }
 
 export interface SelfUpdate {
@@ -48,8 +52,21 @@ export function useSelfUpdate(
   showSaveFailure: (error: unknown) => void,
   showUpdateFailure: (detail: string | null) => void,
 ): SelfUpdate {
-  const [serverUpdating, setServerUpdating] = useState(false);
+  const serverUpdating = useUpdateInProgress(control);
   const [performing, setPerforming] = useState(false);
+  // Only a sent request waits on an outcome a reconnect could have swallowed; a flush still in
+  // progress settles on its own.
+  const awaitingOutcome = useRef(false);
+
+  useEffect(
+    () =>
+      control.onStatus((s) => {
+        if (s !== "open" || !awaitingOutcome.current) return;
+        awaitingOutcome.current = false;
+        setPerforming(false);
+      }),
+    [control],
+  );
 
   useEffect(
     () =>
@@ -58,10 +75,9 @@ export function useSelfUpdate(
         if (m.state === "running" || m.state === "relaunching") {
           // Best-effort drain: the SIGTERM tears down every client, not just the initiator.
           void flushUnsaved().catch(() => {});
-          setServerUpdating(true);
           return;
         }
-        setServerUpdating(false);
+        awaitingOutcome.current = false;
         setPerforming(false);
         if (m.state === "opened") flashToast(t("update.opened"));
         else if (m.state === "failed") showUpdateFailure(m.detail);
@@ -79,8 +95,10 @@ export function useSelfUpdate(
       return;
     }
     // Re-asserted after the send: a stale update.status arriving mid-flush may have cleared it.
-    if (control.send({ t: "update.perform" })) setPerforming(true);
-    else {
+    if (control.send({ t: "update.perform" })) {
+      awaitingOutcome.current = true;
+      setPerforming(true);
+    } else {
       setPerforming(false);
       showUpdateFailure(null);
     }
