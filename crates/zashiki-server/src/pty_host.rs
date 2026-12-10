@@ -22,8 +22,10 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use crate::app_state::now_ms;
+use crate::output_seam;
+use crate::saved_output::{SavedOutput, Writer};
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, watch};
 
 /// Capacity of the broadcast channel (number of chunks). A slow subscriber can lag by this much, and
 /// beyond it drops output via `Lagged`. This is the primary backpressure preventing unbounded
@@ -40,6 +42,9 @@ pub struct PtyConfig {
     pub command: CommandBuilder,
     pub cols: u16,
     pub rows: u16,
+    /// Where the terminal's output is kept across restarts. What an earlier run saved there is
+    /// restored above this run's output.
+    pub saved_output: Option<SavedOutput>,
 }
 
 impl PtyConfig {
@@ -49,6 +54,7 @@ impl PtyConfig {
             command,
             cols: 80,
             rows: 24,
+            saved_output: None,
         }
     }
 }
@@ -82,9 +88,99 @@ struct Inner {
     /// session's history again, and a reader that outlives the teardown would otherwise grow a buffer
     /// the scrollback-memory monitor no longer sums.
     retain: bool,
+    /// Writes output to the terminal's file as it arrives.
+    saving: Option<Writer>,
+    /// The size last marked in the terminal's file, which can differ from the history's: a resize
+    /// that is undone before any output takes its marker back out of the history, but not the file.
+    saved_size: (u16, u16),
+    /// Output an earlier run saved, held until the seam with this run's redraw is found.
+    restoring: Option<Restoring>,
+    /// Bumped when output was put in front of the history, so attached views replay it again.
+    history_replaced: watch::Sender<u64>,
 }
 
+/// An earlier run's output waiting to be put in front of this run's.
+struct Restoring {
+    saved: Vec<u8>,
+    /// The start of this run's output, where the resumed redraw appears.
+    seen: Vec<u8>,
+    /// When this run last printed anything.
+    last_output: Option<Instant>,
+}
+
+/// How much of a new run's output is searched for its redraw; the banner and the first messages come
+/// right at the start.
+const REDRAW_SEARCH_BYTES: usize = 256 * 1024;
+
+/// How long a new run gets to redraw before the earlier output is restored without cutting it.
+const RESTORE_DEADLINE: Duration = Duration::from_secs(10);
+
+/// A run that printed text other than Claude Code's banner and then went quiet this long is not
+/// going to redraw (a plain shell), so the earlier output comes back without waiting for the deadline.
+const QUIET_WITHOUT_BANNER: Duration = Duration::from_secs(2);
+
+const RESTORE_CHECK_INTERVAL: Duration = Duration::from_millis(250);
+
+/// Ends whatever the saved output was in the middle of (an escape sequence, colours) and clears below
+/// the cursor, so this run draws on a clean line as it does on a fresh pty.
+const RESTORED_OUTPUT_END: &[u8] = b"\x18\x1b[0m\r\x1b[J";
+
+/// Leaves a full-screen program the saved output ended in, back to where the cursor was before it.
+/// Sent only then: xterm.js restores the saved cursor on this even outside the alternate screen, and
+/// the clear that follows would wipe the last screen of the restored output.
+const LEAVE_ALTERNATE_SCREEN: &[u8] = b"\x1b[?1049l";
+
 impl Inner {
+    fn save(&self, bytes: Arc<[u8]>) {
+        if let Some(writer) = &self.saving {
+            writer.append(bytes);
+        }
+    }
+
+    /// Watches this run's output for its redraw, and restores the earlier output once the seam is
+    /// known or the redraw cannot get further.
+    fn note_restoring_output(&mut self, chunk: &[u8]) {
+        let Some(restoring) = self.restoring.as_mut() else {
+            return;
+        };
+        let room = REDRAW_SEARCH_BYTES.saturating_sub(restoring.seen.len());
+        restoring.seen.extend_from_slice(&chunk[..chunk.len().min(room)]);
+        // Over everything seen so far, so an escape sequence split across reads is not taken for text.
+        if output_seam::has_text(&restoring.seen) {
+            restoring.last_output = Some(Instant::now());
+        }
+        if !chunk.contains(&b'\n') && room > 0 {
+            return;
+        }
+        let needles = output_seam::redraw_needles(&restoring.seen);
+        if needles.len() >= output_seam::NEEDLES_WANTED || room == 0 {
+            self.restore_saved_output(&needles);
+        }
+    }
+
+    /// Puts the earlier output in front of the history, cut where `needles` say the redraw repeats it
+    /// (or whole when they do not match).
+    fn restore_saved_output(&mut self, needles: &[String]) {
+        let Some(restoring) = self.restoring.take() else {
+            return;
+        };
+        if !self.retain {
+            return;
+        }
+        let cut = output_seam::cut_offset(&restoring.saved, needles).unwrap_or(restoring.saved.len());
+        let mut kept = restoring.saved;
+        kept.truncate(cut);
+        if output_seam::ends_in_alternate_screen(&kept) {
+            kept.extend_from_slice(LEAVE_ALTERNATE_SCREEN);
+        }
+        kept.extend_from_slice(RESTORED_OUTPUT_END);
+        self.scrollback.prepend(&kept);
+        if let Some(writer) = &self.saving {
+            writer.keep_in_front(kept);
+        }
+        self.history_replaced.send_modify(|n| *n += 1);
+    }
+
     /// A receiver for live output. Already closed once teardown has dropped the sender, which is how
     /// an attached bridge learns the session is gone.
     fn subscribe(&self) -> broadcast::Receiver<Arc<[u8]>> {
@@ -117,6 +213,9 @@ pub struct PtySession {
     /// a handle rather than a pid, and muting that would take away its only way to reach a survivor.
     child_reaped: AtomicBool,
     reader_handle: Mutex<Option<JoinHandle<()>>>,
+    /// The thread writing output to the terminal's file, joined on teardown so the file is complete
+    /// before a replacement reads it.
+    saving_handle: Mutex<Option<JoinHandle<()>>>,
     /// When the child was launched, which separates a claude that is still coming up from one that is
     /// not coming at all.
     started_at: Instant,
@@ -143,6 +242,8 @@ pub struct Subscription {
     pub replay: Vec<u8>,
     /// Subsequent live output. `Lagged` indicates dropped output for a lagging subscriber.
     pub receiver: broadcast::Receiver<Arc<[u8]>>,
+    /// Changes when output was put in front of `replay`, which then has to be taken again.
+    pub history_replaced: watch::Receiver<u64>,
 }
 
 /// DECRST for the mouse-tracking modes and encodings vt100 tracks, prepended to the restore redraw so
@@ -217,17 +318,44 @@ impl PtySession {
         let writer = pair.master.take_writer().map_err(to_io)?;
 
         let (tx, _rx) = broadcast::channel(BROADCAST_CAPACITY);
+        let scrollback = ScrollbackBuffer::sized(config.cols, config.rows);
+        let (saving, saving_handle, restoring) = match config.saved_output.map(|s| (s.take(), s)) {
+            Some((Ok(saved), file)) => {
+                let (writer, handle) = Writer::start(file);
+                writer.append(Arc::from(scrollback.snapshot()));
+                let restoring = (!saved.is_empty()).then(|| Restoring {
+                    saved,
+                    seen: Vec::new(),
+                    last_output: None,
+                });
+                (Some(writer), Some(handle), restoring)
+            }
+            Some((Err(e), _)) => {
+                tracing::warn!("zashiki-server: 端末の保存した出力を読めませんでした: {e}");
+                (None, None, None)
+            }
+            None => (None, None, None),
+        };
+        let awaiting_redraw = restoring.is_some();
         let inner = Arc::new(Mutex::new(Inner {
-            scrollback: ScrollbackBuffer::sized(config.cols, config.rows),
+            scrollback,
             parser: vt100::Parser::new(config.rows, config.cols, 0),
             tx: Some(tx),
             reader_done: false,
             retain: true,
+            saving,
+            saved_size: (config.cols, config.rows),
+            restoring,
+            history_replaced: watch::Sender::new(0),
         }));
         let handle = {
             let inner = inner.clone();
             thread::spawn(move || reader_loop(reader, inner))
         };
+        if awaiting_redraw {
+            let inner = Arc::downgrade(&inner);
+            thread::spawn(move || restore_when_no_redraw_comes(inner));
+        }
 
         Ok(Self {
             inner,
@@ -239,6 +367,7 @@ impl PtySession {
             child_collected: AtomicBool::new(false),
             child_reaped: AtomicBool::new(false),
             reader_handle: Mutex::new(Some(handle)),
+            saving_handle: Mutex::new(saving_handle),
             started_at: Instant::now(),
             spawned_at_ms: now_ms(),
             last_keystroke_ms: AtomicU64::new(0),
@@ -257,6 +386,7 @@ impl PtySession {
         Subscription {
             replay: inner.scrollback.snapshot(),
             receiver: inner.subscribe(),
+            history_replaced: inner.history_replaced.subscribe(),
         }
     }
 
@@ -310,6 +440,10 @@ impl PtySession {
         inner.parser.screen_mut().set_size(rows, cols);
         if inner.retain {
             inner.scrollback.mark_size(cols, rows);
+            if inner.saved_size != (cols, rows) {
+                inner.saved_size = (cols, rows);
+                inner.save(Arc::from(replay_size_marker(cols, rows)));
+            }
         }
         Ok(())
     }
@@ -508,6 +642,15 @@ impl PtySession {
         }
         self.kill();
         self.reap();
+        self.finish_saving();
+    }
+
+    /// Stops writing the terminal's file and waits for what is queued to reach it.
+    fn finish_saving(&self) {
+        lock_recover(&self.inner).saving = None;
+        if let Some(handle) = lock_recover(&self.saving_handle).take() {
+            let _ = handle.join();
+        }
     }
 
     /// Drops the history of a session that has been replaced. Called once the replacement is registered,
@@ -546,6 +689,7 @@ impl PtySession {
         if let Some(handle) = lock_recover(&self.reader_handle).take() {
             let _ = handle.join();
         }
+        self.finish_saving();
         // After the join, so the reader's last chunks are out. Ends every attached bridge, so a client
         // does not sit rendering a session that is gone — including one that missed the reconnect notice.
         self.close_output();
@@ -588,6 +732,31 @@ fn lock_recover<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// Restores the earlier output, uncut, once the run is past the point where a redraw could come: the
+/// deadline, or a quiet run that never drew the banner.
+fn restore_when_no_redraw_comes(inner: std::sync::Weak<Mutex<Inner>>) {
+    let started = Instant::now();
+    loop {
+        thread::sleep(RESTORE_CHECK_INTERVAL);
+        let Some(inner) = inner.upgrade() else {
+            return;
+        };
+        let mut inner = lock_recover(&inner);
+        let Some(restoring) = inner.restoring.as_ref() else {
+            return;
+        };
+        let quiet_without_banner = restoring
+            .last_output
+            .is_some_and(|at| at.elapsed() >= QUIET_WITHOUT_BANNER)
+            && !output_seam::has_banner(&restoring.seen);
+        if quiet_without_banner || started.elapsed() >= RESTORE_DEADLINE {
+            let needles = output_seam::redraw_needles(&restoring.seen);
+            inner.restore_saved_output(&needles);
+            return;
+        }
+    }
+}
+
 /// Reads PTY output and performs the ring append, vt100 feed, and broadcast together under the lock.
 /// When read returns 0 (EOF) or Err (= child process exit), it breaks out of the loop.
 fn reader_loop(mut reader: Box<dyn Read + Send>, inner: Arc<Mutex<Inner>>) {
@@ -614,6 +783,8 @@ fn reader_loop(mut reader: Box<dyn Read + Send>, inner: Arc<Mutex<Inner>>) {
             continue;
         }
         guard.scrollback.push(chunk.as_ref());
+        guard.save(chunk.clone());
+        guard.note_restoring_output(&chunk);
         guard.parser.process(chunk.as_ref());
         // Err if there are no subscribers. Dropped output is handled on the subscriber side via
         // replay/Lagged, so it is ignored here.
@@ -621,6 +792,15 @@ fn reader_loop(mut reader: Box<dyn Read + Send>, inner: Arc<Mutex<Inner>>) {
             let _ = tx.send(chunk);
         }
     }
+    // Nothing more can be redrawn, so the earlier output goes back now rather than at the deadline.
+    let mut guard = lock_recover(&inner);
+    let needles = guard
+        .restoring
+        .as_ref()
+        .map(|r| output_seam::redraw_needles(&r.seen))
+        .unwrap_or_default();
+    guard.restore_saved_output(&needles);
+    drop(guard);
     // `MarkDone` records the finish; see `close_output` for what waits on it.
 }
 
@@ -736,6 +916,13 @@ impl ScrollbackBuffer {
         self.trailing_marker = Some((self.buf.len(), self.marked_size));
         self.marked_size = Some((cols, rows));
         self.buf.extend_from_slice(&replay_size_marker(cols, rows));
+    }
+
+    fn prepend(&mut self, bytes: &[u8]) {
+        self.buf.splice(0..0, bytes.iter().copied());
+        if let Some((start, _)) = self.trailing_marker.as_mut() {
+            *start += bytes.len();
+        }
     }
 
     fn push(&mut self, bytes: &[u8]) {
@@ -1419,6 +1606,109 @@ mod tests {
         let session = PtySession::spawn(sh("stty -echo; sleep 5")).unwrap();
         session.write_input(b"\x1b[I\x1b[12;80R").unwrap();
         assert_eq!(session.last_keystroke_ms(), None);
+        session.shutdown();
+    }
+
+    const TERMINAL_ID: &str = "0e455e66-55ea-4d4a-aa44-59940f422495";
+
+    fn saved_in(dir: &std::path::Path) -> crate::saved_output::SavedOutput {
+        crate::saved_output::SavedOutput::new(dir, TERMINAL_ID).unwrap()
+    }
+
+    fn sh_saving(script: &str, dir: &std::path::Path) -> PtyConfig {
+        let mut config = sh(script);
+        config.saved_output = Some(saved_in(dir));
+        config
+    }
+
+    fn out_file(dir: &std::path::Path) -> String {
+        String::from_utf8_lossy(&std::fs::read(dir.join(format!("{TERMINAL_ID}.out"))).unwrap())
+            .into_owned()
+    }
+
+    /// The history once the earlier output has been put back (or straight away if it already was).
+    async fn restored_replay(session: &PtySession) -> String {
+        let mut sub = session.subscribe();
+        if !String::from_utf8_lossy(&sub.replay).contains("RESTORED-END") {
+            let _ = tokio::time::timeout(Duration::from_secs(5), sub.history_replaced.changed()).await;
+        }
+        String::from_utf8_lossy(&session.subscribe().replay).into_owned()
+    }
+
+    fn count(haystack: &str, needle: &str) -> usize {
+        haystack.matches(needle).count()
+    }
+
+    const EARLIER_RUN: &str = "❯ first question here\r\n⏺ first answer here\r\n❯ second question here\r\n⏺ second answer here\r\n> input box\r\n";
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn output_is_written_to_the_terminal_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let session = PtySession::spawn(sh_saving("printf 'kept on disk\\n'", dir.path())).unwrap();
+        drain_until(&mut session.subscribe(), "kept on disk", 5000).await;
+        session.shutdown();
+        let saved = out_file(dir.path());
+        assert!(saved.contains("kept on disk"), "{saved:?}");
+        assert!(saved.starts_with("\x1b]7790;size;"), "{saved:?}");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn the_earlier_output_is_restored_up_to_where_the_redraw_repeats_it() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(format!("{TERMINAL_ID}.out")), EARLIER_RUN).unwrap();
+        let redraw = "printf '╭─ Claude Code v2.1.0 ─╮\\n❯ second question here\\n⏺ second answer here\\n'; printf RESTORED-END; sleep 5";
+        let session = PtySession::spawn(sh_saving(redraw, dir.path())).unwrap();
+        let replay = restored_replay(&session).await;
+        assert!(replay.starts_with("❯ first question here"), "{replay:?}");
+        assert_eq!(count(&replay, "first answer here"), 1, "{replay:?}");
+        assert_eq!(count(&replay, "second question here"), 1, "{replay:?}");
+        assert_eq!(count(&replay, "input box"), 0, "{replay:?}");
+        session.shutdown();
+        let saved = out_file(dir.path());
+        assert!(saved.starts_with("❯ first question here"), "{saved:?}");
+        assert_eq!(count(&saved, "second question here"), 1, "{saved:?}");
+        assert!(!dir.path().join(format!("{TERMINAL_ID}.prev")).exists());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn the_earlier_output_is_restored_whole_when_no_redraw_matches() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(format!("{TERMINAL_ID}.out")), EARLIER_RUN).unwrap();
+        let session =
+            PtySession::spawn(sh_saving("printf 'a plain shell\\n'; printf RESTORED-END", dir.path())).unwrap();
+        let replay = restored_replay(&session).await;
+        assert!(replay.starts_with(EARLIER_RUN), "{replay:?}");
+        assert!(replay.contains("a plain shell"), "{replay:?}");
+        session.shutdown();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_view_attached_before_the_restore_is_told_to_replay() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(format!("{TERMINAL_ID}.out")), EARLIER_RUN).unwrap();
+        let session =
+            PtySession::spawn(sh_saving("sleep 0.3; printf 'later\\n'; sleep 5", dir.path())).unwrap();
+        let mut early = session.subscribe();
+        assert!(!String::from_utf8_lossy(&early.replay).contains("first question"));
+        session.kill();
+        tokio::time::timeout(Duration::from_secs(5), early.history_replaced.changed())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(String::from_utf8_lossy(&session.subscribe().replay).starts_with(EARLIER_RUN));
+        session.shutdown();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_run_without_a_file_keeps_its_output_in_memory_only() {
+        let session = PtySession::spawn(sh("printf 'memory only\\n'")).unwrap();
+        let mut sub = session.subscribe();
+        assert!(drain_until(&mut sub, "memory only", 5000).await.contains("memory only"));
         session.shutdown();
     }
 }

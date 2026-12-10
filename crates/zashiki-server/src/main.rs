@@ -163,6 +163,7 @@ async fn main() {
 
     // Grab the registry of owned sessions to be torn down on graceful shutdown, before handing control to the router.
     let registry = control.sessions.clone();
+    registry.keep_output_in(saves_dir.join("output"));
 
     // Bind the port BEFORE restore spawns any PTYs. A double launch (port already taken) must fail
     // here, not after we have spawned owned sessions — portable-pty setsid's children away, so a later

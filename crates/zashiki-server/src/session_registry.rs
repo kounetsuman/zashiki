@@ -5,6 +5,7 @@
 //! of truth for behavior is the `tests` at the end of this file.
 
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -12,6 +13,7 @@ use std::time::Duration;
 use tokio::sync::Mutex;
 
 use crate::pty_host::{PtyConfig, PtySession};
+use crate::saved_output::SavedOutput;
 
 /// What [`SessionRegistry::replace`] did, so the caller can say why nothing happened.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -101,6 +103,8 @@ pub struct SessionRegistry {
     /// conversation as it starts, before a view resizes it, and that output keeps the line breaks of the
     /// width it was printed at.
     view_size: std::sync::Mutex<Option<(u16, u16)>>,
+    /// Where each terminal's output is kept across restarts; None keeps it in memory only.
+    output_dir: std::sync::Mutex<Option<PathBuf>>,
 }
 
 impl SessionRegistry {
@@ -120,10 +124,28 @@ impl SessionRegistry {
         *self.view_size.lock().unwrap()
     }
 
-    fn spawn_at_view_size(&self, mut config: PtyConfig) -> std::io::Result<PtySession> {
+    /// Keeps each terminal's output in `dir` from now on, and restores what is already there when a
+    /// terminal with the same id starts.
+    pub fn keep_output_in(&self, dir: PathBuf) {
+        *self.output_dir.lock().unwrap() = Some(dir);
+    }
+
+    fn saved_output(&self, id: &str) -> Option<SavedOutput> {
+        let dir = self.output_dir.lock().unwrap().clone()?;
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            tracing::warn!("zashiki-server: 端末の出力の保存先を作れませんでした: {e}");
+            return None;
+        }
+        SavedOutput::new(&dir, id)
+    }
+
+    fn spawn_at_view_size(&self, id: &str, mut config: PtyConfig) -> std::io::Result<PtySession> {
         if let Some((cols, rows)) = self.view_size() {
             config.cols = cols;
             config.rows = rows;
+        }
+        if config.saved_output.is_none() {
+            config.saved_output = self.saved_output(id);
         }
         PtySession::spawn(config)
     }
@@ -158,7 +180,7 @@ impl SessionRegistry {
                 format!("session {id} already exists"),
             ));
         }
-        let session = Arc::new(self.spawn_at_view_size(config)?);
+        let session = Arc::new(self.spawn_at_view_size(&id, config)?);
         sessions.insert(
             id,
             Entry {
@@ -286,7 +308,7 @@ impl SessionRegistry {
         if self.shutting_down.load(Ordering::SeqCst) || !still_ours {
             return Ok(ReplaceOutcome::Gone);
         }
-        let session = Arc::new(self.spawn_at_view_size(config)?);
+        let session = Arc::new(self.spawn_at_view_size(id, config)?);
         sessions.insert(id.to_string(), Entry { session, meta });
         drop(sessions);
         // Only now: until the replacement is registered, the old session is what the row still points
@@ -333,6 +355,16 @@ impl SessionRegistry {
         tokio::time::sleep(TERMINATE_GRACE).await;
         let _ = tokio::task::spawn_blocking(move || session.shutdown()).await;
         true
+    }
+
+    /// Closes `id` for good: [`Self::remove`], then deletes the output kept for it. Quitting and
+    /// restoring also go through `remove`, and those keep the output for the next start.
+    pub async fn close(&self, id: &str) -> bool {
+        let removed = self.remove(id).await;
+        if let Some(saved) = self.saved_output(id) {
+            saved.delete();
+        }
+        removed
     }
 
     /// Whether graceful teardown has begun. The periodic autosave consults this so it never clobbers the
@@ -607,5 +639,73 @@ mod tests {
             "process {pid} should be reaped by remove even though a handle is still held"
         );
         drop(held);
+    }
+
+    const KEPT_ID: &str = "0e455e66-55ea-4d4a-aa44-59940f422495";
+
+    fn printing(text: &str) -> PtyConfig {
+        let mut cmd = CommandBuilder::new("sh");
+        cmd.arg("-c");
+        cmd.arg(format!("printf '{text}\\n'; sleep 60"));
+        cmd.env("TERM", "xterm-256color");
+        PtyConfig::new(cmd)
+    }
+
+    async fn wait_for_output(reg: &SessionRegistry, id: &str, text: &str) -> String {
+        let session = reg.get(id).await.unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            let replay = String::from_utf8_lossy(&session.subscribe().replay).into_owned();
+            if replay.contains(text) || std::time::Instant::now() > deadline {
+                return replay;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn output_kept_by_a_quit_comes_back_on_the_next_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = SessionRegistry::new();
+        first.keep_output_in(dir.path().to_path_buf());
+        first.create(KEPT_ID, printing("before the restart")).await.unwrap();
+        wait_for_output(&first, KEPT_ID, "before the restart").await;
+        first.shutdown_all().await;
+
+        let second = SessionRegistry::new();
+        second.keep_output_in(dir.path().to_path_buf());
+        second.create(KEPT_ID, printing("after the restart")).await.unwrap();
+        let replay = wait_for_output(&second, KEPT_ID, "before the restart").await;
+        let (before, after) = (replay.find("before the restart"), replay.find("after the restart"));
+        assert!(before.is_some() && before < after, "{replay:?}");
+        second.shutdown_all().await;
+    }
+
+    #[tokio::test]
+    async fn closing_a_terminal_deletes_its_kept_output() {
+        let dir = tempfile::tempdir().unwrap();
+        let reg = SessionRegistry::new();
+        reg.keep_output_in(dir.path().to_path_buf());
+        reg.create(KEPT_ID, printing("gone with the row")).await.unwrap();
+        wait_for_output(&reg, KEPT_ID, "gone with the row").await;
+        assert!(reg.close(KEPT_ID).await);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_restart_in_place_keeps_the_earlier_output() {
+        let dir = tempfile::tempdir().unwrap();
+        let reg = SessionRegistry::new();
+        reg.keep_output_in(dir.path().to_path_buf());
+        reg.create(KEPT_ID, printing("first process")).await.unwrap();
+        wait_for_output(&reg, KEPT_ID, "first process").await;
+        let outcome = reg
+            .replace(KEPT_ID, printing("second process"), SessionMeta::default())
+            .await
+            .unwrap();
+        assert_eq!(outcome, ReplaceOutcome::Replaced);
+        let replay = wait_for_output(&reg, KEPT_ID, "first process").await;
+        assert!(replay.contains("first process") && replay.contains("second process"), "{replay:?}");
+        reg.shutdown_all().await;
     }
 }

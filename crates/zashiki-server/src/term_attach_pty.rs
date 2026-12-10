@@ -270,6 +270,8 @@ struct Bound {
     sub: Subscription,
     /// Set once the session's output stream closes; see the `RecvError::Closed` arm of `run_bridge`.
     ended: bool,
+    /// Whether the session can still put earlier output in front of its history.
+    history_open: bool,
 }
 
 impl Bound {
@@ -295,6 +297,7 @@ impl Bound {
                 session,
                 sub,
                 ended: false,
+                history_open: true,
             },
             paused,
         ))
@@ -497,6 +500,22 @@ async fn run_bridge(
                     }
                 }
             },
+            // Output from before a restart was put in front of the history: replay it all again so the
+            // client's scrollback holds it.
+            replaced = bound.sub.history_replaced.changed(), if bound.history_open => {
+                if replaced.is_err() {
+                    bound.history_open = false;
+                    continue;
+                }
+                let (sid, session) = (bound.sid.clone(), Arc::clone(&bound.session));
+                match Bound::attach(socket, services, term_id, sid, session).await {
+                    Ok((next_bound, next_paused)) => {
+                        bound = next_bound;
+                        paused = next_paused;
+                    }
+                    Err(()) => break,
+                }
+            }
             // ack has progressed to the low watermark and a resume was signaled -> re-read shared state.
             // On resume, resend the current screen to recover the output discarded while paused (screen
             // reconciliation).
@@ -985,6 +1004,23 @@ mod tests {
             .expect("restore must end the replay, naming the terminal replayed");
         let replayed = seen.find("HELLO-END").expect("replayed output missing");
         assert!(replayed < end, "end marker must follow the replay: {seen:?}");
+    }
+
+    #[tokio::test]
+    async fn a_view_attached_before_earlier_output_is_restored_replays_it() {
+        const ID: &str = "0e455e66-55ea-4d4a-aa44-59940f422495";
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(format!("{ID}.out")), "EARLIER-RUN\r\n").unwrap();
+        let mut cfg = sh_cfg("printf 'a plain shell\\n'; sleep 30");
+        cfg.saved_output = crate::saved_output::SavedOutput::new(dir.path(), ID);
+        let services = services_with_pty("t1", ID, cfg).await;
+        let port = serve(services).await;
+        let mut ws = connect_term(port, "t1").await;
+        let seen = recv_until(&mut ws, "EARLIER-RUN", 6000).await;
+        let restart = seen
+            .rfind(std::str::from_utf8(RESTORE_CLEAR_PREFIX).unwrap())
+            .expect("a restore");
+        assert!(seen[restart..].contains("EARLIER-RUN"), "{seen:?}");
     }
 
     #[tokio::test]
