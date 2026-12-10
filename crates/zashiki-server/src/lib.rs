@@ -89,7 +89,6 @@ mod routes_fs;
 mod routes_git;
 mod routes_health;
 mod routes_repos;
-mod routes_search;
 mod routes_hooks;
 mod routes_sessions;
 mod routes_ws;
@@ -102,21 +101,15 @@ pub use security::{is_allowed_host, is_allowed_origin, token_from_query, token_m
 use crate::app_state::AppState;
 use crate::clipboard_image::clipboard_image_read;
 use crate::middleware::{host_origin_guard, require_token};
-use crate::routes_fs::{
-    dashboard_read, file_read, file_write, fs_delete, fs_list, fs_rename, fs_reveal, media_read,
-};
-use crate::routes_git::{
-    git_commit, git_diff, git_open, git_remove_worktree, git_stage, git_stage_all, git_status,
-    git_unstage, git_unstage_all,
-};
+use crate::routes_fs::{dashboard_read, file_read, file_write, fs_rename, fs_reveal, media_read};
+use crate::routes_git::{git_diff, git_open};
 use crate::routes_health::{ack_last_crash, healthz, last_crash, token_probe};
 use crate::routes_repos::{
-    fs_browse, fs_repos, fs_validate, memo_set, orgs_alias, orgs_color, orgs_note, orgs_order,
+    fs_browse, fs_validate, memo_set, orgs_alias, orgs_color, orgs_note, orgs_order,
     repos_add, repos_list,
 };
 use crate::routes_files::files_route;
 use crate::routes_hooks::{focus_session, hooks_event, hooks_statusline};
-use crate::routes_search::search_route;
 use crate::routes_sessions::{
     background_tasks, cockpit_terminal_history, cockpit_terminal_links, cockpit_terminal_stats, cockpit_terminal_tail, cockpit_terminals_last_activity, session_link_favicon,
     sessions_restore, sessions_save,
@@ -144,7 +137,7 @@ pub struct ServerConfig {
     pub expected_token: Option<secrecy::SecretString>,
     /// Client dist (no static serving if None).
     pub client_dist: Option<PathBuf>,
-    /// Path to repos.conf (if None, `/api/fs/repos` returns empty).
+    /// Path to repos.conf (if None, the repo scan is empty).
     pub repos_conf: Option<PathBuf>,
     /// Control services (if None, `/ws/control` is not wired = REST only).
     pub control: Option<ControlServices>,
@@ -181,7 +174,6 @@ pub fn build_router(config: ServerConfig) -> Router {
     // Token-required API group (/api/* has requireToken=true). `/ws/control` also requires a token.
     let mut authed_routes = Router::new()
         .route("/api/zk-shell/token-probe", get(token_probe))
-        .route("/api/fs/repos", get(fs_repos))
         .route("/api/repos/add", post(repos_add))
         .route("/api/repos/list", get(repos_list))
         .route("/api/orgs/note", post(orgs_note))
@@ -189,21 +181,12 @@ pub fn build_router(config: ServerConfig) -> Router {
         .route("/api/orgs/alias", post(orgs_alias))
         .route("/api/orgs/order", post(orgs_order))
         .route("/api/memo", post(memo_set))
-        .route("/api/fs/list", get(fs_list))
         .route("/api/fs/validate", get(fs_validate))
         .route("/api/fs/browse", get(fs_browse))
         .route("/api/fs/reveal", post(fs_reveal))
         .route("/api/fs/rename", post(fs_rename))
-        .route("/api/fs/delete", post(fs_delete))
-        .route("/api/git/status", get(git_status))
-        .route("/api/git/stage", post(git_stage))
-        .route("/api/git/unstage", post(git_unstage))
         .route("/api/git/open", post(git_open))
         .route("/api/git/diff", post(git_diff))
-        .route("/api/git/stage-all", post(git_stage_all))
-        .route("/api/git/unstage-all", post(git_unstage_all))
-        .route("/api/git/remove-worktree", post(git_remove_worktree))
-        .route("/api/git/commit", post(git_commit))
         // /api/file writes allow a larger body: the write cap + 64KiB (content max + slack for the JSON
         // envelope), overriding axum's default 2MiB so the 413 is content-based rather than transport-level.
         .route(
@@ -215,7 +198,6 @@ pub fn build_router(config: ServerConfig) -> Router {
         .route("/api/media", get(media_read))
         .route("/api/clipboard/image", get(clipboard_image_read))
         .route("/api/dashboard", get(dashboard_read))
-        .route("/api/search", post(search_route))
         .route("/api/files", get(files_route))
         .route("/api/sessions/save", post(sessions_save))
         .route("/api/sessions/restore", post(sessions_restore))
@@ -401,7 +383,7 @@ mod tests {
         let (status, hs) = request_full(
             router(Some("s3cret")),
             "OPTIONS",
-            "/api/git/status",
+            "/api/repos/list",
             &[
                 ("host", OK_HOST),
                 ("origin", "http://localhost:5173"),
@@ -444,7 +426,7 @@ mod tests {
         let (_status, hs) = request_full(
             router(Some("s3cret")),
             "OPTIONS",
-            "/api/git/status",
+            "/api/repos/list",
             &[
                 ("host", OK_HOST),
                 ("origin", "http://evil.example"),
@@ -462,7 +444,7 @@ mod tests {
         let (status, _) = request_full(
             router(Some("s3cret")),
             "GET",
-            "/api/git/status",
+            "/api/repos/list",
             &[("host", OK_HOST), ("origin", "http://localhost:5173")],
             &[ACAO],
         )
@@ -524,41 +506,17 @@ mod tests {
         )
         .await;
         assert_eq!(s1, StatusCode::UNAUTHORIZED);
-        let (s2, _) = request(app, "/api/fs/repos", Some(OK_HOST), &[]).await;
+        let (s2, _) = request(app, "/api/repos/list", Some(OK_HOST), &[]).await;
         assert_eq!(s2, StatusCode::UNAUTHORIZED);
         // Always 401 if no token is configured
         let (s3, _) = request(
             router(None),
-            "/api/fs/repos?token=anything",
+            "/api/repos/list?token=anything",
             Some(OK_HOST),
             &[],
         )
         .await;
         assert_eq!(s3, StatusCode::UNAUTHORIZED);
-    }
-
-    #[tokio::test]
-    async fn fs_repos_returns_scanned_repos_as_json() {
-        let root = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(root.path().join("org1/repo-a/.git")).unwrap();
-        let conf = root.path().join("repos.conf");
-        std::fs::write(&conf, format!("{}\n", root.path().join("org1").display())).unwrap();
-
-        let app = build_router(ServerConfig {
-            expected_token: Some(secrecy::SecretString::new("s3cret".to_string())),
-            repos_conf: Some(conf),
-            ..Default::default()
-        });
-        let (status, body) = request(app, "/api/fs/repos?token=s3cret", Some(OK_HOST), &[]).await;
-        assert_eq!(status, StatusCode::OK);
-        let expected_path = root.path().join("org1/repo-a");
-        assert_eq!(
-            body,
-            format!(
-                r#"{{"repos":[{{"org":"org1","repo":"repo-a","path":"{p}","isWorktree":false,"mainPath":"{p}"}}]}}"#,
-                p = expected_path.display()
-            )
-        );
     }
 
     #[tokio::test]
@@ -601,63 +559,6 @@ mod tests {
         });
         let (status, _) = request(app, "/api/last-crash", Some(OK_HOST), &[]).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
-    }
-
-    #[tokio::test]
-    async fn fs_list_lists_dir_and_enforces_repo_allowlist_and_safe_dir() {
-        let root = tempfile::tempdir().unwrap();
-        let repo = root.path().join("org1/repo-a");
-        std::fs::create_dir_all(repo.join(".git")).unwrap();
-        std::fs::create_dir_all(repo.join("src")).unwrap();
-        std::fs::write(repo.join("README.md"), "r").unwrap();
-        let conf = root.path().join("repos.conf");
-        std::fs::write(&conf, format!("{}\n", root.path().join("org1").display())).unwrap();
-        let app = build_router(ServerConfig {
-            expected_token: Some(secrecy::SecretString::new("t".to_string())),
-            repos_conf: Some(conf),
-            ..Default::default()
-        });
-        let repo_path = repo.to_string_lossy().into_owned();
-
-        // Normal: dir-first sort gives src(dir) -> README.md(file), and .git is excluded.
-        let (status, body) = request(
-            app.clone(),
-            &format!("/api/fs/list?token=t&repoPath={repo_path}"),
-            Some(OK_HOST),
-            &[],
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(
-            body,
-            r#"{"entries":[{"name":"src","kind":"dir"},{"name":"README.md","kind":"file"}],"truncated":false}"#
-        );
-
-        // A repoPath outside the allowlist is 403
-        let (s403, _) = request(
-            app.clone(),
-            "/api/fs/list?token=t&repoPath=/tmp/not-scanned",
-            Some(OK_HOST),
-            &[],
-        )
-        .await;
-        assert_eq!(s403, StatusCode::FORBIDDEN);
-
-        // A dangerous dir (..) is 400
-        let (s400, _) = request(
-            app.clone(),
-            &format!("/api/fs/list?token=t&repoPath={repo_path}&dir=../escape"),
-            Some(OK_HOST),
-            &[],
-        )
-        .await;
-        assert_eq!(s400, StatusCode::BAD_REQUEST);
-
-        // Missing repoPath is 400, no token is 401
-        let (s_req, _) = request(app.clone(), "/api/fs/list?token=t", Some(OK_HOST), &[]).await;
-        assert_eq!(s_req, StatusCode::BAD_REQUEST);
-        let (s401, _) = request(app, "/api/fs/list", Some(OK_HOST), &[]).await;
-        assert_eq!(s401, StatusCode::UNAUTHORIZED);
     }
 
     #[tokio::test]

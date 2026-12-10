@@ -449,7 +449,6 @@ describe("serverMessageSchema", () => {
         termIds: ["c0a8012e-1111-4222-8333-444455556666"],
       },
     ],
-    [{ t: "git.dirty" }],
     [{ t: "notify", kind: "waiting", cockpitTerminalId: "@1", title: "x" }],
     [{ t: "notify", kind: "done", cockpitTerminalId: "@2", title: "" }],
     [

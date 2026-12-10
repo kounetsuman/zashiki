@@ -16,6 +16,7 @@ function makeProps(
     activeSess: null,
     activeKey: null,
     handleSelectView: vi.fn(),
+    toggleLeftArea: vi.fn(),
     toggleHelp: vi.fn(),
     toggleSettings: vi.fn(),
     newSession: vi.fn(),
@@ -32,21 +33,36 @@ function pressKey(key: string, mods: Partial<KeyboardEventInit> = {}): void {
 }
 
 describe("useAppKeyboardShortcuts", () => {
-  it("Cmd+B selects the explorer view (which toggles it open/closed)", () => {
+  it("Cmd+B toggles the left area without selecting a specific view", () => {
+    const toggleLeftArea = vi.fn();
     const handleSelectView = vi.fn();
-    renderHook(() => useAppKeyboardShortcuts(makeProps({ handleSelectView })));
+    renderHook(() =>
+      useAppKeyboardShortcuts(makeProps({ toggleLeftArea, handleSelectView })),
+    );
     pressKey("b", { metaKey: true });
-    expect(handleSelectView).toHaveBeenCalledExactlyOnceWith("explorer");
+    expect(toggleLeftArea).toHaveBeenCalledOnce();
+    expect(handleSelectView).not.toHaveBeenCalled();
   });
 
   it("ignores b without the meta key, and Cmd+B with extra modifiers", () => {
-    const handleSelectView = vi.fn();
-    renderHook(() => useAppKeyboardShortcuts(makeProps({ handleSelectView })));
+    const toggleLeftArea = vi.fn();
+    renderHook(() => useAppKeyboardShortcuts(makeProps({ toggleLeftArea })));
     pressKey("b");
     pressKey("b", { metaKey: true, shiftKey: true });
     pressKey("b", { metaKey: true, ctrlKey: true });
     pressKey("b", { metaKey: true, altKey: true });
+    expect(toggleLeftArea).not.toHaveBeenCalled();
+  });
+
+  it("Ctrl+Alt+<key> switches only to registered views (E/F/G do nothing)", () => {
+    const handleSelectView = vi.fn();
+    renderHook(() => useAppKeyboardShortcuts(makeProps({ handleSelectView })));
+    for (const key of ["e", "f", "g"]) {
+      pressKey(key, { ctrlKey: true, altKey: true });
+    }
     expect(handleSelectView).not.toHaveBeenCalled();
+    pressKey("a", { ctrlKey: true, altKey: true });
+    expect(handleSelectView).toHaveBeenCalledExactlyOnceWith("activity");
   });
 
   it("Cmd+P opens the quick-open palette", () => {

@@ -49,8 +49,6 @@ tracing-appender = "0.2"
 file-rotate = "0.7"
 # トークンを平文のまま持ち回らず、Debug/ログへの誤露出を型で禁じる。
 secrecy = "0.8"
-# エクスプローラの Delete をゴミ箱移動で実装する（OS ごとの trash API を吸収。実削除でなく復元可能に）。
-trash = "5"
 # Decodes Shift_JIS / EUC-JP text files for the viewer (the WHATWG decoders browsers use).
 encoding_rs = "0.8"
 # Turns a file read chunk by chunk into the body of a streamed `/api/file` response.

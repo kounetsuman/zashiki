@@ -5,7 +5,6 @@
     "cancel": "Cancel",
     "delete": "Delete",
     "retry": "Retry",
-    "refresh": "Refresh",
     "loading": "Loading…",
     "copyAbsPath": "Copy absolute path",
     "cannotDuplicate": "claude is not running, so there is no session to duplicate",
@@ -15,7 +14,6 @@
     "restartSessionConfirmShell": "Restart, ending anything running",
     "cannotCopySessionId": "claude is not running, so there is no session ID to copy",
     "copySessionId": "Copy Claude Code session ID",
-    "moveToTrash": "Move to Trash",
     "pinTab": "Pin",
     "unpinTab": "Unpin"
   },
@@ -133,12 +131,10 @@
   "failureNotice": {
     "detail": "Details: {{detail}}",
     "revealTitle": "Couldn't show \"{{name}}\" in Finder",
-    "revealAdvice": "It may have been moved or deleted. Reopen its folder in the Explorer and try again.",
+    "revealAdvice": "It may have been moved or deleted. Reopen the file and try again.",
     "renameTitle": "Couldn't rename \"{{name}}\"",
     "renameAdvice": "Another file may already have that name, or the file may have been moved. Try a different name or try again.",
     "invalidNameAdvice": "\"{{newName}}\" can't be used as a name: it must not contain \"/\", \"\\\", or control characters such as tabs, and can't be \".\" or \"..\".",
-    "deleteTitle": "Couldn't move \"{{name}}\" to the Trash",
-    "deleteAdvice": "It may have been moved already, or you may not have permission. Reopen its folder in the Explorer and try again.",
     "openInEditorTitle": "Couldn't open \"{{name}}\" in the editor",
     "openInEditorAdvice": "The file may have been moved or deleted, or it may point outside the repository. Reopen the diff and try again.",
     "fileTooLargeTitle": "Couldn't preview \"{{name}}\"",
@@ -227,16 +223,6 @@
     "shellEnd": "🐚 Background shell finished",
     "activate": "Open this session"
   },
-  "search": {
-    "ariaLabel": "Search",
-    "matchCase": "Match case",
-    "wholeWord": "Match whole word",
-    "regex": "Use regular expression",
-    "searching": "Searching…",
-    "noResults": "No results",
-    "summary": "{{matches}} matches ({{files}} files)",
-    "andMore": " or more"
-  },
   "quickOpen": {
     "ariaLabel": "Go to file",
     "placeholder": "Search files by name (append : to go to line)",
@@ -245,19 +231,6 @@
   },
   "openFile": {
     "dialogTitle": "Select files to open in Zashiki"
-  },
-  "git": {
-    "stageAll": "Stage all (git add .)",
-    "unstageAll": "Unstage all (git reset .)",
-    "noChanges": "No changes",
-    "skipped": "Skipped {{count}} repo(s) with an unreadable status",
-    "skippedUnknownPath": "(path unknown)",
-    "worktree": "Worktree",
-    "repository": "Repository",
-    "lastCommit": "Last commit {{date}}",
-    "deleteWorktree": "Delete worktree {{repo}}",
-    "deleteWorktreeConfirm": "Confirm deleting worktree {{repo}}",
-    "deleteWorktreeCancel": "Keep worktree {{repo}}"
   },
   "diff": {
     "viewLabel": "Diff {{path}}",
@@ -335,13 +308,8 @@
     }
   },
   "explorer": {
-    "truncated": "Showing partial results (too many entries)",
-    "mainTree": "main",
     "revealInFinder": "Reveal in Finder",
-    "rename": "Rename",
-    "delete": "Delete",
-    "deleteConfirmTitle": "Move to Trash",
-    "deleteConfirmBody": "Move \"{{name}}\" to the trash?"
+    "rename": "Rename"
   },
   "help": {
     "search": "Search help",
@@ -422,9 +390,6 @@
     "ariaLabel": "Navigation"
   },
   "view": {
-    "explorer": "Explorer",
-    "search": "Search",
-    "sourceControl": "Source Control",
     "activity": "Activity",
     "notification": "Notifications",
     "help": "Help",
@@ -475,7 +440,7 @@
     "updateError": "Couldn't check for updates.",
     "clipboardEditModal": "Show clipboard edit on copy",
     "editor": "External editor command",
-    "editorHint": "Command used to open a file clicked in Source Control. Arguments are split on spaces and the file path is appended. Leave blank to use ZK_EDITOR, or cursor -g by default.",
+    "editorHint": "Command used by \"Open in editor\" in a diff. Arguments are split on spaces and the file path is appended. Leave blank to use ZK_EDITOR, or cursor -g by default.",
     "accountUsage": "Show account usage in the footer",
     "memoEnabled": "Show the Memo tab",
     "notifications": "Activity",
@@ -760,8 +725,8 @@
     "lastCloseCode": "last close code",
     "stateSync": "state.sync (windows / poller)",
     "noSessions": "No sessions",
-    "eventLog": "Event log (notify / git.dirty / reconnect)",
-    "eventLogNote": "UserPromptSubmit hooks are not delivered to the client. notify with unresolved windows and git.dirty without info are also dropped (observable only on the server).",
+    "eventLog": "Event log (notify / reconnect)",
+    "eventLogNote": "UserPromptSubmit hooks are not delivered to the client. notify with unresolved windows is also dropped (observable only on the server).",
     "noEventsYet": "No events yet",
     "protocolTail": "control protocol tail",
     "noProtocolYet": "No messages yet"

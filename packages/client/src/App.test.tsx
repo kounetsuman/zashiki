@@ -27,7 +27,6 @@ import type { FilesListApi } from "./api/files-list.js";
 import type { FsApi } from "./api/fs.js";
 import type { GitApi } from "./api/git.js";
 import type { ReposApi } from "./api/repos.js";
-import type { SearchApi } from "./api/search.js";
 import type { ControlDebugSnapshot } from "./debug/debug-model.js";
 import i18n from "./i18n/index.js";
 import type {
@@ -113,14 +112,7 @@ function createFakeAppControl() {
 }
 
 const fakeGitApi: GitApi = {
-  status: () => Promise.resolve({ repos: [] }),
-  stage: () => Promise.resolve(),
-  unstage: () => Promise.resolve(),
-  stageAll: () => Promise.resolve(),
-  unstageAll: () => Promise.resolve(),
-  removeWorktree: () => Promise.resolve(),
   open: () => Promise.resolve(),
-  commit: () => Promise.resolve(),
   diff: () =>
     Promise.resolve({
       oldText: "",
@@ -133,15 +125,8 @@ const fakeGitApi: GitApi = {
 };
 
 const fakeFsApi: FsApi = {
-  repos: () => Promise.resolve({ repos: [] }),
-  list: () => Promise.resolve({ entries: [], truncated: false }),
   reveal: () => Promise.resolve(),
   rename: (_repoPath, _path, newName) => Promise.resolve(newName),
-  delete: () => Promise.resolve(),
-};
-
-const fakeSearchApi: SearchApi = {
-  search: () => Promise.resolve({ truncated: false, files: [] }),
 };
 
 const fakeFilesApi: FilesApi = {
@@ -335,7 +320,6 @@ describe("App", () => {
         session={session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
@@ -358,7 +342,6 @@ describe("App", () => {
         session={session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
@@ -393,7 +376,6 @@ describe("App", () => {
         session={session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
@@ -420,7 +402,6 @@ describe("App", () => {
         session={session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
@@ -449,7 +430,6 @@ describe("App", () => {
         session={session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
@@ -476,7 +456,6 @@ describe("App", () => {
         session={session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
@@ -507,7 +486,6 @@ describe("App", () => {
         session={f.session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
@@ -542,7 +520,6 @@ describe("App", () => {
         session={session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
@@ -578,7 +555,6 @@ describe("App", () => {
         session={session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
@@ -628,7 +604,6 @@ describe("App", () => {
         session={session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
@@ -656,7 +631,6 @@ describe("App", () => {
         session={f.session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
@@ -695,7 +669,6 @@ describe("App", () => {
         session={session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
@@ -723,7 +696,6 @@ describe("App", () => {
         session={f.session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
@@ -762,7 +734,6 @@ describe("App", () => {
         session={f.session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
@@ -803,7 +774,6 @@ describe("App", () => {
         session={f.session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
@@ -846,7 +816,6 @@ describe("App", () => {
         session={f.session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
@@ -890,7 +859,6 @@ describe("App", () => {
         session={session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
@@ -920,7 +888,6 @@ describe("App", () => {
         session={f.session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
@@ -961,7 +928,6 @@ describe("App", () => {
         session={session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
@@ -1023,7 +989,6 @@ describe("App", () => {
         session={f.session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
@@ -1053,7 +1018,6 @@ describe("App", () => {
         session={f.session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
@@ -1072,7 +1036,6 @@ describe("App", () => {
         session={f.session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
@@ -1091,7 +1054,6 @@ describe("App", () => {
         session={session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
@@ -1117,7 +1079,6 @@ describe("App", () => {
         session={f.session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
@@ -1176,7 +1137,6 @@ describe("App", () => {
         session={session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
@@ -1205,7 +1165,6 @@ describe("App", () => {
         session={session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
@@ -1226,7 +1185,6 @@ describe("App", () => {
         session={session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
@@ -1265,7 +1223,6 @@ describe("App", () => {
         session={session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
@@ -1288,7 +1245,6 @@ describe("App", () => {
         session={session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
@@ -1318,7 +1274,6 @@ describe("App", () => {
         session={session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
@@ -1344,7 +1299,6 @@ describe("App", () => {
         session={session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
@@ -1373,7 +1327,6 @@ describe("App", () => {
         session={session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
@@ -1392,19 +1345,17 @@ describe("App", () => {
     // Always shown. The footer toggle icons have no session radio.
     expect(inList().getByRole("button", { name: ROW_ZASHIKI })).toBeTruthy();
     expect(screen.queryByRole("radio", { name: /セッション一覧/ })).toBeNull();
-    // The session list does not disappear when switching to another view (git).
-    fireEvent.click(screen.getByRole("radio", { name: "ソース管理" }));
+    // The session list does not disappear when switching to another view.
+    fireEvent.click(screen.getByRole("radio", { name: "通知" }));
     expect(listVisible()).toBe(true);
   });
 
-  it("even if the old key zk.views.visibility remains, it is not read and the default explorer is shown", () => {
+  it("even if the old key zk.views.visibility remains, it is not read and the left area starts closed", () => {
     const control = createFakeAppControl();
     const { session } = fakeAppSession();
     const storage = {
       getItem: (k: string) =>
-        k === "zk.views.visibility"
-          ? JSON.stringify({ sourceControl: true, explorer: false })
-          : null,
+        k === "zk.views.visibility" ? JSON.stringify({ activity: true }) : null,
       setItem: () => undefined,
     };
     render(
@@ -1413,7 +1364,6 @@ describe("App", () => {
         session={session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
@@ -1429,18 +1379,41 @@ describe("App", () => {
         orgAliases: {},
       }),
     );
-    // The old key is not read -> the default explorer is shown and git is not.
+    // The old key is not read -> nothing is selected and the left area is closed.
     expect(listVisible()).toBe(true);
+    expect(document.querySelector(".left-area")).toBeNull();
     expect(
       screen
-        .getByRole("radio", { name: "エクスプローラー" })
-        .getAttribute("aria-checked"),
-    ).toBe("true");
-    expect(
-      screen
-        .getByRole("radio", { name: "ソース管理" })
+        .getByRole("radio", { name: "アクティビティ" })
         .getAttribute("aria-checked"),
     ).toBe("false");
+  });
+
+  it("a saved view id that is no longer a view (explorer) starts with the left area closed", () => {
+    const control = createFakeAppControl();
+    const { session } = fakeAppSession();
+    const storage = {
+      getItem: (k: string) => (k === "zk.views.selected" ? "explorer" : null),
+      setItem: () => undefined,
+    };
+    const { container } = render(
+      <App
+        control={control}
+        session={session}
+        gitApi={fakeGitApi}
+        fsApi={fakeFsApi}
+        filesApi={fakeFilesApi}
+        filesListApi={fakeFilesListApi}
+        reposApi={fakeReposApi}
+        viewStorage={storage}
+      />,
+    );
+    expect(container.querySelector(".left-area")).toBeNull();
+    expect(
+      screen.queryByRole("radio", { name: "エクスプローラー" }),
+    ).toBeNull();
+    expect(screen.queryByRole("radio", { name: "検索" })).toBeNull();
+    expect(screen.queryByRole("radio", { name: "ソース管理" })).toBeNull();
   });
 
   it("Ctrl+Alt+S does not hide the session list (not a switch target)", () => {
@@ -1452,7 +1425,6 @@ describe("App", () => {
         session={session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
@@ -1480,14 +1452,12 @@ describe("App", () => {
   it("single selection: only one selected view is shown, and the session list stays permanently pinned", () => {
     const control = createFakeAppControl();
     const { session } = fakeAppSession();
-    // Default is explorer. The navigation toggle group (role=radiogroup) switches by single selection.
     const { container } = render(
       <App
         control={control}
         session={session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
@@ -1499,13 +1469,15 @@ describe("App", () => {
     expect(listVisible()).toBe(true);
     // The navigation view toggle group exists.
     expect(screen.getByRole("radiogroup", { name: "ビュー切替" })).toBeTruthy();
-    // The default explorer is shown and git is hidden (single selection).
-    expect(screen.getByText("EXPLORER")).toBeTruthy();
-    expect(screen.queryByText("SOURCE CONTROL")).toBeNull();
-    // Switching to git hides explorer and shows git (it switches rather than splitting).
-    fireEvent.click(screen.getByRole("radio", { name: "ソース管理" }));
-    expect(screen.queryByText("EXPLORER")).toBeNull();
-    expect(screen.getByText("SOURCE CONTROL")).toBeTruthy();
+    // Nothing saved -> the left area starts closed.
+    expect(container.querySelector(".left-area")).toBeNull();
+    fireEvent.click(screen.getByRole("radio", { name: "アクティビティ" }));
+    expect(screen.getByText("ACTIVITY")).toBeTruthy();
+    expect(screen.queryByText("NOTIFICATION")).toBeNull();
+    // Switching hides the previous view and shows the new one (it switches rather than splitting).
+    fireEvent.click(screen.getByRole("radio", { name: "通知" }));
+    expect(screen.queryByText("ACTIVITY")).toBeNull();
+    expect(screen.getByText("NOTIFICATION")).toBeTruthy();
     // The session list remains after switching.
     expect(listVisible()).toBe(true);
   });
@@ -1519,7 +1491,6 @@ describe("App", () => {
         session={session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
@@ -1527,31 +1498,27 @@ describe("App", () => {
       />,
     );
     const leftArea = () => container.querySelector(".left-area");
-    // The default explorer is open in the LEFT area.
-    expect(screen.getByText("EXPLORER")).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: "アクティビティ" }));
+    expect(screen.getByText("ACTIVITY")).toBeTruthy();
     expect(leftArea()).not.toBeNull();
-    // Re-click the active explorer icon -> the LEFT area closes and all icons become inactive.
-    fireEvent.click(screen.getByRole("radio", { name: "エクスプローラー" }));
+    // Re-click the active icon -> the LEFT area closes and all icons become inactive.
+    fireEvent.click(screen.getByRole("radio", { name: "アクティビティ" }));
     // It slides shut first, then leaves the DOM.
     expect(
       container.querySelector('.left-area-slot[data-motion="exiting"]'),
     ).not.toBeNull();
     await waitFor(() => expect(leftArea()).toBeNull());
-    expect(screen.queryByText("EXPLORER")).toBeNull();
+    expect(screen.queryByText("ACTIVITY")).toBeNull();
     expect(
       screen
-        .getByRole("radio", { name: "エクスプローラー" })
+        .getByRole("radio", { name: "アクティビティ" })
         .getAttribute("aria-checked"),
     ).toBe("false");
     // The session list stays permanently pinned in the RIGHT column.
     expect(listVisible()).toBe(true);
-    // Re-clicking reopens the LEFT area.
-    fireEvent.click(screen.getByRole("radio", { name: "エクスプローラー" }));
-    expect(screen.getByText("EXPLORER")).toBeTruthy();
-    expect(leftArea()).not.toBeNull();
   });
 
-  it("pressing Ctrl+Alt+E again closes the view (the keyboard also toggles)", async () => {
+  it("pressing Ctrl+Alt+A again closes the view (the keyboard also toggles)", async () => {
     const control = createFakeAppControl();
     const { session } = fakeAppSession();
     render(
@@ -1560,26 +1527,79 @@ describe("App", () => {
         session={session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
         viewStorage={null}
       />,
     );
-    expect(screen.getByText("EXPLORER")).toBeTruthy();
-    act(() =>
-      window.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "e", ctrlKey: true, altKey: true }),
-      ),
+    const press = (key: string) =>
+      act(() =>
+        window.dispatchEvent(
+          new KeyboardEvent("keydown", { key, ctrlKey: true, altKey: true }),
+        ),
+      );
+    press("a");
+    expect(screen.getByText("ACTIVITY")).toBeTruthy();
+    press("a");
+    await waitFor(() => expect(screen.queryByText("ACTIVITY")).toBeNull());
+  });
+
+  it("Ctrl+Alt+E/F/G no longer open a view", () => {
+    const control = createFakeAppControl();
+    const { session } = fakeAppSession();
+    const { container } = render(
+      <App
+        control={control}
+        session={session}
+        gitApi={fakeGitApi}
+        fsApi={fakeFsApi}
+        filesApi={fakeFilesApi}
+        filesListApi={fakeFilesListApi}
+        reposApi={fakeReposApi}
+        viewStorage={null}
+      />,
     );
-    await waitFor(() => expect(screen.queryByText("EXPLORER")).toBeNull());
-    act(() =>
-      window.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "e", ctrlKey: true, altKey: true }),
-      ),
+    for (const key of ["e", "f", "g"]) {
+      act(() =>
+        window.dispatchEvent(
+          new KeyboardEvent("keydown", { key, ctrlKey: true, altKey: true }),
+        ),
+      );
+    }
+    expect(container.querySelector(".left-area")).toBeNull();
+  });
+
+  it("Cmd+B opens the first view, closes it, and reopens the view last opened", async () => {
+    const control = createFakeAppControl();
+    const { session } = fakeAppSession();
+    const { container } = render(
+      <App
+        control={control}
+        session={session}
+        gitApi={fakeGitApi}
+        fsApi={fakeFsApi}
+        filesApi={fakeFilesApi}
+        filesListApi={fakeFilesListApi}
+        reposApi={fakeReposApi}
+        viewStorage={null}
+      />,
     );
-    expect(screen.getByText("EXPLORER")).toBeTruthy();
+    const leftArea = () => container.querySelector(".left-area");
+    const cmdB = () =>
+      act(() =>
+        window.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "b", metaKey: true }),
+        ),
+      );
+    expect(leftArea()).toBeNull();
+    cmdB();
+    expect(screen.getByText("ACTIVITY")).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: "通知" }));
+    cmdB();
+    await waitFor(() => expect(leftArea()).toBeNull());
+    cmdB();
+    expect(screen.getByText("NOTIFICATION")).toBeTruthy();
   });
 
   it("pressing a different icon from the closed state re-opens the LEFT area with that view", async () => {
@@ -1591,7 +1611,6 @@ describe("App", () => {
         session={session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
@@ -1599,14 +1618,14 @@ describe("App", () => {
       />,
     );
     const leftArea = () => container.querySelector(".left-area");
-    // Close explorer -> the LEFT area is gone.
-    fireEvent.click(screen.getByRole("radio", { name: "エクスプローラー" }));
+    fireEvent.click(screen.getByRole("radio", { name: "アクティビティ" }));
+    fireEvent.click(screen.getByRole("radio", { name: "アクティビティ" }));
     await waitFor(() => expect(leftArea()).toBeNull());
-    // Open git from the closed state -> the LEFT area reopens with git; explorer does not appear.
-    fireEvent.click(screen.getByRole("radio", { name: "ソース管理" }));
+    // Open another view from the closed state -> the LEFT area reopens with it.
+    fireEvent.click(screen.getByRole("radio", { name: "通知" }));
     expect(leftArea()).not.toBeNull();
-    expect(screen.getByText("SOURCE CONTROL")).toBeTruthy();
-    expect(screen.queryByText("EXPLORER")).toBeNull();
+    expect(screen.getByText("NOTIFICATION")).toBeTruthy();
+    expect(screen.queryByText("ACTIVITY")).toBeNull();
   });
 
   it("the session list lives in the RIGHT column, separate from the LEFT area's selected view", () => {
@@ -1618,54 +1637,22 @@ describe("App", () => {
         session={session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
         viewStorage={null}
       />,
     );
+    fireEvent.click(screen.getByRole("radio", { name: "アクティビティ" }));
     const rightColumn = container.querySelector(".right-column");
     if (rightColumn === null) throw new Error("right-column が無い");
     // The session list is the RIGHT column's content.
     expect(rightColumn.querySelector(".session-list")).not.toBeNull();
-    // The default explorer view lives in the LEFT area, not the RIGHT column.
-    expect(rightColumn.querySelector(".explorer-view")).toBeNull();
-    expect(container.querySelector(".left-area .explorer-view")).not.toBeNull();
-  });
-
-  it("Ctrl+Alt+G switches to git and Ctrl+Alt+E switches to explorer (keyboard happy path)", () => {
-    const control = createFakeAppControl();
-    const { session } = fakeAppSession();
-    render(
-      <App
-        control={control}
-        session={session}
-        gitApi={fakeGitApi}
-        fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
-        filesApi={fakeFilesApi}
-        filesListApi={fakeFilesListApi}
-        reposApi={fakeReposApi}
-        viewStorage={null}
-      />,
-    );
-    // Default explorer
-    expect(screen.getByText("EXPLORER")).toBeTruthy();
-    act(() =>
-      window.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "g", ctrlKey: true, altKey: true }),
-      ),
-    );
-    expect(screen.queryByText("EXPLORER")).toBeNull();
-    expect(screen.getByText("SOURCE CONTROL")).toBeTruthy();
-    act(() =>
-      window.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "e", ctrlKey: true, altKey: true }),
-      ),
-    );
-    expect(screen.getByText("EXPLORER")).toBeTruthy();
-    expect(screen.queryByText("SOURCE CONTROL")).toBeNull();
+    // The selected view lives in the LEFT area, not the RIGHT column.
+    expect(rightColumn.querySelector('[data-view="activity"]')).toBeNull();
+    expect(
+      container.querySelector('.left-area [data-view="activity"]'),
+    ).not.toBeNull();
   });
 
   it("opens the help modal with Ctrl+Alt+H", () => {
@@ -1677,7 +1664,6 @@ describe("App", () => {
         session={session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
@@ -1702,7 +1688,6 @@ describe("App", () => {
         session={session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
@@ -1733,7 +1718,6 @@ describe("App", () => {
         session={session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
@@ -1759,7 +1743,6 @@ describe("App", () => {
         session={session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
@@ -1777,7 +1760,6 @@ describe("App", () => {
         session={session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
@@ -1802,7 +1784,6 @@ describe("App", () => {
         session={session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
@@ -1825,7 +1806,6 @@ describe("App", () => {
         session={f.session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
@@ -1885,7 +1865,6 @@ describe("App welcome onboarding", () => {
         session={session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
@@ -1999,7 +1978,6 @@ describe("App dashboard on launch", () => {
         session={session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
@@ -2113,7 +2091,6 @@ describe("App terminals kept live", () => {
         session={fake.session}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
@@ -2292,7 +2269,6 @@ describe("App pop-out windows", () => {
         session={{ ...fake.session, setPoppedOut }}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
-        searchApi={fakeSearchApi}
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
@@ -2379,57 +2355,62 @@ describe("App pop-out windows", () => {
 describe("App pinned viewer tab across a rename", () => {
   const REPO = "/ws/org1/repo-a";
 
-  function explorerRow(name: string): HTMLElement {
-    const row = screen
-      .getAllByText(name)
-      .find((el) => el.closest('[role="tab"]') === null);
-    if (row === undefined) throw new Error(`no explorer row ${name}`);
-    return row;
-  }
-
-  it("keeps the tab pinned after its file is renamed from the explorer", async () => {
+  it("keeps the tab pinned after its file is renamed from the tab menu", async () => {
     const control = createFakeAppControl();
     const { session } = fakeAppSession();
-    const fsApi: FsApi = {
-      ...fakeFsApi,
-      repos: () =>
-        Promise.resolve({
-          repos: [{ org: "org1", repo: "repo-a", path: REPO }],
-        }),
+    const filesListApi: FilesListApi = {
       list: () =>
         Promise.resolve({
-          entries: [{ name: "app.ts", kind: "file" }],
           truncated: false,
+          home: "",
+          files: [
+            {
+              org: "org1",
+              repo: "repo-a",
+              path: `${REPO}/app.ts`,
+              relPath: "app.ts",
+            },
+          ],
         }),
     };
-    render(
+    const { container } = render(
       <App
         control={control}
         session={session}
         gitApi={fakeGitApi}
-        fsApi={fsApi}
-        searchApi={fakeSearchApi}
+        fsApi={fakeFsApi}
         filesApi={fakeFilesApi}
-        filesListApi={fakeFilesListApi}
+        filesListApi={filesListApi}
         reposApi={fakeReposApi}
       />,
     );
-    await waitFor(() => screen.getByText("repo-a"));
-    await act(async () => fireEvent.click(screen.getByText("repo-a")));
-    await waitFor(() => screen.getByText("app.ts"));
-    await act(async () => fireEvent.click(explorerRow("app.ts")));
+    act(() =>
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "p", metaKey: true }),
+      ),
+    );
+    await waitFor(() =>
+      expect(container.querySelector(".quickopen-row")).not.toBeNull(),
+    );
+    const input = container.querySelector(".quickopen-input") as HTMLElement;
+    await act(async () => fireEvent.keyDown(input, { key: "Enter" }));
 
-    fireEvent.contextMenu(screen.getByRole("tab", { name: /app\.ts/ }));
+    const tab = await waitFor(() =>
+      screen.getByRole("tab", { name: /app\.ts/ }),
+    );
+    fireEvent.contextMenu(tab);
     fireEvent.click(screen.getByRole("menuitem", { name: "ピン留め" }));
 
-    await act(async () => fireEvent.contextMenu(explorerRow("app.ts")));
+    fireEvent.contextMenu(screen.getByRole("tab", { name: /app\.ts/ }));
     await act(async () =>
       fireEvent.click(screen.getByRole("menuitem", { name: "名前を変更" })),
     );
-    const input = screen.getByLabelText("名前を変更") as HTMLInputElement;
+    const rename = container.querySelector(
+      ".tab-title-input",
+    ) as HTMLInputElement;
     await act(async () => {
-      fireEvent.change(input, { target: { value: "main.ts" } });
-      fireEvent.keyDown(input, { key: "Enter" });
+      fireEvent.change(rename, { target: { value: "main.ts" } });
+      fireEvent.keyDown(rename, { key: "Enter" });
     });
 
     const renamed = await waitFor(() =>

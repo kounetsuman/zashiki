@@ -10,8 +10,8 @@ use crate::repos;
 pub type OpenFile = Arc<dyn Fn(String, String) + Send + Sync>;
 
 /// TTL cache for repos.conf scan results. Reuses, for a short window, the FS walk that scan performs on
-/// every file read/poll, explorer, git, and search request, killing the main cause of "Loading..." lingering for seconds.
-/// Since the repo list rarely changes, this level of staleness causes no real harm to how the explorer etc. appear.
+/// every file read/poll, file list, and git request, killing the main cause of "Loading..." lingering for seconds.
+/// Since the repo list rarely changes, this level of staleness causes no real harm.
 pub(crate) const SCAN_CACHE_TTL: Duration = Duration::from_secs(5);
 
 /// The TTL cache body for scan (fetch time + scan results). `None` means not yet fetched.
@@ -123,7 +123,7 @@ pub(crate) fn spawn_reveal(abs: &std::path::Path) -> std::io::Result<()> {
 }
 
 /// Scans repos.conf (run under spawn_blocking since it is blocking I/O). The result is reused only for the
-/// duration of SCAN_CACHE_TTL (shared by file read/poll, explorer, git, and search to avoid an FS walk each time).
+/// duration of SCAN_CACHE_TTL (shared by file read/poll, quick open, and the fs/git routes to avoid an FS walk each time).
 pub(crate) async fn scan(state: &AppState) -> Vec<repos::ScannedRepo> {
     let mut cache = state.scan_cache.lock().await;
     if let Some((at, repos)) = cache.as_ref() {
@@ -140,12 +140,6 @@ pub(crate) async fn scan(state: &AppState) -> Vec<repos::ScannedRepo> {
     .unwrap_or_default();
     *cache = Some((Instant::now(), repos.clone()));
     repos
-}
-
-/// Drop the cached scan so the next `scan` re-walks the filesystem (after the repo set changes,
-/// e.g. a worktree removal).
-pub(crate) async fn invalidate_scan_cache(state: &AppState) {
-    *state.scan_cache.lock().await = None;
 }
 
 pub(crate) fn now_ms() -> u64 {

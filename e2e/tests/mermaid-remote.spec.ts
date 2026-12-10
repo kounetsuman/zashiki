@@ -17,9 +17,12 @@ test.describe("Mermaid diagrams in the Markdown preview", () => {
     });
 
     await gotoApp(page);
-    const explorer = page.locator('[data-view="explorer"]');
-    await explorer.getByText("mermaid-docs").click();
-    await explorer.getByText("README.md").click();
+    await page.keyboard.press("Meta+p");
+    await page.getByRole("textbox", { name: "Go to file" }).fill("README.md");
+    await page
+      .locator(".quickopen-row")
+      .filter({ hasText: "mermaid-docs" })
+      .click();
     await page.getByRole("button", { name: "Preview" }).click();
 
     const button = page.getByRole("button", { name: /img\.example/ });

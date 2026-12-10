@@ -10,7 +10,7 @@ use tokio::io::AsyncReadExt;
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
 
-use crate::app_state::{scan, AppState};
+use crate::app_state::AppState;
 use crate::media_type::{media_type_for, MEDIA_CSP};
 use crate::wire_support::{guard_file_path, json_error, json_ok, parse_json_body};
 use crate::{dashboard, file, fs};
@@ -264,51 +264,6 @@ pub(crate) async fn file_write(State(state): State<AppState>, body: axum::body::
 }
 
 #[derive(Deserialize)]
-pub(crate) struct ListParams {
-    #[serde(rename = "repoPath")]
-    repo_path: Option<String>,
-    dir: Option<String>,
-}
-
-/// Lists the immediate children of a directory within a repo. repoPath must be in the scanned list, and
-/// dir is confined by is_safe_repo_relative_path + realpath containment to block escaping outside the repo.
-pub(crate) async fn fs_list(
-    State(state): State<AppState>,
-    Query(params): Query<ListParams>,
-) -> Response {
-    let repo_path = params.repo_path.unwrap_or_default();
-    let dir = params.dir.unwrap_or_default();
-    if repo_path.is_empty() {
-        return (StatusCode::BAD_REQUEST, "repoPath is required").into_response();
-    }
-    // dir="" is the repo root. Since is_safe_repo_relative_path rejects "", allow it first.
-    if !dir.is_empty() && !zashiki_core::git::is_safe_repo_relative_path(&dir) {
-        return (StatusCode::BAD_REQUEST, "unsafe dir path").into_response();
-    }
-    if !scan(&state).await.iter().any(|r| r.path == repo_path) {
-        return (
-            StatusCode::FORBIDDEN,
-            "repoPath is not in the scanned repo list",
-        )
-            .into_response();
-    }
-    let result = tokio::task::spawn_blocking(move || {
-        fs::list_within_repo(&repo_path, &dir, fs::DEFAULT_ENTRY_LIMIT)
-    })
-    .await
-    .unwrap_or_else(|_| {
-        Err((
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "list task failed".to_string(),
-        ))
-    });
-    match result {
-        Ok((entries, truncated)) => Json(fs::FsListResponse { entries, truncated }).into_response(),
-        Err((code, msg)) => (code, msg).into_response(),
-    }
-}
-
-#[derive(Deserialize)]
 struct FsRevealBody {
     #[serde(rename = "repoPath")]
     repo_path: Option<String>,
@@ -383,39 +338,6 @@ pub(crate) async fn fs_rename(State(state): State<AppState>, body: axum::body::B
             });
     match result {
         Ok(new_path) => Json(serde_json::json!({ "ok": true, "newPath": new_path })).into_response(),
-        Err((status, msg)) => json_error(status, &msg),
-    }
-}
-
-#[derive(Deserialize)]
-struct FsDeleteBody {
-    #[serde(rename = "repoPath")]
-    repo_path: Option<String>,
-    path: Option<String>,
-}
-
-/// `POST /api/fs/delete` — moves a repo entry to the OS trash (recoverable, not an unlink).
-pub(crate) async fn fs_delete(State(state): State<AppState>, body: axum::body::Bytes) -> Response {
-    let parsed: FsDeleteBody = match parse_json_body(&body) {
-        Err((status, msg)) => return json_error(status, &msg),
-        Ok(v) => v,
-    };
-    let (Some(repo_path), Some(path)) = (parsed.repo_path, parsed.path) else {
-        return json_error(StatusCode::BAD_REQUEST, "request failed schema validation");
-    };
-    if let Err((status, msg)) = guard_file_path(&state, &repo_path, &path).await {
-        return json_error(status, &msg);
-    }
-    let result = tokio::task::spawn_blocking(move || fs::delete_to_trash(&repo_path, &path))
-        .await
-        .unwrap_or_else(|_| {
-            Err((
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "delete task failed".to_string(),
-            ))
-        });
-    match result {
-        Ok(()) => json_ok(),
         Err((status, msg)) => json_error(status, &msg),
     }
 }
@@ -552,86 +474,16 @@ mod fs_mutation_rest_tests {
     }
 
     #[tokio::test]
-    async fn reveal_and_delete_enforce_the_repo_allowlist() {
+    async fn reveal_enforces_the_repo_allowlist() {
         let root = tempfile::tempdir().unwrap();
         let (app, _repo) = app_with_repo(root.path());
 
         let (s_reveal, _) = post(
-            app.clone(),
+            app,
             "/api/fs/reveal?token=t",
             r#"{"repoPath":"/tmp/not-scanned","path":"a.txt"}"#,
         )
         .await;
         assert_eq!(s_reveal, StatusCode::FORBIDDEN);
-
-        let (s_delete, _) = post(
-            app,
-            "/api/fs/delete?token=t",
-            r#"{"repoPath":"/tmp/not-scanned","path":"a.txt"}"#,
-        )
-        .await;
-        assert_eq!(s_delete, StatusCode::FORBIDDEN);
-    }
-
-    #[cfg(target_os = "macos")]
-    #[ignore = "moves a real file to the OS trash; run with `cargo test -- --ignored`"]
-    #[tokio::test]
-    async fn delete_moves_a_repo_file_to_trash() {
-        let root = tempfile::tempdir().unwrap();
-        let (app, repo) = app_with_repo(root.path());
-        let repo_dir = root.path().join("org1/repo-a");
-        std::fs::write(repo_dir.join("trash-me.txt"), "x").unwrap();
-
-        let (s, b) = post(
-            app,
-            "/api/fs/delete?token=t",
-            &format!(r#"{{"repoPath":"{repo}","path":"trash-me.txt"}}"#),
-        )
-        .await;
-        assert_eq!(s, StatusCode::OK);
-        assert_eq!(b, r#"{"ok":true}"#);
-        assert!(!repo_dir.join("trash-me.txt").exists());
-    }
-
-    #[cfg(target_os = "macos")]
-    #[ignore = "moves a real symlink to the OS trash; run with `cargo test -- --ignored`"]
-    #[tokio::test]
-    async fn delete_moves_a_symlink_to_a_dir_to_trash_and_keeps_the_target() {
-        let root = tempfile::tempdir().unwrap();
-        let (app, repo) = app_with_repo(root.path());
-        let repo_dir = root.path().join("org1/repo-a");
-        std::fs::create_dir(repo_dir.join("src")).unwrap();
-        std::fs::write(repo_dir.join("src/main.rs"), "x").unwrap();
-        std::os::unix::fs::symlink("src", repo_dir.join("src-link")).unwrap();
-
-        let (s, b) = post(
-            app,
-            "/api/fs/delete?token=t",
-            &format!(r#"{{"repoPath":"{repo}","path":"src-link"}}"#),
-        )
-        .await;
-        assert_eq!(s, StatusCode::OK, "{b}");
-        assert!(!repo_dir.join("src-link").is_symlink());
-        assert!(repo_dir.join("src").is_dir());
-        assert!(repo_dir.join("src/main.rs").is_file());
-    }
-
-    #[cfg(target_os = "macos")]
-    #[ignore = "moves a real dangling symlink to the OS trash; run with `cargo test -- --ignored`"]
-    #[tokio::test]
-    async fn delete_moves_a_dangling_symlink_to_trash() {
-        let root = tempfile::tempdir().unwrap();
-        let (app, repo) = app_with_repo(root.path());
-        let repo_dir = root.path().join("org1/repo-a");
-        std::os::unix::fs::symlink("missing", repo_dir.join("dangling")).unwrap();
-
-        let (s, b) = post(
-            app,
-            "/api/fs/delete?token=t",
-            &format!(r#"{{"repoPath":"{repo}","path":"dangling"}}"#),
-        )
-        .await;
-        assert_eq!(s, StatusCode::OK, "{b}");
-        assert!(!repo_dir.join("dangling").is_symlink());
     }
 }

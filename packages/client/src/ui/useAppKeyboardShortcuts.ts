@@ -8,6 +8,8 @@ export interface AppKeyboardShortcuts {
   activeSess: string | null;
   activeKey: string | null;
   handleSelectView(id: ViewId): void;
+  /** Cmd+B — open/close the left area. */
+  toggleLeftArea(): void;
   toggleHelp(): void;
   toggleSettings(): void;
   newSession(org: string): void;
@@ -32,6 +34,7 @@ export function useAppKeyboardShortcuts({
   activeSess,
   activeKey,
   handleSelectView,
+  toggleLeftArea,
   toggleHelp,
   toggleSettings,
   newSession,
@@ -75,11 +78,11 @@ export function useAppKeyboardShortcuts({
         return;
       }
       e.preventDefault();
-      handleSelectView("explorer");
+      toggleLeftArea();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleSelectView]);
+  }, [toggleLeftArea]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {

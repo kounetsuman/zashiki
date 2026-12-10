@@ -12,7 +12,7 @@ describe("NavigationBar", () => {
   it("renders each view's switch icon in VIEW_DEFS order (radios in a radiogroup)", () => {
     render(
       <NavigationBar
-        selected="explorer"
+        selected="activity"
         onSelect={noop}
         onOpenHelp={noop}
         onOpenSettings={noop}
@@ -27,20 +27,18 @@ describe("NavigationBar", () => {
   it("sets aria-checked=true only on the selected view and false on the others", () => {
     render(
       <NavigationBar
-        selected="sourceControl"
+        selected="notification"
         onSelect={noop}
         onOpenHelp={noop}
         onOpenSettings={noop}
       />,
     );
     expect(
-      screen
-        .getByRole("radio", { name: "ソース管理" })
-        .getAttribute("aria-checked"),
+      screen.getByRole("radio", { name: "通知" }).getAttribute("aria-checked"),
     ).toBe("true");
     expect(
       screen
-        .getByRole("radio", { name: "エクスプローラー" })
+        .getByRole("radio", { name: "アクティビティ" })
         .getAttribute("aria-checked"),
     ).toBe("false");
   });
@@ -63,7 +61,7 @@ describe("NavigationBar", () => {
   it("adds the is-active class to the selected view's icon (for coloring)", () => {
     render(
       <NavigationBar
-        selected="search"
+        selected="backgroundTasks"
         onSelect={noop}
         onOpenHelp={noop}
         onOpenSettings={noop}
@@ -71,35 +69,38 @@ describe("NavigationBar", () => {
     );
     expect(
       screen
-        .getByRole("radio", { name: "検索" })
+        .getByRole("radio", { name: "バックグラウンドタスク" })
         .classList.contains("is-active"),
     ).toBe(true);
   });
 
-  it("does not render a switch icon for the session list (always fixed)", () => {
+  it("does not render switch icons for the session list or for retired views", () => {
     render(
       <NavigationBar
-        selected="explorer"
+        selected="activity"
         onSelect={noop}
         onOpenHelp={noop}
         onOpenSettings={noop}
       />,
     );
     expect(screen.queryByRole("radio", { name: /セッション一覧/ })).toBeNull();
+    for (const name of ["エクスプローラー", "検索", "ソース管理"]) {
+      expect(screen.queryByRole("radio", { name })).toBeNull();
+    }
   });
 
   it("calls onSelect with the target id on click", () => {
     const onSelect = vi.fn();
     render(
       <NavigationBar
-        selected="explorer"
+        selected="activity"
         onSelect={onSelect}
         onOpenHelp={noop}
         onOpenSettings={noop}
       />,
     );
-    fireEvent.click(screen.getByRole("radio", { name: "ソース管理" }));
-    expect(onSelect).toHaveBeenCalledWith("sourceControl");
+    fireEvent.click(screen.getByRole("radio", { name: "通知" }));
+    expect(onSelect).toHaveBeenCalledWith("notification");
     // The help/settings buttons are plain buttons, not part of the radiogroup.
     expect(screen.queryByRole("radio", { name: "ヘルプ" })).toBeNull();
   });
@@ -107,7 +108,7 @@ describe("NavigationBar", () => {
   it("shows an unread badge and unread label on views with badges>0", () => {
     render(
       <NavigationBar
-        selected="explorer"
+        selected="activity"
         onSelect={noop}
         onOpenHelp={noop}
         onOpenSettings={noop}
@@ -121,7 +122,7 @@ describe("NavigationBar", () => {
   it("does not show a badge when badges is 0 or unspecified", () => {
     render(
       <NavigationBar
-        selected="explorer"
+        selected="activity"
         onSelect={noop}
         onOpenHelp={noop}
         onOpenSettings={noop}
@@ -137,7 +138,7 @@ describe("NavigationBar", () => {
     const onOpenSettings = vi.fn();
     render(
       <NavigationBar
-        selected="explorer"
+        selected="activity"
         onSelect={noop}
         onOpenHelp={noop}
         onOpenSettings={onOpenSettings}
@@ -153,7 +154,7 @@ describe("NavigationBar", () => {
     const onOpenHelp = vi.fn();
     render(
       <NavigationBar
-        selected="explorer"
+        selected="activity"
         onSelect={noop}
         onOpenHelp={onOpenHelp}
         onOpenSettings={noop}

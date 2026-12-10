@@ -1,5 +1,5 @@
 use axum::{
-    extract::{Query, State},
+    extract::State,
     http::StatusCode,
     response::IntoResponse,
     response::Response,
@@ -7,63 +7,9 @@ use axum::{
 };
 use serde::Deserialize;
 
-use crate::app_state::{invalidate_scan_cache, resolve_editor, scan, spawn_editor, AppState};
+use crate::app_state::{resolve_editor, spawn_editor, AppState};
 use crate::git;
-use crate::wire_support::{
-    git_result, guard_file_action, guard_file_path, guard_repo, json_error, json_ok,
-    parse_json_body,
-};
-
-#[derive(Deserialize)]
-pub(crate) struct GitStatusQuery {
-    #[serde(rename = "repoPath")]
-    repo_path: Option<String>,
-}
-
-/// git status for each repo (branch + staged/changed). A `repoPath` query scopes the scan to that
-/// one registered repo; a path not in the scan yields an empty list rather than an error.
-pub(crate) async fn git_status(
-    State(state): State<AppState>,
-    Query(query): Query<GitStatusQuery>,
-) -> Json<git::GitStatusResponse> {
-    let mut scanned = scan(&state).await;
-    if let Some(repo_path) = query.repo_path.as_deref() {
-        scanned.retain(|r| r.path == repo_path);
-    }
-    let repos = git::git_status(scanned).await;
-    Json(git::GitStatusResponse { repos })
-}
-
-#[derive(Deserialize)]
-struct GitRepoBody {
-    #[serde(rename = "repoPath")]
-    repo_path: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct GitCommitBody {
-    #[serde(rename = "repoPath")]
-    repo_path: Option<String>,
-    message: Option<String>,
-}
-
-pub(crate) async fn git_stage(State(state): State<AppState>, body: axum::body::Bytes) -> Response {
-    match guard_file_action(&state, &body).await {
-        Err((status, msg)) => json_error(status, &msg),
-        Ok((repo_path, file)) => {
-            git_result(git::stage(std::path::Path::new(&repo_path), &file).await)
-        }
-    }
-}
-
-pub(crate) async fn git_unstage(State(state): State<AppState>, body: axum::body::Bytes) -> Response {
-    match guard_file_action(&state, &body).await {
-        Err((status, msg)) => json_error(status, &msg),
-        Ok((repo_path, file)) => {
-            git_result(git::unstage(std::path::Path::new(&repo_path), &file).await)
-        }
-    }
-}
+use crate::wire_support::{guard_file_action, guard_file_path, json_error, json_ok, parse_json_body};
 
 pub(crate) async fn git_open(State(state): State<AppState>, body: axum::body::Bytes) -> Response {
     let (repo_path, file) = match guard_file_action(&state, &body).await {
@@ -128,92 +74,6 @@ pub(crate) async fn git_diff(State(state): State<AppState>, body: axum::body::By
     .await;
     Json(payload).into_response()
 }
-
-pub(crate) async fn git_stage_all(
-    State(state): State<AppState>,
-    body: axum::body::Bytes,
-) -> Response {
-    let parsed: GitRepoBody = match parse_json_body(&body) {
-        Err((status, msg)) => return json_error(status, &msg),
-        Ok(v) => v,
-    };
-    let repo_path = match parsed.repo_path.filter(|p| !p.is_empty()) {
-        None => return json_error(StatusCode::BAD_REQUEST, "request failed schema validation"),
-        Some(p) => p,
-    };
-    if let Err((status, msg)) = guard_repo(&state, &repo_path).await {
-        return json_error(status, &msg);
-    }
-    git_result(git::stage_all(std::path::Path::new(&repo_path)).await)
-}
-
-pub(crate) async fn git_unstage_all(
-    State(state): State<AppState>,
-    body: axum::body::Bytes,
-) -> Response {
-    let parsed: GitRepoBody = match parse_json_body(&body) {
-        Err((status, msg)) => return json_error(status, &msg),
-        Ok(v) => v,
-    };
-    let repo_path = match parsed.repo_path.filter(|p| !p.is_empty()) {
-        None => return json_error(StatusCode::BAD_REQUEST, "request failed schema validation"),
-        Some(p) => p,
-    };
-    if let Err((status, msg)) = guard_repo(&state, &repo_path).await {
-        return json_error(status, &msg);
-    }
-    git_result(git::unstage_all(std::path::Path::new(&repo_path)).await)
-}
-
-pub(crate) async fn git_remove_worktree(
-    State(state): State<AppState>,
-    body: axum::body::Bytes,
-) -> Response {
-    let parsed: GitRepoBody = match parse_json_body(&body) {
-        Err((status, msg)) => return json_error(status, &msg),
-        Ok(v) => v,
-    };
-    let repo_path = match parsed.repo_path.filter(|p| !p.is_empty()) {
-        None => return json_error(StatusCode::BAD_REQUEST, "request failed schema validation"),
-        Some(p) => p,
-    };
-    if let Err((status, msg)) = guard_repo(&state, &repo_path).await {
-        return json_error(status, &msg);
-    }
-    let path = std::path::Path::new(&repo_path);
-    if !crate::repos::is_linked_worktree(path) {
-        return json_error(StatusCode::BAD_REQUEST, "repoPath is not a linked worktree");
-    }
-    let result = git::remove_worktree(path).await;
-    if result.is_ok() {
-        invalidate_scan_cache(&state).await;
-    }
-    git_result(result)
-}
-
-pub(crate) async fn git_commit(State(state): State<AppState>, body: axum::body::Bytes) -> Response {
-    let parsed: GitCommitBody = match parse_json_body(&body) {
-        Err((status, msg)) => return json_error(status, &msg),
-        Ok(v) => v,
-    };
-    // gitCommitRequestSchema: repoPath.min(1) / message uses isValidCommitMessage (rejects whitespace-only).
-    let (Some(repo_path), Some(message)) = (parsed.repo_path, parsed.message) else {
-        return json_error(StatusCode::BAD_REQUEST, "request failed schema validation");
-    };
-    if repo_path.is_empty() || !zashiki_core::git::is_valid_commit_message(&message) {
-        return json_error(StatusCode::BAD_REQUEST, "request failed schema validation");
-    }
-    if let Err((status, msg)) = guard_repo(&state, &repo_path).await {
-        return json_error(status, &msg);
-    }
-    let path = std::path::Path::new(&repo_path);
-    if !git::has_staged(path).await {
-        return json_error(StatusCode::CONFLICT, "nothing staged to commit");
-    }
-    git_result(git::commit(path, &message).await)
-}
-
-// ---- git write REST + /api/file wiring (real git repo + in-process HTTP) ----
 
 #[cfg(test)]
 mod git_file_rest_tests {
@@ -281,7 +141,6 @@ mod git_file_rest_tests {
     struct Fixture {
         _root: tempfile::TempDir,
         repo_a: String,
-        repo_b: String,
         outside: String,
         conf: std::path::PathBuf,
         opened: Arc<Mutex<Vec<(String, String)>>>,
@@ -291,10 +150,8 @@ mod git_file_rest_tests {
         let root = tempfile::tempdir().unwrap();
         let base = root.path();
         let repo_a = base.join("org1/repo-a");
-        let repo_b = base.join("org1/repo-b");
         let outside = base.join("outside");
         init_repo(&repo_a);
-        init_repo(&repo_b);
         init_repo(&outside);
         std::fs::create_dir_all(repo_a.join("src")).unwrap();
         std::fs::write(repo_a.join("README.md"), "# hello\n").unwrap();
@@ -303,7 +160,6 @@ mod git_file_rest_tests {
         std::fs::write(&conf, format!("{}\n", base.join("org1").display())).unwrap();
         Fixture {
             repo_a: repo_a.to_string_lossy().into_owned(),
-            repo_b: repo_b.to_string_lossy().into_owned(),
             outside: outside.to_string_lossy().into_owned(),
             conf,
             opened: Arc::new(Mutex::new(Vec::new())),
@@ -339,221 +195,6 @@ mod git_file_rest_tests {
         let status = resp.status();
         let bytes = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
         (status, String::from_utf8(bytes.to_vec()).unwrap())
-    }
-
-    async fn get(app: axum::Router, uri: &str) -> (StatusCode, String) {
-        let req = HttpRequest::builder()
-            .method("GET")
-            .uri(uri)
-            .header("host", OK_HOST)
-            .header("x-zashiki-token", "t")
-            .body(Body::empty())
-            .unwrap();
-        let resp = app.oneshot(req).await.unwrap();
-        let status = resp.status();
-        let bytes = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
-        (status, String::from_utf8(bytes.to_vec()).unwrap())
-    }
-
-    /// The full scan lists every registered repo; a `repoPath` query scopes it to that one repo so a
-    /// tool hook in one repo does not rescan the rest.
-    #[tokio::test]
-    async fn status_scopes_to_repo_path() {
-        let fx = fixture();
-
-        let (s, all) = get(app(&fx), "/api/git/status?token=t").await;
-        assert_eq!(s, StatusCode::OK);
-        assert!(all.contains(&fx.repo_a) && all.contains(&fx.repo_b), "body: {all}");
-
-        let (s, scoped) = get(
-            app(&fx),
-            &format!("/api/git/status?token=t&repoPath={}", fx.repo_a),
-        )
-        .await;
-        assert_eq!(s, StatusCode::OK);
-        assert!(scoped.contains(&fx.repo_a), "body: {scoped}");
-        assert!(!scoped.contains(&fx.repo_b), "scoped scan leaked repo-b: {scoped}");
-
-        // A path not in the scan yields an empty list rather than an error.
-        let (s, none) = get(
-            app(&fx),
-            &format!("/api/git/status?token=t&repoPath={}", fx.outside),
-        )
-        .await;
-        assert_eq!(s, StatusCode::OK);
-        assert_eq!(none, r#"{"repos":[]}"#);
-    }
-
-    /// Gets the (staged, changed) path lists by classifying git status --porcelain in core.
-    fn status_paths(p: &str) -> (Vec<String>, Vec<String>) {
-        let raw = std::process::Command::new("git")
-            .arg("-C")
-            .arg(p)
-            .args(["status", "--porcelain=v1"])
-            .output()
-            .unwrap();
-        let parsed = zashiki_core::git::parse_git_status(&String::from_utf8_lossy(&raw.stdout));
-        (
-            parsed.staged.into_iter().map(|e| e.path).collect(),
-            parsed.changed.into_iter().map(|e| e.path).collect(),
-        )
-    }
-
-    #[tokio::test]
-    async fn stage_unstage_happy_and_guards() {
-        let fx = fixture();
-        std::fs::write(Path::new(&fx.repo_a).join("base.txt"), "modified\n").unwrap();
-
-        let (s, b) = post(
-            app(&fx),
-            "/api/git/stage?token=t",
-            &format!(r#"{{"repoPath":"{}","file":"base.txt"}}"#, fx.repo_a),
-        )
-        .await;
-        assert_eq!(s, StatusCode::OK);
-        assert_eq!(b, r#"{"ok":true}"#);
-        assert!(status_paths(&fx.repo_a).0.contains(&"base.txt".to_string()));
-
-        let (s, _) = post(
-            app(&fx),
-            "/api/git/unstage?token=t",
-            &format!(r#"{{"repoPath":"{}","file":"base.txt"}}"#, fx.repo_a),
-        )
-        .await;
-        assert_eq!(s, StatusCode::OK);
-        assert!(!status_paths(&fx.repo_a).0.contains(&"base.txt".to_string()));
-
-        // A repoPath outside the scan is 403
-        let (s, _) = post(
-            app(&fx),
-            "/api/git/stage?token=t",
-            &format!(r#"{{"repoPath":"{}","file":"base.txt"}}"#, fx.outside),
-        )
-        .await;
-        assert_eq!(s, StatusCode::FORBIDDEN);
-
-        // Path traversal and absolute paths are 400
-        let (s, _) = post(
-            app(&fx),
-            "/api/git/stage?token=t",
-            &format!(r#"{{"repoPath":"{}","file":"../repo-b/base.txt"}}"#, fx.repo_a),
-        )
-        .await;
-        assert_eq!(s, StatusCode::BAD_REQUEST);
-        let (s, _) = post(
-            app(&fx),
-            "/api/git/unstage?token=t",
-            &format!(r#"{{"repoPath":"{}","file":"/etc/passwd"}}"#, fx.repo_a),
-        )
-        .await;
-        assert_eq!(s, StatusCode::BAD_REQUEST);
-
-        // A malformed body (missing file) is 400
-        let (s, _) = post(
-            app(&fx),
-            "/api/git/stage?token=t",
-            &format!(r#"{{"repoPath":"{}"}}"#, fx.repo_a),
-        )
-        .await;
-        assert_eq!(s, StatusCode::BAD_REQUEST);
-    }
-
-    #[tokio::test]
-    async fn stage_all_unstage_all() {
-        let fx = fixture();
-        std::fs::write(Path::new(&fx.repo_a).join("base.txt"), "modified\n").unwrap();
-        std::fs::write(Path::new(&fx.repo_a).join("untracked.txt"), "new\n").unwrap();
-
-        let (s, _) = post(
-            app(&fx),
-            "/api/git/stage-all?token=t",
-            &format!(r#"{{"repoPath":"{}"}}"#, fx.repo_a),
-        )
-        .await;
-        assert_eq!(s, StatusCode::OK);
-        assert!(status_paths(&fx.repo_a).1.is_empty());
-
-        let (s, _) = post(
-            app(&fx),
-            "/api/git/unstage-all?token=t",
-            &format!(r#"{{"repoPath":"{}"}}"#, fx.repo_a),
-        )
-        .await;
-        assert_eq!(s, StatusCode::OK);
-        assert!(status_paths(&fx.repo_a).0.is_empty());
-
-        let (s, _) = post(
-            app(&fx),
-            "/api/git/stage-all?token=t",
-            &format!(r#"{{"repoPath":"{}"}}"#, fx.outside),
-        )
-        .await;
-        assert_eq!(s, StatusCode::FORBIDDEN);
-    }
-
-    /// Adds a linked worktree of `repo-a` under the scanned org and returns its absolute path.
-    fn add_worktree(fx: &Fixture, name: &str) -> String {
-        let wt = Path::new(&fx.repo_a).parent().unwrap().join(name);
-        git(
-            Path::new(&fx.repo_a),
-            &["worktree", "add", "-q", "-b", name, &wt.to_string_lossy()],
-        );
-        wt.to_string_lossy().into_owned()
-    }
-
-    #[tokio::test]
-    async fn remove_worktree_happy_guards_and_rejects_non_worktree() {
-        let fx = fixture();
-        let wt = add_worktree(&fx, "wt-clean");
-
-        // A scanned linked worktree is removed (200) and the directory disappears.
-        let (s, b) = post(
-            app(&fx),
-            "/api/git/remove-worktree?token=t",
-            &format!(r#"{{"repoPath":"{}"}}"#, wt),
-        )
-        .await;
-        assert_eq!(s, StatusCode::OK);
-        assert_eq!(b, r#"{"ok":true}"#);
-        assert!(!Path::new(&wt).exists());
-
-        // A main working tree in the scan is rejected as not a worktree (400).
-        let (s, _) = post(
-            app(&fx),
-            "/api/git/remove-worktree?token=t",
-            &format!(r#"{{"repoPath":"{}"}}"#, fx.repo_a),
-        )
-        .await;
-        assert_eq!(s, StatusCode::BAD_REQUEST);
-
-        // Outside the scan is 403.
-        let (s, _) = post(
-            app(&fx),
-            "/api/git/remove-worktree?token=t",
-            &format!(r#"{{"repoPath":"{}"}}"#, fx.outside),
-        )
-        .await;
-        assert_eq!(s, StatusCode::FORBIDDEN);
-
-        // Missing repoPath is 400.
-        let (s, _) = post(app(&fx), "/api/git/remove-worktree?token=t", "{}").await;
-        assert_eq!(s, StatusCode::BAD_REQUEST);
-    }
-
-    #[tokio::test]
-    async fn remove_worktree_dirty_is_500_and_kept() {
-        let fx = fixture();
-        let wt = add_worktree(&fx, "wt-dirty");
-        std::fs::write(Path::new(&wt).join("uncommitted.txt"), "x\n").unwrap();
-
-        let (s, _) = post(
-            app(&fx),
-            "/api/git/remove-worktree?token=t",
-            &format!(r#"{{"repoPath":"{}"}}"#, wt),
-        )
-        .await;
-        assert_eq!(s, StatusCode::INTERNAL_SERVER_ERROR);
-        assert!(Path::new(&wt).exists());
     }
 
     #[tokio::test]
@@ -659,67 +300,16 @@ mod git_file_rest_tests {
     }
 
     #[tokio::test]
-    async fn commit_happy_conflict_and_schema() {
-        let fx = fixture();
-        std::fs::write(Path::new(&fx.repo_b).join("dash-msg.txt"), "x\n").unwrap();
-        post(
-            app(&fx),
-            "/api/git/stage?token=t",
-            &format!(r#"{{"repoPath":"{}","file":"dash-msg.txt"}}"#, fx.repo_b),
-        )
-        .await;
-        // A message starting with `-` is also safe
-        let (s, _) = post(
-            app(&fx),
-            "/api/git/commit?token=t",
-            &format!(
-                r#"{{"repoPath":"{}","message":"--amend looking message"}}"#,
-                fx.repo_b
-            ),
-        )
-        .await;
-        assert_eq!(s, StatusCode::OK);
-
-        // Nothing staged is 409
-        let (s, b) = post(
-            app(&fx),
-            "/api/git/commit?token=t",
-            &format!(r#"{{"repoPath":"{}","message":"no staged"}}"#, fx.repo_a),
-        )
-        .await;
-        assert_eq!(s, StatusCode::CONFLICT);
-        assert_eq!(b, r#"{"error":"nothing staged to commit"}"#);
-
-        // An empty message is 400
-        let (s, _) = post(
-            app(&fx),
-            "/api/git/commit?token=t",
-            &format!(r#"{{"repoPath":"{}","message":"   "}}"#, fx.repo_a),
-        )
-        .await;
-        assert_eq!(s, StatusCode::BAD_REQUEST);
-
-        // A repoPath outside the scan is 403
-        let (s, _) = post(
-            app(&fx),
-            "/api/git/commit?token=t",
-            &format!(r#"{{"repoPath":"{}","message":"hi"}}"#, fx.outside),
-        )
-        .await;
-        assert_eq!(s, StatusCode::FORBIDDEN);
-    }
-
-    #[tokio::test]
     async fn routing_unknown_405_and_401() {
         let fx = fixture();
         // An unknown endpoint is 404
         let (s, _) = post(app(&fx), "/api/git/nope?token=t", "{}").await;
         assert_eq!(s, StatusCode::NOT_FOUND);
-        // GET /api/git/stage (wrong method) is 405
-        let (s, _) = request(app(&fx), "/api/git/stage?token=t", Some(OK_HOST), &[]).await;
+        // GET /api/git/diff (wrong method) is 405
+        let (s, _) = request(app(&fx), "/api/git/diff?token=t", Some(OK_HOST), &[]).await;
         assert_eq!(s, StatusCode::METHOD_NOT_ALLOWED);
         // No token is 401
-        let (s, _) = request(app(&fx), "/api/git/stage", Some(OK_HOST), &[]).await;
+        let (s, _) = request(app(&fx), "/api/git/diff", Some(OK_HOST), &[]).await;
         assert_eq!(s, StatusCode::UNAUTHORIZED);
     }
 

@@ -2,17 +2,11 @@
  * Identifier for the view chosen via the footer's view-switch icons. Add future views to this union.
  * The session list is always pinned (not switchable), so it is not included here.
  */
-export type ViewId =
-  | "explorer"
-  | "search"
-  | "sourceControl"
-  | "activity"
-  | "backgroundTasks"
-  | "notification";
+export type ViewId = "activity" | "backgroundTasks" | "notification";
 
 /**
- * Registration info for the view-switch icons in the footer. Future views (search/explorer, etc.)
- * become switchable simply by adding an entry of this type to VIEW_DEFS (no extra branching in App).
+ * Registration info for the view-switch icons in the footer. A future view becomes switchable
+ * simply by adding an entry of this type to VIEW_DEFS (no extra branching in App).
  */
 export interface ViewDef {
   id: ViewId;
@@ -34,19 +28,6 @@ export interface ViewDef {
  */
 export const VIEW_DEFS: readonly ViewDef[] = [
   {
-    id: "explorer",
-    labelKey: "view.explorer",
-    icon: "file_copy",
-    shortcutKey: "e",
-  },
-  { id: "search", labelKey: "view.search", icon: "search", shortcutKey: "f" },
-  {
-    id: "sourceControl",
-    labelKey: "view.sourceControl",
-    icon: "call_split",
-    shortcutKey: "g",
-  },
-  {
     id: "activity",
     labelKey: "view.activity",
     icon: "bolt",
@@ -66,8 +47,8 @@ export const VIEW_DEFS: readonly ViewDef[] = [
   },
 ];
 
-/** The view selected by default (first = explorer). */
-export const DEFAULT_PANEL: ViewId = VIEW_DEFS[0]?.id ?? "explorer";
+/** The view Cmd+B opens when no view has been open yet in this app session. */
+export const FIRST_VIEW: ViewId = VIEW_DEFS[0]?.id ?? "activity";
 
 /**
  * Clamps the context menu's position within the viewport (prevents overflow at the right/bottom edges).
@@ -101,15 +82,25 @@ export function isViewId(value: unknown): value is ViewId {
 }
 
 /**
- * Reads the persisted selected view, falling back to the default (explorer) on invalid/missing
- * (pure function, storage injectable). Does not read the old `zk.views.visibility` (JSON of multiple
- * visible views). The value is a single view id string (not JSON). The closed state (`none`) returns null.
+ * Reads the persisted selected view (pure function, storage injectable). Anything other than a
+ * registered view id — missing, `none`, unknown — reads as closed (null). Does not read the old
+ * `zk.views.visibility` (JSON of multiple visible views).
  */
 export function loadSelectedView(storage: StoragePart | null): ViewId | null {
-  if (storage === null) return DEFAULT_PANEL;
-  const raw = storage.getItem(VIEWS_SELECTED_KEY);
-  if (raw === PANEL_CLOSED_VALUE) return null;
-  return isViewId(raw) ? raw : DEFAULT_PANEL;
+  const raw = storage?.getItem(VIEWS_SELECTED_KEY);
+  return isViewId(raw) ? raw : null;
+}
+
+/**
+ * The view Cmd+B leaves shown: closes an open view, otherwise reopens the last one opened in this
+ * app session (or FIRST_VIEW when none has been).
+ */
+export function toggledLeftAreaView(
+  selected: ViewId | null,
+  lastOpened: ViewId | null,
+): ViewId | null {
+  if (selected !== null) return null;
+  return lastOpened ?? FIRST_VIEW;
 }
 
 /** Persists the selected view (raw id string; closed state is `none`; storage injectable). */

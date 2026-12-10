@@ -579,7 +579,7 @@ pub enum NotifyKind {
 }
 
 /// The kind of Claude Code hook event.
-/// prompt only refreshes (no notification), tool triggers git.dirty, waiting/done deliver
+/// prompt only refreshes (no notification), tool only feeds the session state, waiting/done deliver
 /// notifications, subagent_end names one finished agent for the poller to account for, and
 /// session_start tells which session a terminal's claude moved to on startup, `/resume` or `/clear`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -965,13 +965,6 @@ pub enum ServerMessage {
     },
     #[serde(rename = "term.reconnect", rename_all = "camelCase")]
     TermReconnect { term_ids: Vec<String> },
-    #[serde(rename = "git.dirty", rename_all = "camelCase")]
-    GitDirty {
-        /// Working directory of the tool hook that dirtied a repo; lets a client scope its refetch to
-        /// the owning repo. Absent when the origin is unknown.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        cwd: Option<String>,
-    },
     #[serde(rename = "notify", rename_all = "camelCase")]
     Notify {
         kind: NotifyKind,
@@ -1245,13 +1238,6 @@ mod tests {
                 r#"{"t":"term.reconnect","termIds":["a","b"]}"#,
                 ServerMessage::TermReconnect {
                     term_ids: vec!["a".into(), "b".into()],
-                },
-            ),
-            (r#"{"t":"git.dirty"}"#, ServerMessage::GitDirty { cwd: None }),
-            (
-                r#"{"t":"git.dirty","cwd":"/repos/repo-a"}"#,
-                ServerMessage::GitDirty {
-                    cwd: Some("/repos/repo-a".into()),
                 },
             ),
             (

@@ -168,7 +168,7 @@ pub fn update_available_notification(version: &str, url: &str, created_at: u64) 
 /// concrete thing to fix.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BoundaryFailure {
-    /// ripgrep could not be spawned; a cross-repo search may be incomplete.
+    /// ripgrep could not be spawned; the Quick Open (Cmd+P) file list cannot be built.
     RgMissing,
     /// The `ZK_EDITOR` binary could not be launched (not found / not executable).
     EditorFailed,
@@ -190,14 +190,14 @@ impl BoundaryFailure {
 
     /// Persistent misconfigurations (claude / settings) that only re-check at boot stay sticky so notification
     /// pressure can't evict them before they are fixed; the per-action causes (rg / editor) re-fire on the next
-    /// search / click, so they auto-dismiss like other transient warns.
+    /// Quick Open / click, so they auto-dismiss like other transient warns.
     pub fn sticky(self) -> bool {
         matches!(self, Self::ClaudeMissing | Self::SettingsUnreadable)
     }
 
     pub fn title(self) -> &'static str {
         match self {
-            Self::RgMissing => "⚠️ 検索ツール（ripgrep）を起動できません",
+            Self::RgMissing => "⚠️ ファイル一覧のツール（ripgrep）を起動できません",
             Self::EditorFailed => "⚠️ エディタを起動できません",
             Self::ClaudeMissing => "⚠️ claude コマンドが見つかりません",
             Self::SettingsUnreadable => "⚠️ settings.json を読み取れません",
@@ -207,7 +207,7 @@ impl BoundaryFailure {
     pub fn body(self) -> &'static str {
         match self {
             Self::RgMissing => {
-                "ripgrep (rg) を起動できませんでした。検索結果が不完全な可能性があります。rg をインストールし PATH を確認してください。"
+                "ripgrep (rg) を起動できませんでした。Cmd+Pのファイル一覧を出せません。rg をインストールし PATH を確認してください。"
             }
             Self::EditorFailed => {
                 "設定されたエディタ（環境変数 ZK_EDITOR）を起動できませんでした。コマンドが見つからないか実行できません。ZK_EDITOR の設定を確認してください。"
@@ -342,7 +342,7 @@ mod tests {
             assert!(n.sticky, "{:?} must survive eviction", f);
             assert!(!evictable(&n), "{:?} must not be evictable", f);
         }
-        // Per-action causes re-fire on the next search/click, so they auto-dismiss like other transient warns.
+        // Per-action causes re-fire on the next Quick Open/click, so they auto-dismiss like other transient warns.
         for f in [BoundaryFailure::RgMissing, BoundaryFailure::EditorFailed] {
             let n = boundary_notification(f, 1);
             assert!(!n.sticky, "{:?} should not linger", f);

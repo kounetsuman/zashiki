@@ -2,10 +2,11 @@
 import { describe, expect, it } from "vitest";
 import {
   clampMenuPos,
-  DEFAULT_PANEL,
+  FIRST_VIEW,
   isViewId,
   loadSelectedView,
   saveSelectedView,
+  toggledLeftAreaView,
   VIEW_DEFS,
   VIEWS_SELECTED_KEY,
   type ViewDef,
@@ -21,29 +22,25 @@ function memStorage(initial: Record<string, string> = {}) {
 }
 
 describe("views pure logic", () => {
-  it("VIEW_DEFS has explorer/search/git/activity/backgroundTasks/notification with unique ids and shortcuts (help and settings are modals, not switchable views; cockpitTerminals are always fixed and not included)", () => {
+  it("VIEW_DEFS has activity/backgroundTasks/notification with unique ids and shortcuts (help and settings are modals, not switchable views; cockpitTerminals are always fixed and not included)", () => {
     const ids = VIEW_DEFS.map((d: ViewDef) => d.id);
     const keys = VIEW_DEFS.map((d: ViewDef) => d.shortcutKey);
-    expect(ids).toEqual([
-      "explorer",
-      "search",
-      "sourceControl",
-      "activity",
-      "backgroundTasks",
-      "notification",
-    ]);
+    expect(ids).toEqual(["activity", "backgroundTasks", "notification"]);
     expect(new Set(ids).size).toBe(ids.length);
     expect(new Set(keys).size).toBe(keys.length);
   });
 
-  it("the default selection is the first view (explorer)", () => {
-    expect(DEFAULT_PANEL).toBe("explorer");
-    expect(DEFAULT_PANEL).toBe(VIEW_DEFS[0]?.id);
+  it("FIRST_VIEW is the first entry of VIEW_DEFS (activity)", () => {
+    expect(FIRST_VIEW).toBe("activity");
+    expect(FIRST_VIEW).toBe(VIEW_DEFS[0]?.id);
   });
 
   it("isViewId is true only for VIEW_DEFS ids and false otherwise", () => {
-    expect(isViewId("explorer")).toBe(true);
+    expect(isViewId("activity")).toBe(true);
     expect(isViewId("notification")).toBe(true);
+    expect(isViewId("explorer")).toBe(false);
+    expect(isViewId("search")).toBe(false);
+    expect(isViewId("sourceControl")).toBe(false);
     expect(isViewId("help")).toBe(false);
     expect(isViewId("sessions")).toBe(false);
     expect(isViewId("settings")).toBe(false);
@@ -54,50 +51,51 @@ describe("views pure logic", () => {
     expect(isViewId(42)).toBe(false);
   });
 
-  it("loadSelectedView: storage=null defaults to explorer", () => {
-    expect(loadSelectedView(null)).toBe("explorer");
+  it("loadSelectedView: storage=null starts closed", () => {
+    expect(loadSelectedView(null)).toBeNull();
   });
 
-  it("loadSelectedView: a missing key defaults to explorer", () => {
-    expect(loadSelectedView(memStorage())).toBe("explorer");
+  it("loadSelectedView: a missing key starts closed", () => {
+    expect(loadSelectedView(memStorage())).toBeNull();
   });
 
   it("loadSelectedView: reads a valid saved id", () => {
-    const s = memStorage({ [VIEWS_SELECTED_KEY]: "sourceControl" });
-    expect(loadSelectedView(s)).toBe("sourceControl");
+    const s = memStorage({ [VIEWS_SELECTED_KEY]: "activity" });
+    expect(loadSelectedView(s)).toBe("activity");
   });
 
-  it("loadSelectedView: values outside VIEW_DEFS fall back to explorer (legacy cockpitTerminals, retired settings/help views, invalid values)", () => {
-    expect(
-      loadSelectedView(memStorage({ [VIEWS_SELECTED_KEY]: "sessions" })),
-    ).toBe("explorer");
-    expect(
-      loadSelectedView(memStorage({ [VIEWS_SELECTED_KEY]: "settings" })),
-    ).toBe("explorer");
-    expect(loadSelectedView(memStorage({ [VIEWS_SELECTED_KEY]: "help" }))).toBe(
+  it("loadSelectedView: ids that are no longer views start closed", () => {
+    for (const raw of [
       "explorer",
-    );
-    expect(
-      loadSelectedView(memStorage({ [VIEWS_SELECTED_KEY]: "bogus" })),
-    ).toBe("explorer");
+      "search",
+      "sourceControl",
+      "sessions",
+      "settings",
+      "help",
+      "bogus",
+    ]) {
+      expect(loadSelectedView(memStorage({ [VIEWS_SELECTED_KEY]: raw }))).toBe(
+        null,
+      );
+    }
   });
 
   it("loadSelectedView: does not read the legacy key zk.views.visibility (only the new key)", () => {
     const s = memStorage({
-      "zk.views.visibility": JSON.stringify({ sourceControl: true }),
+      "zk.views.visibility": JSON.stringify({ activity: true }),
     });
-    expect(loadSelectedView(s)).toBe("explorer");
+    expect(loadSelectedView(s)).toBeNull();
   });
 
   it("round-trips through saveSelectedView → loadSelectedView (saved as a raw id string)", () => {
     const s = memStorage();
-    saveSelectedView(s, "search");
-    expect(s.map.get(VIEWS_SELECTED_KEY)).toBe("search");
-    expect(loadSelectedView(s)).toBe("search");
+    saveSelectedView(s, "notification");
+    expect(s.map.get(VIEWS_SELECTED_KEY)).toBe("notification");
+    expect(loadSelectedView(s)).toBe("notification");
   });
 
   it("saveSelectedView(storage=null) does not throw", () => {
-    expect(() => saveSelectedView(null, "sourceControl")).not.toThrow();
+    expect(() => saveSelectedView(null, "activity")).not.toThrow();
   });
 
   it("saves the closed state (null) as `none` and reads it back as null", () => {
@@ -106,12 +104,22 @@ describe("views pure logic", () => {
     expect(s.map.get(VIEWS_SELECTED_KEY)).toBe("none");
     expect(loadSelectedView(s)).toBeNull();
   });
+});
 
-  it("loadSelectedView: a saved `none` is null (distinct from a missing key defaulting to explorer)", () => {
-    expect(
-      loadSelectedView(memStorage({ [VIEWS_SELECTED_KEY]: "none" })),
-    ).toBeNull();
-    expect(loadSelectedView(memStorage())).toBe("explorer");
+describe("toggledLeftAreaView (Cmd+B)", () => {
+  it("closes an open view", () => {
+    expect(toggledLeftAreaView("notification", "activity")).toBeNull();
+    expect(toggledLeftAreaView("activity", null)).toBeNull();
+  });
+
+  it("reopens the view last opened in this app session", () => {
+    expect(toggledLeftAreaView(null, "backgroundTasks")).toBe(
+      "backgroundTasks",
+    );
+  });
+
+  it("opens FIRST_VIEW when no view has been opened yet", () => {
+    expect(toggledLeftAreaView(null, null)).toBe(FIRST_VIEW);
   });
 });
 

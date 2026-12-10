@@ -1,23 +1,11 @@
-import {
-  type GitDiffResponse,
-  type GitStatusResult,
-  parseGitDiffResponse,
-  parseGitStatusResponse,
-} from "@zashiki/shared";
+import { type GitDiffResponse, parseGitDiffResponse } from "@zashiki/shared";
 
 import { authHeaders } from "../lib/token.js";
 
-/** The REST the git view calls. Tests inject a fake. */
+/** The REST the diff view calls. Tests inject a fake. */
 export interface GitApi {
-  /** A repoPath scopes the scan to that one repo; omitted scans every registered repo. */
-  status(repoPath?: string): Promise<GitStatusResult>;
-  stage(repoPath: string, file: string): Promise<void>;
-  unstage(repoPath: string, file: string): Promise<void>;
-  stageAll(repoPath: string): Promise<void>;
-  unstageAll(repoPath: string): Promise<void>;
-  removeWorktree(repoPath: string): Promise<void>;
+  /** Opens the file in the configured external editor. */
   open(repoPath: string, file: string): Promise<void>;
-  commit(repoPath: string, message: string): Promise<void>;
   /** The old/new versions of a file (signal allows timeout/abort), for the diff view. */
   diff(
     repoPath: string,
@@ -52,23 +40,7 @@ export function createGitApi(
     if (!res.ok) throw new Error(`${path}: ${await errorOf(res)}`);
   };
   return {
-    async status(repoPath) {
-      const query = repoPath ? `?repoPath=${encodeURIComponent(repoPath)}` : "";
-      const res = await fetchFn(`${base}/api/git/status${query}`, {
-        headers: authHeaders(token),
-      });
-      if (!res.ok) throw new Error(`/api/git/status: ${await errorOf(res)}`);
-      return parseGitStatusResponse(await res.json());
-    },
-    stage: (repoPath, file) => post("/api/git/stage", { repoPath, file }),
-    unstage: (repoPath, file) => post("/api/git/unstage", { repoPath, file }),
-    stageAll: (repoPath) => post("/api/git/stage-all", { repoPath }),
-    unstageAll: (repoPath) => post("/api/git/unstage-all", { repoPath }),
-    removeWorktree: (repoPath) =>
-      post("/api/git/remove-worktree", { repoPath }),
     open: (repoPath, file) => post("/api/git/open", { repoPath, file }),
-    commit: (repoPath, message) =>
-      post("/api/git/commit", { repoPath, message }),
     async diff(repoPath, file, staged, untracked, signal) {
       const res = await fetchFn(`${base}/api/git/diff`, {
         method: "POST",

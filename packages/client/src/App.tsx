@@ -41,7 +41,6 @@ import type { FilesListApi } from "./api/files-list.js";
 import type { FsApi } from "./api/fs.js";
 import type { GitApi } from "./api/git.js";
 import type { ReposApi } from "./api/repos.js";
-import type { SearchApi } from "./api/search.js";
 import { DebugView } from "./debug/DebugView.js";
 import {
   type ControlDebugSnapshot,
@@ -117,7 +116,6 @@ import { DashboardOverlay } from "./ui/DashboardOverlay.js";
 import { DiffView } from "./ui/DiffView.js";
 import { ErrorBoundary } from "./ui/ErrorBoundary.js";
 import { ErrorDialog } from "./ui/ErrorDialog.js";
-import { ExplorerView } from "./ui/ExplorerView.js";
 import { FirstRunSetupWizard } from "./ui/FirstRunSetupWizard.js";
 import {
   type FailureNotice,
@@ -140,12 +138,10 @@ import { NotificationView } from "./ui/NotificationView.js";
 import { PoppedOutNotice } from "./ui/PoppedOutNotice.js";
 import { QuickOpen } from "./ui/QuickOpen.js";
 import { QuitSaveOverlay } from "./ui/QuitSaveOverlay.js";
-import { SearchView } from "./ui/SearchView.js";
 import { SessionStatsModal } from "./ui/SessionStatsModal.js";
 import { SessionStatusFooter } from "./ui/SessionStatusFooter.js";
 import { SessionToaster } from "./ui/SessionToaster.js";
 import { SettingsModal } from "./ui/SettingsModal.js";
-import { SourceControlView } from "./ui/SourceControlView.js";
 import { TabBar } from "./ui/TabBar.js";
 import { TerminalView, type TerminalViewSession } from "./ui/TerminalView.js";
 import { Toaster } from "./ui/Toaster.js";
@@ -165,7 +161,6 @@ import { useDashboard } from "./ui/useDashboard.js";
 import { useDiff } from "./ui/useDiff.js";
 import { useEditMenuHistory } from "./ui/useEditMenuHistory.js";
 import { type FileDropError, useFileDrop } from "./ui/useFileDrop.js";
-import { useGitStatus } from "./ui/useGitStatus.js";
 import { useIdleCockpitTerminals } from "./ui/useIdleCockpitTerminals.js";
 import { useLocalNotices } from "./ui/useLocalNotices.js";
 import { useOpenedFiles } from "./ui/useOpenedFiles.js";
@@ -191,7 +186,6 @@ import { type MediaKind, mediaKind } from "./viewer/media.js";
 import {
   encodingOf,
   type RenamedViewer,
-  viewerKeysUnderPath,
   viewersAffectedByRename,
 } from "./viewer/viewer-model.js";
 import type { ControlStatus } from "./ws/control.js";
@@ -207,8 +201,8 @@ function defaultViewStorage(): ViewStorage | null {
   return typeof localStorage === "undefined" ? null : localStorage;
 }
 
-/** Derives repoPath by subtracting the repo-relative relPath from a SearchFile's absolute path. */
-function repoPathOfSearchFile(file: { path: string; relPath: string }): string {
+/** Derives repoPath by subtracting the repo-relative relPath from a Quick Open file's absolute path. */
+function repoPathOfListedFile(file: { path: string; relPath: string }): string {
   return file.path
     .slice(0, file.path.length - file.relPath.length)
     .replace(/\/+$/, "");
@@ -249,7 +243,6 @@ export interface AppProps {
   session: AppSession;
   gitApi: GitApi;
   fsApi: FsApi;
-  searchApi: SearchApi;
   /** The viewer's file read REST (read-only). */
   filesApi: FilesApi;
   /** The quick-open (Cmd+P) file-listing REST. */
@@ -286,7 +279,6 @@ export function App({
   session: appSession,
   gitApi,
   fsApi,
-  searchApi,
   filesApi,
   filesListApi,
   reposApi,
@@ -388,7 +380,8 @@ export function App({
     setHelpModalOpen((v) => !v);
   }, []);
 
-  const { selectedView, handleSelectView } = useViewSelection(viewStorage);
+  const { selectedView, handleSelectView, toggleLeftArea } =
+    useViewSelection(viewStorage);
   const leftArea = useLeftAreaPresence(selectedView);
 
   // Interpreting control messages and their side effects (notifications, pty reconnect)
@@ -703,9 +696,9 @@ export function App({
   const activeDiffBuffer =
     activeDiffKey !== null ? (diffBuffers[activeDiffKey] ?? null) : null;
 
-  // Open a file as a viewer tab (from explorer/search/quick-open). ensureBuffer fires a read if not
+  // Open a file as a viewer tab (from quick-open or a link in the viewer). ensureBuffer fires a read if not
   // yet loaded. Bumping the nonce moves focus to the viewer so it becomes the active view (un-dims it).
-  // A target line (from search/quick-open) is recorded per buffer key so the viewer scrolls to it once
+  // A target line (from quick-open) is recorded per buffer key so the viewer scrolls to it once
   // the content is ready.
   const [viewerFocusNonce, setViewerFocusNonce] = useState(0);
   const [viewerReveal, setViewerReveal] = useState<{
@@ -772,7 +765,7 @@ export function App({
     setQuickOpen(null);
   }, []);
 
-  // Open a file's diff as a diff tab (from the double-click on a Source Control file row).
+  // Open a file's diff as a diff tab.
   const [diffFocusNonce, setDiffFocusNonce] = useState(0);
   const openDiff = useCallback(
     (
@@ -1055,15 +1048,6 @@ export function App({
     ],
   );
 
-  const handlePathDeleted = useCallback(
-    (repoPath: string, rel: string): void => {
-      for (const key of viewerKeysUnderPath(viewerBuffers, repoPath, rel)) {
-        closeViewerTabByBufferKey(key);
-      }
-    },
-    [viewerBuffers, closeViewerTabByBufferKey],
-  );
-
   // Rename a file from a viewer tab's context menu, then follow it in the open tabs.
   const renameFileFromTab = useCallback(
     (repoPath: string, relPath: string, newName: string): void => {
@@ -1176,6 +1160,7 @@ export function App({
     activeSess,
     activeKey: tabsState.activeKey,
     handleSelectView,
+    toggleLeftArea,
     toggleHelp,
     toggleSettings,
     newSession,
@@ -1422,23 +1407,6 @@ export function App({
     [control],
   );
 
-  // Refetch trigger for the git view (the hook is emitted server-side). The cwd, when present, names
-  // the repo that changed so the hook can scope its refetch.
-  const onGitDirty = useCallback(
-    (fn: (cwd?: string) => void) =>
-      control.onMessage((m) => {
-        if (m.t === "git.dirty") fn(m.cwd);
-      }),
-    [control],
-  );
-
-  // Owned above the conditionally-mounted SourceControlView so status survives left-view switches.
-  const gitStatus = useGitStatus(
-    gitApi,
-    onGitDirty,
-    selectedView === "sourceControl",
-  );
-
   // On-demand "Check for updates" (SETTINGS): send update.check and resolve with the server's
   // update.check.result. Not connected (send=false) / no response (timeout) rejects so the view
   // shows an error. The 15s window covers the server's 10s GitHub request timeout.
@@ -1534,37 +1502,6 @@ export function App({
               inert={leftArea.phase === "exiting"}
             >
               <aside className="left-area">
-                {leftArea.view === "explorer" && (
-                  <ExplorerView
-                    api={fsApi}
-                    orgColors={orgColors}
-                    orgAliases={orgAliases}
-                    onOpenFile={openViewer}
-                    onCopyText={copyExplorerText}
-                    onFsError={showFsFailure}
-                    onPathRenamed={handlePathRenamed}
-                    onPathDeleted={handlePathDeleted}
-                  />
-                )}
-                {leftArea.view === "search" && (
-                  <SearchView
-                    api={searchApi}
-                    orgColors={orgColors}
-                    orgAliases={orgAliases}
-                    onOpen={(file, line) =>
-                      openViewer(repoPathOfSearchFile(file), file.relPath, line)
-                    }
-                  />
-                )}
-                {leftArea.view === "sourceControl" && (
-                  <SourceControlView
-                    api={gitApi}
-                    gitStatus={gitStatus}
-                    orgColors={orgColors}
-                    orgAliases={orgAliases}
-                    onOpenDiff={openDiff}
-                  />
-                )}
                 {leftArea.view === "activity" && (
                   <NotificationView
                     title="ACTIVITY"
@@ -1878,7 +1815,7 @@ export function App({
             orgColors={orgColors}
             orgAliases={orgAliases}
             onOpen={(file, line) => {
-              openViewer(repoPathOfSearchFile(file), file.relPath, line);
+              openViewer(repoPathOfListedFile(file), file.relPath, line);
               closeQuickOpen();
             }}
             onClose={closeQuickOpen}

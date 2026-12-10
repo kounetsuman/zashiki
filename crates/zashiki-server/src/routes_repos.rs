@@ -6,27 +6,10 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::app_state::{scan, AppState};
+use crate::app_state::AppState;
 use crate::control::RefreshRequest;
 use crate::wire_support::json_error_with_code;
 use crate::{fs, repos};
-
-/// Response for `GET /api/fs/repos` (`FsReposResponse`).
-#[derive(Serialize)]
-pub(crate) struct FsReposResponse {
-    repos: Vec<FsRepo>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct FsRepo {
-    org: String,
-    repo: String,
-    path: String,
-    is_worktree: bool,
-    /// Main working tree this repo groups under (its own path for a main tree).
-    main_path: String,
-}
 
 /// Response for `GET /api/repos/list` (`ReposListResponse`).
 #[derive(Serialize)]
@@ -63,30 +46,6 @@ pub(crate) async fn repos_list(State(state): State<AppState>) -> Json<ReposListR
         })
         .collect();
     Json(ReposListResponse { orgs })
-}
-
-/// All repos under repos.conf (org/repo/path).
-pub(crate) async fn fs_repos(State(state): State<AppState>) -> Json<FsReposResponse> {
-    let repos = scan(&state)
-        .await
-        .into_iter()
-        .map(|r| {
-            let main_path = if r.is_worktree {
-                repos::worktree_main_path(std::path::Path::new(&r.path))
-                    .unwrap_or_else(|| r.path.clone())
-            } else {
-                r.path.clone()
-            };
-            FsRepo {
-                org: r.org,
-                repo: r.repo,
-                is_worktree: r.is_worktree,
-                main_path,
-                path: r.path,
-            }
-        })
-        .collect();
-    Json(FsReposResponse { repos })
 }
 
 #[derive(Deserialize)]

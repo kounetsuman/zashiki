@@ -1,8 +1,8 @@
-//! Implementation of `GET /api/fs/list`.
-//! A read-only REST endpoint that enumerates a single level directly under a directory. Escapes out
-//! of the repo (`..` / symlink) are rejected by `is_safe_repo_relative_path` (in zashiki-core)
-//! plus realpath containment. Rename and delete verify only the parent directory that way and act on
-//! the entry itself, so a symlink is renamed or trashed even when it points outside the repo.
+//! Filesystem operations behind the `/api/fs/*` routes: reveal and rename of a repo entry, and the
+//! directory browse used when adding an org. Escapes out of the repo (`..` / symlink) are rejected by
+//! `is_safe_repo_relative_path` (in zashiki-core) plus realpath containment. Rename verifies only the
+//! parent directory that way and acts on the entry itself, so a symlink is renamed even when it points
+//! outside the repo.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -13,7 +13,7 @@ use serde::Serialize;
 /// Upper bound on entries returned for one directory (guards against DoS / rendering stalls from node_modules etc.).
 pub const DEFAULT_ENTRY_LIMIT: usize = 2000;
 
-/// Response for `GET /api/fs/list` (`FsListResponse`).
+/// Response for `GET /api/fs/browse` (`FsListResponse`).
 #[derive(Serialize)]
 pub struct FsListResponse {
     pub entries: Vec<FsEntry>,
@@ -87,30 +87,6 @@ fn resolve_entry_within_repo(
     Ok(entry)
 }
 
-/// Enumerates entries directly under the real directory (excludes `.git`, does not follow symlinks for the kind, truncates at the limit).
-fn list_dir(abs: &Path, limit: usize) -> io::Result<(Vec<FsEntry>, bool)> {
-    let mut entries = Vec::new();
-    let mut truncated = false;
-    for dent in std::fs::read_dir(abs)? {
-        let dent = dent?;
-        let name = dent.file_name().to_string_lossy().into_owned();
-        if name == ".git" {
-            continue; // Do not enumerate internal metadata (other dotfiles are shown)
-        }
-        if entries.len() >= limit {
-            truncated = true;
-            break;
-        }
-        let kind = match dent.file_type() {
-            Ok(ft) if ft.is_dir() => "dir",
-            _ => "file",
-        };
-        entries.push(FsEntry { name, kind });
-    }
-    sort_fs_entries(&mut entries);
-    Ok((entries, truncated))
-}
-
 /// Directories first, then by name (Intl.Collator is approximated by lowercasing).
 fn sort_fs_entries(entries: &mut [FsEntry]) {
     let rank = |kind: &str| if kind == "dir" { 0 } else { 1 };
@@ -120,16 +96,6 @@ fn sort_fs_entries(entries: &mut [FsEntry]) {
             .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
             .then_with(|| a.name.cmp(&b.name))
     });
-}
-
-/// Validates repoPath/dir and returns the immediate entries (blocking; callers run it via spawn_blocking).
-pub fn list_within_repo(
-    repo_path: &str,
-    dir: &str,
-    limit: usize,
-) -> Result<(Vec<FsEntry>, bool), (StatusCode, String)> {
-    let abs = resolve_within_repo(repo_path, dir)?;
-    list_dir(&abs, limit).map_err(|e| status_for_fs_error(&e))
 }
 
 /// Whether `name` is a single path segment usable as a rename target (mirrors the shared
@@ -186,52 +152,6 @@ pub fn rename_within_repo(
         format!("{parent_rel}/{new_name}")
     };
     Ok(new_rel)
-}
-
-/// Moves an entry to the OS trash after confirming its parent directory resolves inside the repo (the
-/// entry itself is trashed, never a symlink's target). Blocking; callers run it via spawn_blocking.
-pub fn delete_to_trash(repo_path: &str, rel_path: &str) -> Result<(), (StatusCode, String)> {
-    delete_resolved(repo_path, rel_path, move_to_trash)
-}
-
-#[cfg(target_os = "macos")]
-fn move_to_trash(entry: &Path) -> Result<(), trash::Error> {
-    use trash::macos::TrashContextExtMacos as _;
-    let mut ctx = trash::TrashContext::default();
-    ctx.set_delete_method(trash_delete_method(entry.is_symlink()));
-    ctx.delete(entry)
-}
-
-#[cfg(not(target_os = "macos"))]
-fn move_to_trash(entry: &Path) -> Result<(), trash::Error> {
-    trash::delete(entry)
-}
-
-/// Finder asks for Touch ID / a password to trash a symlink, so links go through the file manager;
-/// everything else stays on Finder to keep "Put Back".
-#[cfg(target_os = "macos")]
-fn trash_delete_method(is_symlink: bool) -> trash::macos::DeleteMethod {
-    if is_symlink {
-        trash::macos::DeleteMethod::NsFileManager
-    } else {
-        trash::macos::DeleteMethod::Finder
-    }
-}
-
-/// Resolves `rel_path` with its parent inside the repo, then runs `trash_op` on the entry itself (a
-/// symlink is not followed); a failure maps to a 500.
-fn delete_resolved(
-    repo_path: &str,
-    rel_path: &str,
-    trash_op: impl FnOnce(&Path) -> Result<(), trash::Error>,
-) -> Result<(), (StatusCode, String)> {
-    let entry = resolve_entry_within_repo(repo_path, rel_path)?;
-    trash_op(&entry).map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("failed to move to trash: {e}"),
-        )
-    })
 }
 
 /// Splits an in-progress path input into (parent, prefix) for the org-add browse endpoint. A trailing
@@ -315,36 +235,6 @@ pub fn browse_dirs(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn lists_entries_dirs_first_and_excludes_git() {
-        let root = tempfile::tempdir().unwrap();
-        let base = root.path();
-        std::fs::create_dir(base.join("zeta")).unwrap();
-        std::fs::create_dir(base.join(".git")).unwrap(); // excluded
-        std::fs::write(base.join("alpha.txt"), "a").unwrap();
-        std::fs::write(base.join("beta.md"), "b").unwrap();
-
-        let (entries, truncated) = list_dir(base, DEFAULT_ENTRY_LIMIT).unwrap();
-        assert!(!truncated);
-        // dir(zeta) comes first, then files in name order (alpha, beta). No .git.
-        let got: Vec<(&str, &str)> = entries.iter().map(|e| (e.name.as_str(), e.kind)).collect();
-        assert_eq!(
-            got,
-            vec![("zeta", "dir"), ("alpha.txt", "file"), ("beta.md", "file")]
-        );
-    }
-
-    #[test]
-    fn truncates_over_limit() {
-        let root = tempfile::tempdir().unwrap();
-        for i in 0..5 {
-            std::fs::write(root.path().join(format!("f{i}")), "x").unwrap();
-        }
-        let (entries, truncated) = list_dir(root.path(), 3).unwrap();
-        assert_eq!(entries.len(), 3);
-        assert!(truncated);
-    }
 
     #[test]
     fn single_path_segment_matches_shared_rule() {
@@ -492,152 +382,13 @@ mod tests {
     }
 
     #[test]
-    fn delete_missing_entry_is_not_found() {
-        let root = tempfile::tempdir().unwrap();
-        let repo = root.path().to_str().unwrap();
-        let (code, msg) = delete_to_trash(repo, "nope.txt").unwrap_err();
-        assert_eq!(code, StatusCode::NOT_FOUND);
-        assert_eq!(msg, "entry not found");
-    }
-
-    #[test]
-    fn delete_passes_the_resolved_repo_path_to_the_trash_op() {
-        let root = tempfile::tempdir().unwrap();
-        let repo = root.path().to_str().unwrap();
-        std::fs::write(root.path().join("gone.txt"), "x").unwrap();
-
-        let mut trashed = None;
-        delete_resolved(repo, "gone.txt", |real| {
-            trashed = Some(real.to_path_buf());
-            Ok(())
-        })
-        .unwrap();
-
-        assert_eq!(
-            trashed.unwrap(),
-            resolve_within_repo(repo, "gone.txt").unwrap()
-        );
-    }
-
-    #[test]
-    fn rename_and_delete_reject_a_final_component_with_a_backslash() {
+    fn rename_rejects_a_final_component_with_a_backslash() {
         let root = tempfile::tempdir().unwrap();
         let repo = root.path().to_str().unwrap();
         std::fs::write(root.path().join("a\\..\\x"), "x").unwrap();
 
         let (code, _) = rename_within_repo(repo, "a\\..\\x", "y").unwrap_err();
         assert_eq!(code, StatusCode::BAD_REQUEST);
-        let (code, _) = trashed_path(repo, "a\\..\\x").unwrap_err();
-        assert_eq!(code, StatusCode::BAD_REQUEST);
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn symlinks_are_trashed_with_the_file_manager_and_others_with_finder() {
-        use trash::macos::DeleteMethod;
-        assert!(matches!(trash_delete_method(true), DeleteMethod::NsFileManager));
-        assert!(matches!(trash_delete_method(false), DeleteMethod::Finder));
-    }
-
-    /// Runs `delete_resolved` with a trash op that records the path it was given.
-    fn trashed_path(repo: &str, rel_path: &str) -> Result<PathBuf, (StatusCode, String)> {
-        let mut trashed = None;
-        delete_resolved(repo, rel_path, |path| {
-            trashed = Some(path.to_path_buf());
-            Ok(())
-        })?;
-        Ok(trashed.unwrap())
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn delete_trashes_a_link_to_a_dir_not_its_target() {
-        let root = tempfile::tempdir().unwrap();
-        let repo = root.path().to_str().unwrap();
-        std::fs::create_dir(root.path().join("src")).unwrap();
-        std::fs::write(root.path().join("src/main.rs"), "x").unwrap();
-        std::os::unix::fs::symlink("src", root.path().join("README.md")).unwrap();
-
-        let trashed = trashed_path(repo, "README.md").unwrap();
-
-        assert!(trashed.is_symlink());
-        std::fs::remove_file(&trashed).unwrap();
-        assert!(root.path().join("src/main.rs").is_file());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn delete_trashes_a_link_to_a_file_not_its_target() {
-        let root = tempfile::tempdir().unwrap();
-        let repo = root.path().to_str().unwrap();
-        std::fs::write(root.path().join("real.txt"), "x").unwrap();
-        std::os::unix::fs::symlink("real.txt", root.path().join("link.txt")).unwrap();
-
-        let trashed = trashed_path(repo, "link.txt").unwrap();
-
-        assert_eq!(trashed.file_name().unwrap(), "link.txt");
-        assert!(trashed.is_symlink());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn delete_trashes_a_link_pointing_outside_the_repo() {
-        let root = tempfile::tempdir().unwrap();
-        let outside = tempfile::tempdir().unwrap();
-        std::fs::write(outside.path().join("secret.txt"), "s").unwrap();
-        std::os::unix::fs::symlink(
-            outside.path().join("secret.txt"),
-            root.path().join("link.txt"),
-        )
-        .unwrap();
-        let repo = root.path().to_str().unwrap();
-
-        let trashed = trashed_path(repo, "link.txt").unwrap();
-
-        assert!(trashed.is_symlink());
-        std::fs::remove_file(&trashed).unwrap();
-        assert!(outside.path().join("secret.txt").is_file());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn delete_trashes_a_dangling_link() {
-        let root = tempfile::tempdir().unwrap();
-        let repo = root.path().to_str().unwrap();
-        std::os::unix::fs::symlink("missing", root.path().join("dangling")).unwrap();
-
-        let trashed = trashed_path(repo, "dangling").unwrap();
-
-        assert!(trashed.is_symlink());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn delete_rejects_entries_under_a_symlinked_parent_outside_the_repo() {
-        let root = tempfile::tempdir().unwrap();
-        let outside = tempfile::tempdir().unwrap();
-        std::fs::write(outside.path().join("secret.txt"), "s").unwrap();
-        std::os::unix::fs::symlink(outside.path(), root.path().join("escape")).unwrap();
-        let repo = root.path().to_str().unwrap();
-
-        let (code, _) = trashed_path(repo, "escape/secret.txt").unwrap_err();
-
-        assert_eq!(code, StatusCode::BAD_REQUEST);
-    }
-
-    #[test]
-    fn delete_rejects_parent_dir_escape_and_dot_final_components() {
-        let root = tempfile::tempdir().unwrap();
-        let repo_dir = root.path().join("repo");
-        std::fs::create_dir_all(repo_dir.join("sub")).unwrap();
-        std::fs::write(root.path().join("outside.txt"), "o").unwrap();
-        let repo = repo_dir.to_str().unwrap();
-
-        for bad in ["sub/../../outside.txt", "sub/..", "sub/.", ""] {
-            let (code, _) = trashed_path(repo, bad).unwrap_err();
-            assert_eq!(code, StatusCode::BAD_REQUEST, "{bad:?}");
-        }
-        assert!(root.path().join("outside.txt").is_file());
     }
 
     #[test]
@@ -646,16 +397,14 @@ mod tests {
         let repo = root.path();
         std::fs::create_dir(repo.join("sub")).unwrap();
         let repo_str = repo.to_string_lossy();
-        assert!(list_within_repo(&repo_str, "", DEFAULT_ENTRY_LIMIT).is_ok());
-        assert!(list_within_repo(&repo_str, "sub", DEFAULT_ENTRY_LIMIT).is_ok());
+        assert!(resolve_within_repo(&repo_str, "").is_ok());
+        assert!(resolve_within_repo(&repo_str, "sub").is_ok());
     }
 
     #[test]
     fn rejects_missing_dir_as_404() {
         let root = tempfile::tempdir().unwrap();
-        let (code, _) =
-            list_within_repo(&root.path().to_string_lossy(), "nope", DEFAULT_ENTRY_LIMIT)
-                .unwrap_err();
+        let (code, _) = resolve_within_repo(&root.path().to_string_lossy(), "nope").unwrap_err();
         assert_eq!(code, StatusCode::NOT_FOUND);
     }
 
@@ -669,8 +418,7 @@ mod tests {
         // repo/escape → symlink to a real directory outside the repo
         std::os::unix::fs::symlink(outside.path(), repo.join("escape")).unwrap();
 
-        let (code, _) =
-            list_within_repo(&repo.to_string_lossy(), "escape", DEFAULT_ENTRY_LIMIT).unwrap_err();
+        let (code, _) = resolve_within_repo(&repo.to_string_lossy(), "escape").unwrap_err();
         assert_eq!(code, StatusCode::BAD_REQUEST); // "dir resolves outside the repo"
     }
 

@@ -4,9 +4,6 @@ Down the far left of the window is a vertical activity bar (VS Code style) whose
 
 - The icons are **single-select**. Only one sub-view can be shown at a time; there is no split view. The selected icon is colored.
 - The icons and their views are as follows:
-  - Explorer (`Ctrl+Alt+E`) — **EXPLORER**
-  - Search (`Ctrl+Alt+F`) — **SEARCH**
-  - Source Control (`Ctrl+Alt+G`) — **SOURCE CONTROL**
   - Activity (`Ctrl+Alt+A`) — **ACTIVITY** (notifications about a session; each is marked read once you open that session)
   - Background Tasks (`Ctrl+Alt+B`) — **BACKGROUND TASKS** (background commands in the open Claude Sessions, with stalled ones flagged)
   - Notifications (`Ctrl+Alt+N`) — **NOTIFICATION** (a count badge appears when there are unread items)
