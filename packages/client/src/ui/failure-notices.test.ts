@@ -36,17 +36,17 @@ describe("fsFailureNotice", () => {
   });
 
   it("gives each operation its own key so one failure does not hide another", () => {
-    const keys = (["reveal", "rename", "delete"] as const).map(
+    const keys = (["reveal", "rename"] as const).map(
       (op) => fsFailureNotice(op, "a.ts", new Error("x"), t).key,
     );
 
-    expect(new Set(keys).size).toBe(3);
+    expect(new Set(keys).size).toBe(2);
   });
 
   it("leaves the detail out when the error has no text", () => {
-    const { notice } = fsFailureNotice("delete", "a.ts", new Error(""), t);
+    const { notice } = fsFailureNotice("reveal", "a.ts", new Error(""), t);
 
-    expect(notice.body).toBe("failureNotice.deleteAdvice");
+    expect(notice.body).toBe("failureNotice.revealAdvice");
   });
 
   it("says why a new name was refused instead of showing a detail", () => {

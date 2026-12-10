@@ -24,7 +24,6 @@ import {
   type ViewerBuffer,
   type ViewerBuffers,
   viewerKey,
-  viewerKeysUnderPath,
   viewersAffectedByRename,
 } from "./viewer-model.js";
 
@@ -396,35 +395,6 @@ describe("repoFileOfViewerKey", () => {
   });
   it("returns null for an external file's key", () => {
     expect(repoFileOfViewerKey(externalTextKey("README.md", "x"))).toBeNull();
-  });
-});
-
-describe("viewerKeysUnderPath", () => {
-  const open = (rel: string, bufs = {}) => openBuffer(bufs, REPO, rel);
-
-  it("matches an exact file path", () => {
-    let bufs = open("src/app.ts");
-    bufs = open("src/util.ts", bufs);
-    expect(viewerKeysUnderPath(bufs, REPO, "src/app.ts")).toEqual([
-      viewerKey(REPO, "src/app.ts"),
-    ]);
-  });
-
-  it("matches every buffer under a directory but not a sibling prefix", () => {
-    let bufs = open("src/app.ts");
-    bufs = open("src/ui/tab.ts", bufs);
-    bufs = open("src2/other.ts", bufs);
-    const keys = viewerKeysUnderPath(bufs, REPO, "src");
-    expect(keys).toContain(viewerKey(REPO, "src/app.ts"));
-    expect(keys).toContain(viewerKey(REPO, "src/ui/tab.ts"));
-    expect(keys).not.toContain(viewerKey(REPO, "src2/other.ts"));
-  });
-
-  it("ignores buffers in a different repo", () => {
-    const bufs = openBuffer(open("src/app.ts"), "/other", "src/app.ts");
-    expect(viewerKeysUnderPath(bufs, "/other", "src")).toEqual([
-      viewerKey("/other", "src/app.ts"),
-    ]);
   });
 });
 

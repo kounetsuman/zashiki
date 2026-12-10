@@ -12,7 +12,7 @@ export interface FailureNotice {
   notice: LocalNotice;
 }
 
-export type FsOperation = "reveal" | "rename" | "delete";
+export type FsOperation = "reveal" | "rename";
 
 /** A rename was refused before reaching the server because the new name is not a single path segment. */
 export class InvalidFileNameError extends Error {
@@ -50,16 +50,14 @@ function adviceWithDetail(
 const FS_TITLE: Record<FsOperation, string> = {
   reveal: "failureNotice.revealTitle",
   rename: "failureNotice.renameTitle",
-  delete: "failureNotice.deleteTitle",
 };
 
 const FS_ADVICE: Record<FsOperation, string> = {
   reveal: "failureNotice.revealAdvice",
   rename: "failureNotice.renameAdvice",
-  delete: "failureNotice.deleteAdvice",
 };
 
-/** A Finder reveal, rename, or move to the Trash of `name` failed. */
+/** A Finder reveal or rename of `name` failed. */
 export function fsFailureNotice(
   operation: FsOperation,
   name: string,

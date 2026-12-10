@@ -33,9 +33,9 @@ describe("encodeClientMessage", () => {
 
 describe("decodeServerMessage", () => {
   it("parses a valid server message", () => {
-    expect(decodeServerMessage(JSON.stringify({ t: "git.dirty" }))).toEqual({
-      t: "git.dirty",
-    });
+    expect(
+      decodeServerMessage(JSON.stringify({ t: "term.reconnect", termIds: [] })),
+    ).toEqual({ t: "term.reconnect", termIds: [] });
     expect(
       decodeServerMessage(
         JSON.stringify({

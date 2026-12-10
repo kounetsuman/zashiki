@@ -77,7 +77,7 @@ export function orgColor(
 /**
  * Determines an org's display color: the explicit color from repos.conf (`explicit`)
  * if present, otherwise the automatic coloring from {@link orgColor}. Used commonly
- * across the UI (tabs, the list, explorer/git/search).
+ * across the UI (tabs, the list, quick open).
  */
 export function resolveOrgColor(
   org: string,

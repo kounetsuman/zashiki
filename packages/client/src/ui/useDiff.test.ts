@@ -21,16 +21,8 @@ const okPayload: GitDiffResponse = {
 
 /** A GitApi whose `diff` is fully controllable; every other method throws (unused here). */
 function fakeGitApi(diff: GitApi["diff"]): GitApi {
-  const unused = () => Promise.reject(new Error("unused"));
   return {
-    status: () => Promise.reject(new Error("unused")),
-    stage: unused,
-    unstage: unused,
-    stageAll: () => Promise.reject(new Error("unused")),
-    unstageAll: () => Promise.reject(new Error("unused")),
-    removeWorktree: () => Promise.reject(new Error("unused")),
-    open: unused,
-    commit: () => Promise.reject(new Error("unused")),
+    open: () => Promise.reject(new Error("unused")),
     diff,
   };
 }

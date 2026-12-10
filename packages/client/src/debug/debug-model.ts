@@ -100,7 +100,6 @@ export function summarizeSessions(
  * Formats the server->client messages worth keeping in the debug "hook event / state event"
  * log into a one-line string (null for those not kept).
  * - notify: from the hook's Notification(waiting)/Stop(done).
- * - git.dirty: refetch trigger from the hook's PostToolUse.
  * - term.reconnect: re-attach instruction after a restore.
  * - state.sync/error are visible in their own dedicated panes, so they are not added to the event log.
  */
@@ -108,8 +107,6 @@ export function describeServerEvent(m: ServerMessage): string | null {
   switch (m.t) {
     case "notify":
       return `notify ${m.kind} ${m.cockpitTerminalId} "${m.title}"`;
-    case "git.dirty":
-      return "git.dirty";
     case "term.reconnect":
       return `term.reconnect [${m.termIds.join(", ")}]`;
     default:

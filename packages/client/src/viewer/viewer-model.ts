@@ -372,17 +372,6 @@ function isRelUnder(relPath: string, rel: string): boolean {
   return relPath === rel || relPath.startsWith(`${rel}/`);
 }
 
-/** Keys of the buffers in `repoPath` at `rel` or under it (a file, or a directory and its subtree). */
-export function viewerKeysUnderPath(
-  bufs: ViewerBuffers,
-  repoPath: string,
-  rel: string,
-): string[] {
-  return Object.entries(bufs)
-    .filter(([, b]) => b.repoPath === repoPath && isRelUnder(b.relPath, rel))
-    .map(([key]) => key);
-}
-
 export interface RenamedViewer {
   /** Current key (before the rename). */
   key: string;

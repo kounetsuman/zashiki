@@ -130,9 +130,6 @@ describe("describeServerEvent", () => {
     };
     expect(describeServerEvent(m)).toBe('notify waiting @1 "zashiki"');
   });
-  it("formats git.dirty", () => {
-    expect(describeServerEvent({ t: "git.dirty" })).toBe("git.dirty");
-  });
   it("formats term.reconnect", () => {
     expect(
       describeServerEvent({ t: "term.reconnect", termIds: ["a", "b"] }),

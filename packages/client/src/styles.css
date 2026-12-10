@@ -29,7 +29,6 @@ body {
 .viewer-body,
 .memo-body,
 .diff-body,
-.search-match-text,
 input,
 textarea {
   user-select: text;
@@ -68,8 +67,8 @@ textarea {
   outline: none;
 }
 
-/* 他ビュー（.view-tree 等）同様ヘッダを固定し、スクロールは内側容器に持たせる（issue #263）。
- * overscroll-behavior:contain で余白/タブ見出しのホイールが親へ連鎖しないよう封じる。 */
+/* The header stays fixed and the inner container scrolls (issue #263).
+ * overscroll-behavior:contain keeps wheel events on the padding/tab headings from chaining to the parent. */
 .session-list-scroll {
   flex: 1;
   min-height: 0;
@@ -283,9 +282,9 @@ textarea {
   pointer-events: none;
 }
 
-/* 選択（＝現在表示中）のセッションだけを強めにハイライトし、左端に org カラーの帯を出す。
- * hover より優先（explorer の .view-row-selected と同規約）。border-box なので
- * border 分だけ padding-left を詰めて本文位置を非選択行と揃える。 */
+/* Only the selected (currently shown) session is highlighted strongly, with an org-color bar on the left.
+ * Selection wins over hover. With border-box, padding-left is reduced by the border width so the text
+ * lines up with unselected rows. */
 .session-row-main[aria-current="true"],
 .session-row-main[aria-current="true"]:hover {
   background: #333b47;
@@ -2838,27 +2837,6 @@ textarea {
   font-size: 11px;
 }
 
-/* git ビュー（色規約） */
-
-.git-view {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-/*
- * 全ビュー共通ツリー行スタイル（issue #85）。explorer / git / session の
- * ツリー行の装飾（色・hover・選択ハイライト・シェブロン色）をここへ寄せる。
- * レイアウト（block/flex/インデント）と機能差（code バッジ・stage ボタン・
- * 状態アイコン等）は各ビュー固有クラスに残す。装飾専用に絞ることで、単一
- * クラス同士の詳細度同点による上書き崩れ（display/width/flex の後勝ち）を避ける。
- */
-.view-tree {
-  overflow-y: auto;
-  padding: 4px 0;
-}
-
 .view-row {
   background: transparent;
   border: none;
@@ -2873,12 +2851,6 @@ textarea {
 
 .view-row-hover:hover {
   background: #242424;
-}
-
-/* 選択は hover より優先（選択行を hover しても選択色を維持。VSCode 相当）。 */
-.view-row-selected,
-.view-row-selected:hover {
-  background: #2c313a;
 }
 
 .view-arrow {
@@ -2939,68 +2911,7 @@ textarea {
   color: #fff;
 }
 
-.git-commit-box {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 4px 8px 6px 24px;
-}
-
-.git-commit-message {
-  background: #1e1e1e;
-  border: 1px solid #444;
-  border-radius: 3px;
-  color: #ddd;
-  font: inherit;
-  padding: 4px 6px;
-  resize: vertical;
-  min-height: 1.6em;
-}
-
-.git-commit-message:focus {
-  outline: none;
-  border-color: #007acc;
-}
-
-.git-commit-button {
-  background: #0e639c;
-  border: none;
-  border-radius: 3px;
-  color: #fff;
-  cursor: pointer;
-  font: inherit;
-  padding: 3px 8px;
-}
-
-.git-commit-button:hover:not(:disabled) {
-  background: #1177bb;
-}
-
-.git-commit-button:disabled {
-  background: #333;
-  color: #777;
-  cursor: default;
-}
-
-.git-error {
-  color: #e06c75;
-  padding: 4px 8px;
-  word-break: break-all;
-}
-
-.git-warning {
-  color: #d19a66;
-  padding: 4px 8px;
-  word-break: break-all;
-}
-
-.git-warning-paths {
-  margin: 4px 0 0;
-  padding-left: 18px;
-  font-size: 0.9em;
-}
-
-/* 取得中の共通ロード中UI（VIEWER #320 / SOURCE CONTROL #138 で共用）。 */
+/* Shared loading UI while fetching (issue #320). */
 .loading {
   display: flex;
   align-items: center;
@@ -3032,318 +2943,6 @@ textarea {
   .loading-spinner {
     animation: none;
   }
-}
-
-/* レイアウト（flex 内で伸縮する行本体）のみ。装飾は .view-row。 */
-.git-row {
-  padding: 2px 8px;
-  flex: 1;
-  min-width: 0;
-}
-
-.git-indent {
-  margin-left: 12px;
-}
-
-/* 行全体（トグル button + action）を包む flex に hover ハイライトを乗せ、
- * explorer の「行全体に薄いハイライト」に揃える（button だけでなく行全体）。 */
-.git-repo-line {
-  display: flex;
-  align-items: center;
-}
-
-.git-repo-line:hover,
-.git-file-row:hover {
-  background: #242424;
-}
-
-/* stage(+)/unstage(−)/copy は常に右端に表示する（issue #89）。 */
-.git-row-actions {
-  position: relative;
-  flex: none;
-  display: flex;
-  gap: 2px;
-  padding-right: 6px;
-}
-
-/* コピー成功を知らせる「copied!」ポップアップ。コピーボタンのすぐ下に出す（issue #89）。 */
-.git-copied-popup {
-  position: absolute;
-  top: 100%;
-  right: 6px;
-  margin-top: 2px;
-  padding: 1px 6px;
-  font-size: 10px;
-  line-height: 1.4;
-  background: #2c313a;
-  color: #98c379;
-  border: 1px solid #444;
-  border-radius: 3px;
-  white-space: nowrap;
-  pointer-events: none;
-  z-index: 10;
-}
-
-.git-row-actions button {
-  background: transparent;
-  border: 1px solid #444;
-  border-radius: 3px;
-  color: #bbb;
-  cursor: pointer;
-  font-size: 11px;
-  padding: 0 4px;
-}
-
-.git-row-actions button:hover {
-  background: #333;
-  color: #fff;
-}
-
-.git-delete:hover {
-  background: #3a1f22;
-  border-color: #a04046;
-  color: #e06c75;
-}
-
-.git-delete-confirm {
-  display: flex;
-  gap: 2px;
-}
-
-.git-delete-confirm button {
-  background: transparent;
-  border: 1px solid #444;
-  border-radius: 3px;
-  cursor: pointer;
-  font-size: 11px;
-  padding: 0 6px;
-}
-
-.git-delete-confirm .git-delete-ok {
-  color: #e06c75;
-  border-color: #a04046;
-}
-
-.git-delete-confirm .git-delete-ok:hover {
-  background: #3a1f22;
-}
-
-.git-delete-confirm .git-delete-cancel {
-  color: #bbb;
-}
-
-.git-delete-confirm .git-delete-cancel:hover {
-  background: #333;
-  color: #fff;
-}
-
-.git-repo-icon {
-  color: #7f848e; /* type glyph = muted */
-}
-
-.git-branch {
-  color: #d19a66; /* ブランチ名=オレンジ */
-}
-
-.git-count-staged {
-  color: #e06c75; /* ●staged数=赤 */
-  margin-left: 4px;
-}
-
-.git-count-changed {
-  color: #98c379; /* +changed数=緑 */
-  margin-left: 4px;
-}
-
-.git-section-header {
-  padding: 1px 8px 1px 24px;
-  font-size: 11px;
-}
-
-.git-section-staged {
-  color: #98c379; /* STAGED=緑 */
-}
-
-.git-section-changed {
-  color: #e06c75; /* CHANGED=赤 */
-}
-
-.git-file-row {
-  display: flex;
-  align-items: center;
-  padding-left: 32px;
-}
-
-.git-code {
-  flex: none;
-  width: 18px;
-  color: #888;
-}
-
-.git-code-added {
-  color: #98c379; /* A=緑 */
-}
-
-.git-code-modified {
-  color: #e5c07b; /* M=黄 */
-}
-
-.git-code-deleted {
-  color: #e06c75; /* D=赤 */
-}
-
-.git-code-renamed {
-  color: #56b6c2; /* R=シアン */
-}
-
-.git-code-untracked {
-  color: #61afef; /* ??=青 */
-}
-
-/* レイアウトのみ。装飾は .view-row。行 hover は .git-file-row 側に乗る。 */
-.git-file-name {
-  padding: 2px 4px;
-  flex: 1;
-  min-width: 0;
-  direction: rtl; /* 長パスは先頭側を省略しファイル名を常時表示 */
-}
-
-/* search ビュー（VSCode SEARCH 相当。issue #59） */
-
-.search-view {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.search-input-row {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 6px 8px;
-  flex: none;
-}
-
-.search-input {
-  flex: 1;
-  min-width: 0;
-  background: #1e1e1e;
-  border: 1px solid #333;
-  color: #ddd;
-  font: inherit;
-  padding: 3px 6px;
-}
-
-.search-input:focus {
-  outline: none;
-  border-color: #4a7;
-}
-
-.search-options {
-  display: flex;
-  gap: 2px;
-  flex: none;
-}
-
-.search-option {
-  background: transparent;
-  border: 1px solid transparent;
-  color: #888;
-  cursor: pointer;
-  font: inherit;
-  padding: 1px 4px;
-  border-radius: 3px;
-}
-
-.search-option:hover {
-  color: #fff;
-}
-
-.search-option[data-active="true"] {
-  color: #fff;
-  border-color: #4a7;
-  background: #2a3a30;
-}
-
-.search-error {
-  color: #e06c75;
-  padding: 4px 8px;
-  word-break: break-all;
-  flex: none;
-}
-
-.search-summary {
-  color: #888;
-  padding: 2px 8px;
-  flex: none;
-}
-
-.search-tree {
-  overflow-y: auto;
-  padding: 2px 0;
-}
-
-.search-file-row,
-.search-match-row {
-  background: transparent;
-  border: none;
-  color: #ddd;
-  cursor: pointer;
-  font: inherit;
-  text-align: left;
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 2px 8px;
-  white-space: nowrap;
-  overflow: hidden;
-}
-
-.search-file-row:hover,
-.search-match-row:not(:disabled):hover {
-  background: #242424;
-}
-
-.search-match-row:disabled {
-  cursor: default;
-}
-
-.search-arrow {
-  color: #888;
-}
-
-.search-file-name {
-  color: #ddd;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.search-file-org {
-  color: #666;
-  font-size: 0.85em;
-}
-
-.search-file-count {
-  color: #888;
-  margin-left: auto;
-}
-
-.search-match-row {
-  padding-left: 24px;
-}
-
-.search-match-line {
-  color: #666;
-  min-width: 3ch;
-  text-align: right;
-}
-
-.search-match-text {
-  color: #bbb;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .token-missing {
@@ -3385,131 +2984,6 @@ textarea {
   color: #999;
   white-space: pre-wrap;
   word-break: break-all;
-}
-
-/* explorer ビュー（issue #60。git ビューと視覚を揃える） */
-.explorer-view {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.explorer-error {
-  color: #e06c75;
-  padding: 2px 8px;
-  word-break: break-all;
-}
-
-/* レイアウト（block/幅/インデント基準 padding）のみ。装飾は .view-row。 */
-.explorer-row {
-  display: block;
-  width: 100%;
-  padding: 3px 8px;
-}
-
-/* Row glyphs: fixed-width arrow/spacer so file names (no chevron) align under dir names. */
-.explorer-row .view-arrow,
-.explorer-arrow-spacer {
-  display: inline-block;
-  width: 18px;
-  text-align: center;
-}
-
-.explorer-row .material-symbols-outlined {
-  font-size: 16px;
-  line-height: 1;
-  vertical-align: middle;
-}
-
-.explorer-icon {
-  color: #8a9099;
-}
-
-/* Icon-to-label gap and label tracking, matched to VSCode's file explorer. */
-.explorer-name,
-.explorer-repo-name {
-  margin-left: 4px;
-  letter-spacing: 0.02em;
-}
-
-/* Inline rename row: the name span swapped for an editable input (same convention as .tab-title-input). */
-.explorer-rename-row {
-  display: flex;
-  align-items: center;
-}
-
-.explorer-rename-input {
-  flex: 1;
-  min-width: 0;
-  margin: 0 8px 0 0;
-  padding: 0 4px;
-  border: 1px solid #4a6da7;
-  border-radius: 3px;
-  background: #1e1e1e;
-  color: #eee;
-  font: inherit;
-}
-
-/* File-type icon colors, keyed on the `data-icon` (fileIconKind) of the file row. */
-.explorer-file[data-icon="ts"] .explorer-file-icon {
-  color: #4a9df0;
-}
-.explorer-file[data-icon="js"] .explorer-file-icon {
-  color: #e6cd54;
-}
-.explorer-file[data-icon="json"] .explorer-file-icon {
-  color: #cbcb41;
-}
-.explorer-file[data-icon="md"] .explorer-file-icon,
-.explorer-file[data-icon="readme"] .explorer-file-icon {
-  color: #6a9fb5;
-}
-.explorer-file[data-icon="css"] .explorer-file-icon {
-  color: #4aa3df;
-}
-.explorer-file[data-icon="html"] .explorer-file-icon {
-  color: #e08a4c;
-}
-.explorer-file[data-icon="rust"] .explorer-file-icon {
-  color: #d99a72;
-}
-.explorer-file[data-icon="toml"] .explorer-file-icon,
-.explorer-file[data-icon="yaml"] .explorer-file-icon {
-  color: #a98fd6;
-}
-.explorer-file[data-icon="shell"] .explorer-file-icon {
-  color: #89c76a;
-}
-.explorer-file[data-icon="image"] .explorer-file-icon {
-  color: #b07fd0;
-}
-.explorer-file[data-icon="git"] .explorer-file-icon {
-  color: #ef6a4c;
-}
-.explorer-file[data-icon="docker"] .explorer-file-icon {
-  color: #4a9fed;
-}
-.explorer-file[data-icon="npm"] .explorer-file-icon {
-  color: #d16060;
-}
-
-/* Repository group: heading over its main working tree and linked worktrees. */
-.explorer-group-name {
-  font-weight: 600;
-  letter-spacing: 0.02em;
-}
-
-.explorer-repo-tag {
-  margin-left: 6px;
-  font-size: 11px;
-  color: #888;
-}
-
-.explorer-truncated {
-  color: #888;
-  font-style: italic;
-  padding: 2px 8px;
 }
 
 /* ---- ヘルプビュー（issue #118） ---- */
@@ -4026,7 +3500,7 @@ textarea {
   font-size: 18px;
 }
 
-/* 他ビュー（.view-tree 等）同様、スクロールは内側容器に持たせヘッダを固定する。 */
+/* The inner container scrolls so the header stays fixed. */
 .notification-scroll {
   flex: 1;
   min-height: 0;
@@ -4312,7 +3786,6 @@ textarea {
 /* 記号グリフから移行した Material Symbols アイコンの寸法（issue #9）。
  * 折りたたみ矢印・ビューヘッダボタン・行アクション・タブ閉じ等で共通。 */
 .view-arrow.material-symbols-outlined,
-.search-arrow.material-symbols-outlined,
 .view-header button .material-symbols-outlined {
   font-size: 18px;
   line-height: 1;
@@ -4324,9 +3797,6 @@ textarea {
     "opsz" 20;
 }
 
-.git-row-actions button .material-symbols-outlined,
-.git-commit-button .material-symbols-outlined,
-.git-repo-icon.material-symbols-outlined,
 .session-org-new .material-symbols-outlined,
 .tab-close .material-symbols-outlined,
 .viewer-copy .material-symbols-outlined,

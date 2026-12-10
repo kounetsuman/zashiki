@@ -141,7 +141,7 @@ describe("DebugView", () => {
     expect(screen.getByText(/← state\.sync/)).toBeTruthy();
   });
 
-  it("pushes notify / git.dirty to the event log but not state.sync", () => {
+  it("pushes notify / term.reconnect to the event log but not state.sync", () => {
     const c = fakeControl(controlSnap);
     const { session } = fakeSession(termSnap);
     render(
@@ -160,7 +160,7 @@ describe("DebugView", () => {
         title: "x",
       }),
     );
-    act(() => c.msg({ t: "git.dirty" }));
+    act(() => c.msg({ t: "term.reconnect", termIds: [] }));
     act(() =>
       c.msg({
         t: "state.sync",
@@ -171,7 +171,7 @@ describe("DebugView", () => {
       }),
     );
     expect(screen.getByText('notify waiting @1 "x"')).toBeTruthy();
-    expect(screen.getByText("git.dirty")).toBeTruthy();
+    expect(screen.getByText("term.reconnect []")).toBeTruthy();
   });
 
   it("notes the hook observation limit (UserPromptSubmit does not arrive)", () => {
@@ -186,7 +186,7 @@ describe("DebugView", () => {
       />,
     );
     expect(
-      screen.getByText(/UserPromptSubmit は client に届きません/),
+      screen.getByText(/UserPromptSubmitはclientに届きません/),
     ).toBeTruthy();
   });
 

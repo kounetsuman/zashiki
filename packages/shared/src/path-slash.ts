@@ -10,12 +10,3 @@ export function stripTrailingSlashes(path: string): string {
   while (end > 0 && path[end - 1] === SLASH) end--;
   return path.slice(0, end);
 }
-
-/** Removes the leading and trailing runs of "/" (inner separators are kept). */
-export function stripSurroundingSlashes(path: string): string {
-  let start = 0;
-  let end = path.length;
-  while (start < end && path[start] === SLASH) start++;
-  while (end > start && path[end - 1] === SLASH) end--;
-  return path.slice(start, end);
-}

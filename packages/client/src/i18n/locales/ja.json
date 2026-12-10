@@ -5,7 +5,6 @@
     "cancel": "取消",
     "delete": "削除",
     "retry": "再試行",
-    "refresh": "更新",
     "loading": "読み込み中…",
     "copyAbsPath": "絶対パスをコピー",
     "cannotDuplicate": "claude 未起動のため複製できるセッションがありません",
@@ -15,7 +14,6 @@
     "restartSessionConfirmShell": "実行中の処理を終了して再起動",
     "cannotCopySessionId": "claude 未起動のためコピーするセッションIDがありません",
     "copySessionId": "Claude Code セッションIDをコピー",
-    "moveToTrash": "ゴミ箱に移動",
     "pinTab": "ピン留め",
     "unpinTab": "ピン留めを解除"
   },
@@ -133,12 +131,10 @@
   "failureNotice": {
     "detail": "詳細: {{detail}}",
     "revealTitle": "「{{name}}」をFinderで表示できません",
-    "revealAdvice": "移動または削除された可能性があります。エクスプローラーでフォルダを開き直してから再試行してください。",
+    "revealAdvice": "移動または削除された可能性があります。ファイルを開き直してから再試行してください。",
     "renameTitle": "「{{name}}」の名前を変更できません",
     "renameAdvice": "同じ名前のファイルがあるか、ファイルが移動された可能性があります。別の名前にするか、再試行してください。",
     "invalidNameAdvice": "「{{newName}}」は名前に使えません。「/」「\\」やタブなどの制御文字を含む名前と、「.」「..」は使えません。",
-    "deleteTitle": "「{{name}}」をゴミ箱に移動できません",
-    "deleteAdvice": "すでに移動されたか、権限がない可能性があります。エクスプローラーでフォルダを開き直してから再試行してください。",
     "openInEditorTitle": "「{{name}}」をエディタで開けません",
     "openInEditorAdvice": "ファイルが移動・削除されたか、リポジトリの外を指している可能性があります。差分を開き直してから再試行してください。",
     "fileTooLargeTitle": "「{{name}}」をプレビューできません",
@@ -228,16 +224,6 @@
     "shellEnd": "🐚 バックグラウンドシェル終了",
     "activate": "このセッションを開く"
   },
-  "search": {
-    "ariaLabel": "検索",
-    "matchCase": "大文字と小文字を区別",
-    "wholeWord": "単語単位で一致",
-    "regex": "正規表現を使用",
-    "searching": "検索中…",
-    "noResults": "結果なし",
-    "summary": "{{matches}} 件（{{files}} ファイル）",
-    "andMore": " 以上"
-  },
   "quickOpen": {
     "ariaLabel": "ファイルへ移動",
     "placeholder": "ファイル名で検索（: を付けると行番号へ移動）",
@@ -246,19 +232,6 @@
   },
   "openFile": {
     "dialogTitle": "Zashikiで開くファイルの選択"
-  },
-  "git": {
-    "stageAll": "すべてステージ（git add .）",
-    "unstageAll": "すべてアンステージ（git reset .）",
-    "noChanges": "変更なし",
-    "skipped": "状態を読み取れないリポジトリを {{count}} 件スキップしました",
-    "skippedUnknownPath": "（パス不明）",
-    "worktree": "ワークツリー",
-    "repository": "リポジトリ",
-    "lastCommit": "最終コミット {{date}}",
-    "deleteWorktree": "ワークツリー {{repo}} を削除",
-    "deleteWorktreeConfirm": "ワークツリー {{repo}} の削除を確定",
-    "deleteWorktreeCancel": "ワークツリー {{repo}} を残す"
   },
   "diff": {
     "viewLabel": "差分 {{path}}",
@@ -336,13 +309,8 @@
     }
   },
   "explorer": {
-    "truncated": "一部のみ表示（多数のエントリ）",
-    "mainTree": "main",
     "revealInFinder": "Finderで表示",
-    "rename": "名前を変更",
-    "delete": "削除",
-    "deleteConfirmTitle": "ゴミ箱に移動",
-    "deleteConfirmBody": "「{{name}}」をゴミ箱に移動しますか？"
+    "rename": "名前を変更"
   },
   "help": {
     "search": "ヘルプを検索",
@@ -423,9 +391,6 @@
     "ariaLabel": "ナビゲーション"
   },
   "view": {
-    "explorer": "エクスプローラー",
-    "search": "検索",
-    "sourceControl": "ソース管理",
     "activity": "アクティビティ",
     "notification": "通知",
     "help": "ヘルプ",
@@ -476,7 +441,7 @@
     "updateError": "アップデートを確認できませんでした。",
     "clipboardEditModal": "コピー時にクリップボード編集を表示",
     "editor": "外部エディタコマンド",
-    "editorHint": "ソース管理でファイル名をクリックしたときに開くコマンド。引数は空白で分割し、末尾にファイルパスを追加します。空欄にすると ZK_EDITOR、未設定なら cursor -g を使います。",
+    "editorHint": "差分の「エディタで開く」で使うコマンド。引数は空白で分割し、末尾にファイルパスを追加します。空欄にするとZK_EDITOR、未設定ならcursor -gを使います。",
     "accountUsage": "フッタにアカウント使用率を表示",
     "memoEnabled": "メモタブを表示",
     "notifications": "アクティビティ",
@@ -761,8 +726,8 @@
     "lastCloseCode": "最終 close code",
     "stateSync": "state.sync（窓構成 / ポーラー）",
     "noSessions": "セッションなし",
-    "eventLog": "イベントログ（notify / git.dirty / reconnect）",
-    "eventLogNote": "hook のうち UserPromptSubmit は client に届きません。窓解決に失敗した notify・無情報の git.dirty も欠落します（server 側のみ観測可）。",
+    "eventLog": "イベントログ（notify / reconnect）",
+    "eventLogNote": "hookのうちUserPromptSubmitはclientに届きません。窓解決に失敗したnotifyも欠落します（server側のみ観測可）。",
     "noEventsYet": "まだ受信なし",
     "protocolTail": "control プロトコル tail",
     "noProtocolYet": "まだ送受信なし"

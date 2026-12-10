@@ -15,7 +15,6 @@ import { createFilesListApi } from "./api/files-list.js";
 import { createFsApi } from "./api/fs.js";
 import { createGitApi } from "./api/git.js";
 import { createReposApi } from "./api/repos.js";
-import { createSearchApi } from "./api/search.js";
 import i18n from "./i18n/index.js";
 import {
   createTauriPopOutApi,
@@ -81,7 +80,6 @@ if (token === null) {
     : undefined;
   const gitApi = createGitApi(base, token);
   const fsApi = createFsApi(base, token);
-  const searchApi = createSearchApi(base, token);
   const filesApi = createFilesApi(base, token);
   const filesListApi = createFilesListApi(base, token);
   const reposApi = createReposApi(base, token);
@@ -132,7 +130,6 @@ if (token === null) {
               }
               gitApi={gitApi}
               fsApi={fsApi}
-              searchApi={searchApi}
               filesApi={filesApi}
               filesListApi={filesListApi}
               reposApi={reposApi}
