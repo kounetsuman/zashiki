@@ -529,15 +529,11 @@ textarea {
 }
 
 /* LEFT/RIGHT カラムの共通土台（固定幅の縦カラム）。境界線の向きだけ各自で足す。 */
-:root {
-  --side-column-width: 320px;
-}
-
 .left-area,
 .right-column {
   display: flex;
   flex-direction: column;
-  width: var(--side-column-width);
+  width: 320px;
   flex: none;
   min-height: 0;
   background: #181818;
@@ -553,8 +549,8 @@ textarea {
   border-right: 1px solid #333;
 }
 
-/* Opening or closing a view slides the left area open or shut by width; the view inside keeps
- * its full width so its contents do not reflow while it moves. */
+/* Opening or closing a view slides the left area in or out. Its width is taken or given back in
+ * one step, so the terminal beside it resizes once instead of on every frame. */
 .left-area-slot {
   display: flex;
   flex: none;
@@ -565,29 +561,23 @@ textarea {
   overflow: hidden;
 }
 
-.left-area-slot[data-motion="entering"] {
+.left-area-slot[data-motion="entering"] > .left-area {
   animation: left-area-open var(--motion-ms) ease-out;
 }
 
-.left-area-slot[data-motion="exiting"] {
+.left-area-slot[data-motion="exiting"] > .left-area {
   animation: left-area-close var(--motion-ms) ease-out forwards;
 }
 
 @keyframes left-area-open {
   from {
-    width: 0;
-  }
-  to {
-    width: var(--side-column-width);
+    transform: translateX(-100%);
   }
 }
 
 @keyframes left-area-close {
-  from {
-    width: var(--side-column-width);
-  }
   to {
-    width: 0;
+    transform: translateX(-100%);
   }
 }
 
@@ -595,6 +585,7 @@ textarea {
 .collapsible {
   display: grid;
   grid-template-rows: 1fr;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .collapsible-inner {
@@ -627,7 +618,7 @@ textarea {
 
 @media (prefers-reduced-motion: reduce) {
   .collapsible[data-motion],
-  .left-area-slot[data-motion] {
+  .left-area-slot[data-motion] > .left-area {
     animation: none;
   }
 
