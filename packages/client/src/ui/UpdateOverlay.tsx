@@ -5,14 +5,14 @@ import { useWindowBlockingOverlay } from "./useWindowBlockingOverlay.js";
 
 /**
  * Covers the whole window from the Update press until the update helper closes the app, so nothing is
- * clicked or typed into an app that is about to go away. Only the pre-close part (flushing unsaved
- * edits, resolving the release) happens while this window lives, which is why it names no steps.
- * An update that ends without closing the app unmounts it, and focus returns where it was.
+ * clicked or typed into an app that is about to go away. An update that ends without closing the app
+ * unmounts it, and focus returns where it was. Render it beside the page root, not inside it: the
+ * page is made inert so a drop, an IME commit or a programmatic focus cannot reach it either.
  */
 export function UpdateOverlay(): React.JSX.Element {
   const { t } = useTranslation();
   const overlayRef = useRef<HTMLDivElement>(null);
-  useWindowBlockingOverlay(overlayRef);
+  useWindowBlockingOverlay(overlayRef, { inertSiblings: true });
 
   return (
     <div

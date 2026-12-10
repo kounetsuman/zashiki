@@ -72,4 +72,28 @@ describe("UpdateOverlay", () => {
     expect(shortcut).toHaveBeenCalledOnce();
     window.removeEventListener("keydown", shortcut);
   });
+
+  it("makes the page beside it inert, and gives the page and its focus back when it goes away", () => {
+    function Page({ updating }: { updating: boolean }) {
+      return (
+        <>
+          <main>
+            <input aria-label="terminal" />
+          </main>
+          {updating && <UpdateOverlay />}
+        </>
+      );
+    }
+    const { rerender } = render(<Page updating={false} />);
+    const page = screen.getByRole("main");
+    const input = screen.getByLabelText("terminal");
+    input.focus();
+
+    rerender(<Page updating={true} />);
+    expect(page.hasAttribute("inert")).toBe(true);
+
+    rerender(<Page updating={false} />);
+    expect(page.hasAttribute("inert")).toBe(false);
+    expect(document.activeElement).toBe(input);
+  });
 });

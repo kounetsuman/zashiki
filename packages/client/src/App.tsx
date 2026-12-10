@@ -1478,559 +1478,564 @@ export function App({
   );
 
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: window-wide receiver for OS file drops, not an interactive widget
-    <div
-      className="app"
-      onDragOver={fileDrop.onDragOver}
-      onDrop={fileDrop.onDrop}
-    >
-      <div className="title-bar" data-tauri-drag-region="">
-        <AccountIndicator
-          email={account.email}
-          runningCount={cockpitTerminals.length}
-          refreshing={accountRefreshing}
-          onRefresh={refreshAccount}
-          onLogin={loginAccount}
-          onLogout={logoutAccount}
-        />
-      </div>
-      <UpdateBanner
-        version={updateVersion}
-        updating={selfUpdate.updating}
-        onUpdate={selfUpdate.perform}
-      />
-      <div className="main-row">
-        <NavigationBar
-          selected={selectedView}
-          onSelect={handleSelectView}
-          onOpenHelp={() => {
-            setSettingsModalOpen(false);
-            setHelpModalOpen(true);
-          }}
-          onOpenSettings={() => {
-            setHelpModalOpen(false);
-            setSettingsModalOpen(true);
-          }}
-          badges={{
-            activity: activityUnread,
-            backgroundTasks: backgroundTasksBadge(
-              backgroundRows,
-              idleRows.length,
-            ),
-            notification: systemUnread,
-          }}
-        />
-        {selectedView !== null && (
-          <aside className="left-area">
-            {selectedView === "explorer" && (
-              <ExplorerView
-                api={fsApi}
-                orgColors={orgColors}
-                orgAliases={orgAliases}
-                onOpenFile={openViewer}
-                onCopyText={copyExplorerText}
-                onFsError={showFsFailure}
-                onPathRenamed={handlePathRenamed}
-                onPathDeleted={handlePathDeleted}
-              />
-            )}
-            {selectedView === "search" && (
-              <SearchView
-                api={searchApi}
-                orgColors={orgColors}
-                orgAliases={orgAliases}
-                onOpen={(file, line) =>
-                  openViewer(repoPathOfSearchFile(file), file.relPath, line)
-                }
-              />
-            )}
-            {selectedView === "sourceControl" && (
-              <SourceControlView
-                api={gitApi}
-                gitStatus={gitStatus}
-                orgColors={orgColors}
-                orgAliases={orgAliases}
-                onOpenDiff={openDiff}
-              />
-            )}
-            {selectedView === "activity" && (
-              <NotificationView
-                title="ACTIVITY"
-                dataView="activity"
-                notifications={activityNotifications}
-                seenIds={seenIds}
-                onMarkRead={markRead}
-                onDelete={deleteNotifications}
-              />
-            )}
-            {selectedView === "backgroundTasks" && (
-              <BackgroundTaskView
-                tasks={backgroundTasks.tasks}
-                fetchedAt={backgroundTasks.fetchedAt}
-                rules={stallRules}
-                onOpenCockpitTerminal={openCockpitTerminal}
-                idleCockpitTerminals={
-                  cockpitTerminalsApi === undefined
-                    ? undefined
-                    : {
-                        rows: idleRows,
-                        api: cockpitTerminalsApi,
-                        orgColors,
-                        orgAliases,
-                        onCloseCockpitTerminal: (cockpitTerminalId) =>
-                          control.send({
-                            t: "cockpitTerminal.close",
-                            cockpitTerminalId,
-                          }),
-                      }
-                }
-              />
-            )}
-            {selectedView === "notification" && (
-              <NotificationView
-                notifications={systemNotifications}
-                seenIds={seenIds}
-                onMarkRead={markRead}
-                onDelete={deleteNotifications}
-              />
-            )}
-          </aside>
-        )}
-        <div className="main-area" data-view="main">
-          <TabBar
-            tabs={tabsState.tabs}
-            activeKey={tabsState.activeKey}
-            cockpitTerminals={cockpitTerminals}
-            conversationTitles={conversationTitles}
-            memoDirty={memoDirty(memo)}
-            orgColors={orgColors}
-            orgAliases={orgAliases}
-            pinnedKeys={tabsState.pinned}
-            onActivate={activateTabByKey}
-            onClose={requestCloseTab}
-            onCloseAll={closeAllTabs}
-            onPin={pinTabByKey}
-            onUnpin={unpinTabByKey}
-            onRename={handleCommitConversationTitle}
-            onReorder={reorderTabByKey}
-            onDuplicate={duplicateSession}
-            onRestart={restartSession}
-            onCopySessionId={copySessionIdByCockpitTerminalId}
-            onRevealFile={(repoPath, relPath) =>
-              void fsApi
-                .reveal(repoPath, relPath)
-                .catch((err: unknown) =>
-                  showFsFailure(
-                    "reveal",
-                    relPath.slice(relPath.lastIndexOf("/") + 1),
-                    err,
-                  ),
-                )
-            }
-            onCopyFilePath={(repoPath, relPath) =>
-              copyExplorerText(`${repoPath}/${relPath}`)
-            }
-            onRenameFile={renameFileFromTab}
-            poppedOutIds={poppedOut.ids}
-            onPopOut={popOut === undefined ? undefined : popOutTerminal}
-            loadingCockpitTerminalId={slowLoadCockpitTerminalId}
+    <>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: window-wide receiver for OS file drops, not an interactive widget */}
+      <div
+        className="app"
+        onDragOver={fileDrop.onDragOver}
+        onDrop={fileDrop.onDrop}
+      >
+        <div className="title-bar" data-tauri-drag-region="">
+          <AccountIndicator
+            email={account.email}
+            runningCount={cockpitTerminals.length}
+            refreshing={accountRefreshing}
+            onRefresh={refreshAccount}
+            onLogin={loginAccount}
+            onLogout={logoutAccount}
           />
-          <div className="tab-view">
-            <div className="terminal-slot" hidden={shownKept !== undefined}>
-              <ErrorBoundary
-                fallback={(error, reset) => (
-                  <div className="terminal-error" role="alert">
-                    <p className="terminal-error-title">
-                      {t("terminal.renderError")}
-                    </p>
-                    <p className="terminal-error-message">{error.message}</p>
-                    <button
-                      type="button"
-                      className="terminal-error-retry"
-                      onClick={reset}
-                    >
-                      {t("common.retry")}
-                    </button>
-                  </div>
-                )}
-              >
-                <TerminalView
-                  session={session}
-                  focusNonce={focusNonce}
-                  resizeNonce={resizeNonce}
-                  fontSize={terminalFont.fontSize}
-                  renderer={terminalRenderer.renderer}
-                  clipboardEditEnabled={clipboardEdit.enabled}
-                  onSetClipboardEditEnabled={clipboardEdit.setEnabled}
-                  cockpitTerminalId={
-                    live ? mainHeld : selectedCockpitTerminalId
-                  }
-                  clipboardApi={clipboardApi}
-                  onSlowLoad={setSlowLoadCockpitTerminalId}
-                  claudeTerminalId={
-                    activeSession !== undefined &&
-                    isClaudeRunning(activeSession.state)
-                      ? activeSession.cockpitTerminalId
-                      : null
-                  }
-                  active={
-                    shownKept === undefined &&
-                    selectedCockpitTerminalId !== null
-                  }
-                  onSize={setTerminalSize}
-                  historyApi={cockpitTerminalsApi}
+        </div>
+        <UpdateBanner
+          version={updateVersion}
+          updating={selfUpdate.updating}
+          onUpdate={selfUpdate.perform}
+        />
+        <div className="main-row">
+          <NavigationBar
+            selected={selectedView}
+            onSelect={handleSelectView}
+            onOpenHelp={() => {
+              setSettingsModalOpen(false);
+              setHelpModalOpen(true);
+            }}
+            onOpenSettings={() => {
+              setHelpModalOpen(false);
+              setSettingsModalOpen(true);
+            }}
+            badges={{
+              activity: activityUnread,
+              backgroundTasks: backgroundTasksBadge(
+                backgroundRows,
+                idleRows.length,
+              ),
+              notification: systemUnread,
+            }}
+          />
+          {selectedView !== null && (
+            <aside className="left-area">
+              {selectedView === "explorer" && (
+                <ExplorerView
+                  api={fsApi}
+                  orgColors={orgColors}
+                  orgAliases={orgAliases}
+                  onOpenFile={openViewer}
+                  onCopyText={copyExplorerText}
+                  onFsError={showFsFailure}
+                  onPathRenamed={handlePathRenamed}
+                  onPathDeleted={handlePathDeleted}
                 />
-              </ErrorBoundary>
-            </div>
-            {keptTerminals.map((kept) => (
-              <div
-                key={kept.cockpitTerminalId}
-                className="terminal-slot"
-                hidden={kept !== shownKept}
-              >
+              )}
+              {selectedView === "search" && (
+                <SearchView
+                  api={searchApi}
+                  orgColors={orgColors}
+                  orgAliases={orgAliases}
+                  onOpen={(file, line) =>
+                    openViewer(repoPathOfSearchFile(file), file.relPath, line)
+                  }
+                />
+              )}
+              {selectedView === "sourceControl" && (
+                <SourceControlView
+                  api={gitApi}
+                  gitStatus={gitStatus}
+                  orgColors={orgColors}
+                  orgAliases={orgAliases}
+                  onOpenDiff={openDiff}
+                />
+              )}
+              {selectedView === "activity" && (
+                <NotificationView
+                  title="ACTIVITY"
+                  dataView="activity"
+                  notifications={activityNotifications}
+                  seenIds={seenIds}
+                  onMarkRead={markRead}
+                  onDelete={deleteNotifications}
+                />
+              )}
+              {selectedView === "backgroundTasks" && (
+                <BackgroundTaskView
+                  tasks={backgroundTasks.tasks}
+                  fetchedAt={backgroundTasks.fetchedAt}
+                  rules={stallRules}
+                  onOpenCockpitTerminal={openCockpitTerminal}
+                  idleCockpitTerminals={
+                    cockpitTerminalsApi === undefined
+                      ? undefined
+                      : {
+                          rows: idleRows,
+                          api: cockpitTerminalsApi,
+                          orgColors,
+                          orgAliases,
+                          onCloseCockpitTerminal: (cockpitTerminalId) =>
+                            control.send({
+                              t: "cockpitTerminal.close",
+                              cockpitTerminalId,
+                            }),
+                        }
+                  }
+                />
+              )}
+              {selectedView === "notification" && (
+                <NotificationView
+                  notifications={systemNotifications}
+                  seenIds={seenIds}
+                  onMarkRead={markRead}
+                  onDelete={deleteNotifications}
+                />
+              )}
+            </aside>
+          )}
+          <div className="main-area" data-view="main">
+            <TabBar
+              tabs={tabsState.tabs}
+              activeKey={tabsState.activeKey}
+              cockpitTerminals={cockpitTerminals}
+              conversationTitles={conversationTitles}
+              memoDirty={memoDirty(memo)}
+              orgColors={orgColors}
+              orgAliases={orgAliases}
+              pinnedKeys={tabsState.pinned}
+              onActivate={activateTabByKey}
+              onClose={requestCloseTab}
+              onCloseAll={closeAllTabs}
+              onPin={pinTabByKey}
+              onUnpin={unpinTabByKey}
+              onRename={handleCommitConversationTitle}
+              onReorder={reorderTabByKey}
+              onDuplicate={duplicateSession}
+              onRestart={restartSession}
+              onCopySessionId={copySessionIdByCockpitTerminalId}
+              onRevealFile={(repoPath, relPath) =>
+                void fsApi
+                  .reveal(repoPath, relPath)
+                  .catch((err: unknown) =>
+                    showFsFailure(
+                      "reveal",
+                      relPath.slice(relPath.lastIndexOf("/") + 1),
+                      err,
+                    ),
+                  )
+              }
+              onCopyFilePath={(repoPath, relPath) =>
+                copyExplorerText(`${repoPath}/${relPath}`)
+              }
+              onRenameFile={renameFileFromTab}
+              poppedOutIds={poppedOut.ids}
+              onPopOut={popOut === undefined ? undefined : popOutTerminal}
+              loadingCockpitTerminalId={slowLoadCockpitTerminalId}
+            />
+            <div className="tab-view">
+              <div className="terminal-slot" hidden={shownKept !== undefined}>
                 <ErrorBoundary
-                  fallback={() => (
-                    <LetGo
-                      letGo={() => live?.pool.forget(kept.cockpitTerminalId)}
-                    />
+                  fallback={(error, reset) => (
+                    <div className="terminal-error" role="alert">
+                      <p className="terminal-error-title">
+                        {t("terminal.renderError")}
+                      </p>
+                      <p className="terminal-error-message">{error.message}</p>
+                      <button
+                        type="button"
+                        className="terminal-error-retry"
+                        onClick={reset}
+                      >
+                        {t("common.retry")}
+                      </button>
+                    </div>
                   )}
                 >
                   <TerminalView
-                    session={kept.session}
-                    cockpitTerminalId={kept.cockpitTerminalId}
-                    active={kept === shownKept}
-                    startSize={terminalSize}
+                    session={session}
                     focusNonce={focusNonce}
                     resizeNonce={resizeNonce}
                     fontSize={terminalFont.fontSize}
-                    renderer={
-                      kept === shownKept ? terminalRenderer.renderer : "dom"
-                    }
+                    renderer={terminalRenderer.renderer}
                     clipboardEditEnabled={clipboardEdit.enabled}
                     onSetClipboardEditEnabled={clipboardEdit.setEnabled}
+                    cockpitTerminalId={
+                      live ? mainHeld : selectedCockpitTerminalId
+                    }
                     clipboardApi={clipboardApi}
-                    claudeTerminalId={claudeTerminalIdOf(
-                      kept.cockpitTerminalId,
-                    )}
-                    onLive={() => live?.pool.markLive(kept.cockpitTerminalId)}
-                    onCells={(cells) =>
-                      live?.pool.setCells(kept.cockpitTerminalId, cells)
+                    onSlowLoad={setSlowLoadCockpitTerminalId}
+                    claudeTerminalId={
+                      activeSession !== undefined &&
+                      isClaudeRunning(activeSession.state)
+                        ? activeSession.cockpitTerminalId
+                        : null
+                    }
+                    active={
+                      shownKept === undefined &&
+                      selectedCockpitTerminalId !== null
                     }
                     onSize={setTerminalSize}
-                    loadFullHistory={() =>
-                      live?.pool.reloadHistory(kept.cockpitTerminalId)
-                    }
                     historyApi={cockpitTerminalsApi}
                   />
                 </ErrorBoundary>
               </div>
-            ))}
-            {controlStatus === "open" &&
-              cockpitTerminals.length === 0 &&
-              activeViewerKey === null &&
-              activeDiffKey === null &&
-              activeMemoKey === null && <EmptyMainArea />}
-            {controlStatus === "open" &&
-              cockpitTerminals.length > 0 &&
-              activeSess === null &&
-              activeViewerKey === null &&
-              activeDiffKey === null &&
-              activeMemoKey === null && <NoTabOpen />}
-            {activeSess !== null && poppedOut.ids.has(activeSess) && (
-              <PoppedOutNotice
-                onShow={() => poppedOut.show(activeSess)}
-                onReturn={() => poppedOut.returnToMain(activeSess)}
-              />
-            )}
-            {activeBuffer !== null && activeViewerKey !== null && (
-              <Viewer
-                key={activeViewerKey}
-                buffer={activeBuffer}
-                onTogglePreview={() => toggleViewerPreview(activeViewerKey)}
-                onEncodingChange={(encoding) =>
-                  setViewerEncoding(activeViewerKey, encoding)
-                }
-                onCopyPath={() => copyViewerPath(activeViewerKey)}
-                onOpenAnyway={() => openViewerAnyway(activeViewerKey)}
-                focusNonce={viewerFocusNonce}
-                revealLine={
-                  viewerReveal?.key === activeViewerKey
-                    ? viewerReveal.line
-                    : undefined
-                }
-                revealNonce={
-                  viewerReveal?.key === activeViewerKey
-                    ? viewerReveal.nonce
-                    : undefined
-                }
-                onRevealed={clearViewerReveal}
-                listRepoFiles={listRepoFiles}
-                onOpenFile={openViewer}
-              />
-            )}
-            {activeDiffBuffer !== null && activeDiffKey !== null && (
-              <DiffView
-                key={activeDiffKey}
-                buffer={activeDiffBuffer}
-                onToggleLayout={() => toggleDiffLayout(activeDiffKey)}
-                onCopyPath={() =>
-                  copyDiffPath(
-                    activeDiffBuffer.repoPath,
-                    activeDiffBuffer.relPath,
-                  )
-                }
-                onOpenInEditor={() =>
-                  void gitApi
-                    .open(activeDiffBuffer.repoPath, activeDiffBuffer.relPath)
-                    .catch((err: unknown) =>
-                      showFailure(
-                        openInEditorFailureNotice(
-                          activeDiffBuffer.relPath.slice(
-                            activeDiffBuffer.relPath.lastIndexOf("/") + 1,
-                          ),
-                          err,
-                          t,
-                        ),
-                      ),
+              {keptTerminals.map((kept) => (
+                <div
+                  key={kept.cockpitTerminalId}
+                  className="terminal-slot"
+                  hidden={kept !== shownKept}
+                >
+                  <ErrorBoundary
+                    fallback={() => (
+                      <LetGo
+                        letGo={() => live?.pool.forget(kept.cockpitTerminalId)}
+                      />
+                    )}
+                  >
+                    <TerminalView
+                      session={kept.session}
+                      cockpitTerminalId={kept.cockpitTerminalId}
+                      active={kept === shownKept}
+                      startSize={terminalSize}
+                      focusNonce={focusNonce}
+                      resizeNonce={resizeNonce}
+                      fontSize={terminalFont.fontSize}
+                      renderer={
+                        kept === shownKept ? terminalRenderer.renderer : "dom"
+                      }
+                      clipboardEditEnabled={clipboardEdit.enabled}
+                      onSetClipboardEditEnabled={clipboardEdit.setEnabled}
+                      clipboardApi={clipboardApi}
+                      claudeTerminalId={claudeTerminalIdOf(
+                        kept.cockpitTerminalId,
+                      )}
+                      onLive={() => live?.pool.markLive(kept.cockpitTerminalId)}
+                      onCells={(cells) =>
+                        live?.pool.setCells(kept.cockpitTerminalId, cells)
+                      }
+                      onSize={setTerminalSize}
+                      loadFullHistory={() =>
+                        live?.pool.reloadHistory(kept.cockpitTerminalId)
+                      }
+                      historyApi={cockpitTerminalsApi}
+                    />
+                  </ErrorBoundary>
+                </div>
+              ))}
+              {controlStatus === "open" &&
+                cockpitTerminals.length === 0 &&
+                activeViewerKey === null &&
+                activeDiffKey === null &&
+                activeMemoKey === null && <EmptyMainArea />}
+              {controlStatus === "open" &&
+                cockpitTerminals.length > 0 &&
+                activeSess === null &&
+                activeViewerKey === null &&
+                activeDiffKey === null &&
+                activeMemoKey === null && <NoTabOpen />}
+              {activeSess !== null && poppedOut.ids.has(activeSess) && (
+                <PoppedOutNotice
+                  onShow={() => poppedOut.show(activeSess)}
+                  onReturn={() => poppedOut.returnToMain(activeSess)}
+                />
+              )}
+              {activeBuffer !== null && activeViewerKey !== null && (
+                <Viewer
+                  key={activeViewerKey}
+                  buffer={activeBuffer}
+                  onTogglePreview={() => toggleViewerPreview(activeViewerKey)}
+                  onEncodingChange={(encoding) =>
+                    setViewerEncoding(activeViewerKey, encoding)
+                  }
+                  onCopyPath={() => copyViewerPath(activeViewerKey)}
+                  onOpenAnyway={() => openViewerAnyway(activeViewerKey)}
+                  focusNonce={viewerFocusNonce}
+                  revealLine={
+                    viewerReveal?.key === activeViewerKey
+                      ? viewerReveal.line
+                      : undefined
+                  }
+                  revealNonce={
+                    viewerReveal?.key === activeViewerKey
+                      ? viewerReveal.nonce
+                      : undefined
+                  }
+                  onRevealed={clearViewerReveal}
+                  listRepoFiles={listRepoFiles}
+                  onOpenFile={openViewer}
+                />
+              )}
+              {activeDiffBuffer !== null && activeDiffKey !== null && (
+                <DiffView
+                  key={activeDiffKey}
+                  buffer={activeDiffBuffer}
+                  onToggleLayout={() => toggleDiffLayout(activeDiffKey)}
+                  onCopyPath={() =>
+                    copyDiffPath(
+                      activeDiffBuffer.repoPath,
+                      activeDiffBuffer.relPath,
                     )
+                  }
+                  onOpenInEditor={() =>
+                    void gitApi
+                      .open(activeDiffBuffer.repoPath, activeDiffBuffer.relPath)
+                      .catch((err: unknown) =>
+                        showFailure(
+                          openInEditorFailureNotice(
+                            activeDiffBuffer.relPath.slice(
+                              activeDiffBuffer.relPath.lastIndexOf("/") + 1,
+                            ),
+                            err,
+                            t,
+                          ),
+                        ),
+                      )
+                  }
+                  focusNonce={diffFocusNonce}
+                />
+              )}
+              {activeMemoKey !== null && (
+                <MemoEditor
+                  buffer={memo}
+                  onChange={onChangeMemo}
+                  onSave={saveMemo}
+                  focusNonce={memoFocusNonce}
+                  viewState={memoViewState}
+                />
+              )}
+            </div>
+            {activeSess !== null && (
+              <SessionStatusFooter
+                usage={activeSessionUsage}
+                model={activeSessionModel}
+                accentColor={activeSessionAccent}
+                thresholds={footerThresholds}
+                beforeCompactionOpen={beforeCompactionOpen}
+                onToggleBeforeCompaction={toggleBeforeCompaction}
+                links={activeSessionLinks}
+                onCopyLink={copySessionLink}
+                faviconUrl={cockpitTerminalsApi?.faviconUrl}
+                onLinksClosed={store.focusTerminal}
+                onLinksOpenChange={setSessionLinksOpen}
+                openLinksNonce={openLinksNonce}
+                onOpenStats={
+                  cockpitTerminalsApi !== undefined
+                    ? sessionStats.show
+                    : undefined
                 }
-                focusNonce={diffFocusNonce}
-              />
-            )}
-            {activeMemoKey !== null && (
-              <MemoEditor
-                buffer={memo}
-                onChange={onChangeMemo}
-                onSave={saveMemo}
-                focusNonce={memoFocusNonce}
-                viewState={memoViewState}
               />
             )}
           </div>
-          {activeSess !== null && (
-            <SessionStatusFooter
-              usage={activeSessionUsage}
-              model={activeSessionModel}
-              accentColor={activeSessionAccent}
-              thresholds={footerThresholds}
-              beforeCompactionOpen={beforeCompactionOpen}
-              onToggleBeforeCompaction={toggleBeforeCompaction}
-              links={activeSessionLinks}
-              onCopyLink={copySessionLink}
-              faviconUrl={cockpitTerminalsApi?.faviconUrl}
-              onLinksClosed={store.focusTerminal}
-              onLinksOpenChange={setSessionLinksOpen}
-              openLinksNonce={openLinksNonce}
-              onOpenStats={
-                cockpitTerminalsApi !== undefined
-                  ? sessionStats.show
-                  : undefined
+          <aside className="right-column">
+            <CockpitTerminalListView
+              cockpitTerminals={cockpitTerminals}
+              orgs={orgs}
+              orgColors={orgColors}
+              orgAliases={orgAliases}
+              conversationTitles={conversationTitles}
+              connected={controlStatus === "open"}
+              selectedCockpitTerminalId={activeSess}
+              onSelect={store.selectCockpitTerminal}
+              onFocusTerminal={focusSelectedTerminal}
+              onNew={newSession}
+              onClose={(cockpitTerminalId) =>
+                control.send({ t: "cockpitTerminal.close", cockpitTerminalId })
               }
+              onAddOrg={() => setAddOrgOpen(true)}
+              onDuplicate={duplicateSession}
+              onRestart={restartSession}
+              onCopySessionId={copySessionIdByCockpitTerminalId}
+              onRename={handleCommitConversationTitle}
+              onReorderOrgs={saveOrgOrder}
+              onReorderRows={(order) =>
+                control.send({ t: "cockpitTerminal.reorder", order })
+              }
+              poppedOutIds={poppedOut.ids}
+              stalledShellIds={stalledShellIds}
             />
-          )}
+          </aside>
         </div>
-        <aside className="right-column">
-          <CockpitTerminalListView
-            cockpitTerminals={cockpitTerminals}
-            orgs={orgs}
+        {quickOpen !== null && (
+          <QuickOpen
+            api={filesListApi}
+            activeCwd={quickOpen.cwd}
             orgColors={orgColors}
             orgAliases={orgAliases}
-            conversationTitles={conversationTitles}
-            connected={controlStatus === "open"}
-            selectedCockpitTerminalId={activeSess}
-            onSelect={store.selectCockpitTerminal}
-            onFocusTerminal={focusSelectedTerminal}
-            onNew={newSession}
-            onClose={(cockpitTerminalId) =>
-              control.send({ t: "cockpitTerminal.close", cockpitTerminalId })
-            }
-            onAddOrg={() => setAddOrgOpen(true)}
-            onDuplicate={duplicateSession}
-            onRestart={restartSession}
-            onCopySessionId={copySessionIdByCockpitTerminalId}
-            onRename={handleCommitConversationTitle}
-            onReorderOrgs={saveOrgOrder}
-            onReorderRows={(order) =>
-              control.send({ t: "cockpitTerminal.reorder", order })
-            }
-            poppedOutIds={poppedOut.ids}
-            stalledShellIds={stalledShellIds}
-          />
-        </aside>
-      </div>
-      {quickOpen !== null && (
-        <QuickOpen
-          api={filesListApi}
-          activeCwd={quickOpen.cwd}
-          orgColors={orgColors}
-          orgAliases={orgAliases}
-          onOpen={(file, line) => {
-            openViewer(repoPathOfSearchFile(file), file.relPath, line);
-            closeQuickOpen();
-          }}
-          onClose={closeQuickOpen}
-        />
-      )}
-      {helpModalOpen && <HelpModal onClose={() => setHelpModalOpen(false)} />}
-      {settingsModalOpen && (
-        <SettingsModal
-          language={i18n.language}
-          onSaveLanguage={saveLanguage}
-          fontSize={terminalFont.fontSize}
-          onIncreaseFontSize={terminalFont.increase}
-          onDecreaseFontSize={terminalFont.decrease}
-          onResetFontSize={terminalFont.reset}
-          canIncreaseFontSize={terminalFont.canIncrease}
-          canDecreaseFontSize={terminalFont.canDecrease}
-          canResetFontSize={terminalFont.canReset}
-          onAddOrg={() => setAddOrgOpen(true)}
-          orgs={orgs}
-          orgNotes={orgNotes}
-          orgAliases={orgAliases}
-          orgColors={orgColors}
-          onSaveNote={saveOrgNote}
-          onSaveColor={saveOrgColor}
-          onSaveAlias={saveOrgAlias}
-          onCheckForUpdates={checkForUpdates}
-          clipboardEditModal={clipboardEdit.enabled}
-          onSetClipboardEditModal={clipboardEdit.setEnabled}
-          accountUsage={accountUsage}
-          onSetAccountUsage={saveAccountUsage}
-          memoEnabled={memoEnabled}
-          onSetMemoEnabled={setMemoEnabledPref}
-          editor={editor ?? ""}
-          onSaveEditor={saveEditor}
-          footerThresholds={footerThresholds}
-          dashboard={dashboardSettings ?? undefined}
-          onSaveDashboard={saveDashboard}
-          fileSizeLimits={fileSizeLimits}
-          onSaveFileSizeLimits={saveFileSizeLimits}
-          liveTerminalMemoryPercent={liveTerminalMemoryPercent}
-          machineMemoryBytes={machineMemoryBytes}
-          onSaveLiveTerminalMemoryPercent={saveLiveTerminalMemoryPercent}
-          onSaveFooterThresholds={saveFooterThresholds}
-          stallRules={stallRules}
-          onSaveStallRules={saveStallRules}
-          notificationSettings={notificationSettings}
-          onSetNotifications={saveNotifications}
-          hooksStatus={hooksStatus ?? undefined}
-          onSetHooksRegistered={setHooksRegistered}
-          runtimeInstalls={runtimeInstalls}
-          runtimeUpdateStatus={runtimeUpdateStatus}
-          onRefreshRuntime={refreshRuntime}
-          onUpdateRuntime={updateRuntime}
-          renderer={terminalRenderer.renderer}
-          onSetRenderer={terminalRenderer.setRenderer}
-          onOpenDevtools={canOpenDevtools() ? openDevtools : undefined}
-          onOpenDebugPanel={() => setDebugPanelOpen(true)}
-          onShowOnboarding={reopenOnboarding}
-          onClose={() => setSettingsModalOpen(false)}
-        />
-      )}
-      {addOrgOpen && (
-        <AddOrgModal
-          api={reposApi}
-          onClose={() => setAddOrgOpen(false)}
-          onAdded={(org) => flashCopyToast(t("addOrg.added", { org }))}
-        />
-      )}
-      {accountUsageModalOpen && (
-        <AccountUsageModal
-          enabled={accountUsage}
-          runningCount={cockpitTerminals.filter((s) => s.sid).length}
-          onEnable={() => saveAccountUsage(true)}
-          onClose={() => setAccountUsageModalOpen(false)}
-        />
-      )}
-      {usageWarningShown && accountLimits?.fiveHour?.resetsAt !== undefined && (
-        <UsageLimitWarningDialog
-          remainingPercent={usageRemainingPercent(
-            accountLimits.fiveHour.usedPercent,
-          )}
-          unlockTime={fmtResetClock(accountLimits.fiveHour.resetsAt, {
-            now: Date.now(),
-          })}
-          onClose={usageWarning.dismiss}
-        />
-      )}
-      {onboardingStep === "welcome" && (
-        <WelcomeOnboardingModal
-          onStart={startFromWelcome}
-          onSkip={finishOnboarding}
-        />
-      )}
-      {onboardingStep === "integration" && (
-        <FirstRunSetupWizard
-          statusLineConflict={hooksStatus?.statusLineConflict ?? false}
-          onEnable={enableFromOnboarding}
-          onDismiss={finishOnboarding}
-        />
-      )}
-      {onboardingStep === "done" &&
-        shouldShowFirstRunWizard(wizardSeen, hooksStatus) && (
-          <FirstRunSetupWizard
-            statusLineConflict={hooksStatus?.statusLineConflict ?? false}
-            onEnable={enableFromWizard}
-            onDismiss={dismissWizard}
+            onOpen={(file, line) => {
+              openViewer(repoPathOfSearchFile(file), file.relPath, line);
+              closeQuickOpen();
+            }}
+            onClose={closeQuickOpen}
           />
         )}
-      {crashLog !== null && (
-        <CrashReportModal log={crashLog} onClose={dismissCrash} />
-      )}
-      {sessionStats.open && activeSession !== undefined && (
-        <SessionStatsModal
-          cockpitTerminalId={activeSession.cockpitTerminalId}
-          sessionTitle={resolveTitle(
-            effectiveCustomTitle(conversationTitles, activeSession),
-            activeSession,
+        {helpModalOpen && <HelpModal onClose={() => setHelpModalOpen(false)} />}
+        {settingsModalOpen && (
+          <SettingsModal
+            language={i18n.language}
+            onSaveLanguage={saveLanguage}
+            fontSize={terminalFont.fontSize}
+            onIncreaseFontSize={terminalFont.increase}
+            onDecreaseFontSize={terminalFont.decrease}
+            onResetFontSize={terminalFont.reset}
+            canIncreaseFontSize={terminalFont.canIncrease}
+            canDecreaseFontSize={terminalFont.canDecrease}
+            canResetFontSize={terminalFont.canReset}
+            onAddOrg={() => setAddOrgOpen(true)}
+            orgs={orgs}
+            orgNotes={orgNotes}
+            orgAliases={orgAliases}
+            orgColors={orgColors}
+            onSaveNote={saveOrgNote}
+            onSaveColor={saveOrgColor}
+            onSaveAlias={saveOrgAlias}
+            onCheckForUpdates={checkForUpdates}
+            clipboardEditModal={clipboardEdit.enabled}
+            onSetClipboardEditModal={clipboardEdit.setEnabled}
+            accountUsage={accountUsage}
+            onSetAccountUsage={saveAccountUsage}
+            memoEnabled={memoEnabled}
+            onSetMemoEnabled={setMemoEnabledPref}
+            editor={editor ?? ""}
+            onSaveEditor={saveEditor}
+            footerThresholds={footerThresholds}
+            dashboard={dashboardSettings ?? undefined}
+            onSaveDashboard={saveDashboard}
+            fileSizeLimits={fileSizeLimits}
+            onSaveFileSizeLimits={saveFileSizeLimits}
+            liveTerminalMemoryPercent={liveTerminalMemoryPercent}
+            machineMemoryBytes={machineMemoryBytes}
+            onSaveLiveTerminalMemoryPercent={saveLiveTerminalMemoryPercent}
+            onSaveFooterThresholds={saveFooterThresholds}
+            stallRules={stallRules}
+            onSaveStallRules={saveStallRules}
+            notificationSettings={notificationSettings}
+            onSetNotifications={saveNotifications}
+            hooksStatus={hooksStatus ?? undefined}
+            onSetHooksRegistered={setHooksRegistered}
+            runtimeInstalls={runtimeInstalls}
+            runtimeUpdateStatus={runtimeUpdateStatus}
+            onRefreshRuntime={refreshRuntime}
+            onUpdateRuntime={updateRuntime}
+            renderer={terminalRenderer.renderer}
+            onSetRenderer={terminalRenderer.setRenderer}
+            onOpenDevtools={canOpenDevtools() ? openDevtools : undefined}
+            onOpenDebugPanel={() => setDebugPanelOpen(true)}
+            onShowOnboarding={reopenOnboarding}
+            onClose={() => setSettingsModalOpen(false)}
+          />
+        )}
+        {addOrgOpen && (
+          <AddOrgModal
+            api={reposApi}
+            onClose={() => setAddOrgOpen(false)}
+            onAdded={(org) => flashCopyToast(t("addOrg.added", { org }))}
+          />
+        )}
+        {accountUsageModalOpen && (
+          <AccountUsageModal
+            enabled={accountUsage}
+            runningCount={cockpitTerminals.filter((s) => s.sid).length}
+            onEnable={() => saveAccountUsage(true)}
+            onClose={() => setAccountUsageModalOpen(false)}
+          />
+        )}
+        {usageWarningShown &&
+          accountLimits?.fiveHour?.resetsAt !== undefined && (
+            <UsageLimitWarningDialog
+              remainingPercent={usageRemainingPercent(
+                accountLimits.fiveHour.usedPercent,
+              )}
+              unlockTime={fmtResetClock(accountLimits.fiveHour.resetsAt, {
+                now: Date.now(),
+              })}
+              onClose={usageWarning.dismiss}
+            />
           )}
-          events={activeSessionStats}
-          onOpenLinks={openLinksFromStats}
-          onCopy={copyStatsRow}
-          onClose={closeSessionStats}
+        {onboardingStep === "welcome" && (
+          <WelcomeOnboardingModal
+            onStart={startFromWelcome}
+            onSkip={finishOnboarding}
+          />
+        )}
+        {onboardingStep === "integration" && (
+          <FirstRunSetupWizard
+            statusLineConflict={hooksStatus?.statusLineConflict ?? false}
+            onEnable={enableFromOnboarding}
+            onDismiss={finishOnboarding}
+          />
+        )}
+        {onboardingStep === "done" &&
+          shouldShowFirstRunWizard(wizardSeen, hooksStatus) && (
+            <FirstRunSetupWizard
+              statusLineConflict={hooksStatus?.statusLineConflict ?? false}
+              onEnable={enableFromWizard}
+              onDismiss={dismissWizard}
+            />
+          )}
+        {crashLog !== null && (
+          <CrashReportModal log={crashLog} onClose={dismissCrash} />
+        )}
+        {sessionStats.open && activeSession !== undefined && (
+          <SessionStatsModal
+            cockpitTerminalId={activeSession.cockpitTerminalId}
+            sessionTitle={resolveTitle(
+              effectiveCustomTitle(conversationTitles, activeSession),
+              activeSession,
+            )}
+            events={activeSessionStats}
+            onOpenLinks={openLinksFromStats}
+            onCopy={copyStatsRow}
+            onClose={closeSessionStats}
+          />
+        )}
+        {dashboardFrame !== null && (
+          <DashboardOverlay
+            frame={dashboardFrame}
+            showNonce={dashboardShowNonce}
+            onClose={dismissDashboard}
+          />
+        )}
+        <Toaster notifications={toasts} />
+        <SessionToaster
+          toasts={sessionToasts}
+          onActivate={store.activateSessionToast}
+          onDismiss={store.dismissSessionToast}
         />
-      )}
-      {dashboardFrame !== null && (
-        <DashboardOverlay
-          frame={dashboardFrame}
-          showNonce={dashboardShowNonce}
-          onClose={dismissDashboard}
-        />
-      )}
-      <Toaster notifications={toasts} />
-      <SessionToaster
-        toasts={sessionToasts}
-        onActivate={store.activateSessionToast}
-        onDismiss={store.dismissSessionToast}
-      />
-      {copyToast !== null && (
-        <div className="copy-toast" role="status" aria-live="polite">
-          {copyToast}
-        </div>
-      )}
-      {debugPanelOpen && (
-        <DebugView
-          control={control}
-          session={session}
-          cockpitTerminals={cockpitTerminals}
-          onClose={() => setDebugPanelOpen(false)}
-        />
-      )}
-      <footer className="status-bar">
-        <AccountUsageFooter
-          limits={accountLimits}
-          enabled={accountUsage}
-          onRequestEnable={() => setAccountUsageModalOpen(true)}
-          thresholds={footerThresholds.usagePercent}
-        />
-        {abnormal !== null && <span className="status-error">{abnormal}</span>}
-        <LimitIndicator count={limitedCount} />
-      </footer>
-      {lastError !== null && (
-        <ErrorDialog message={lastError} onDismiss={handleDismissError} />
-      )}
-      {savingMemoForQuit && <QuitSaveOverlay />}
+        {copyToast !== null && (
+          <div className="copy-toast" role="status" aria-live="polite">
+            {copyToast}
+          </div>
+        )}
+        {debugPanelOpen && (
+          <DebugView
+            control={control}
+            session={session}
+            cockpitTerminals={cockpitTerminals}
+            onClose={() => setDebugPanelOpen(false)}
+          />
+        )}
+        <footer className="status-bar">
+          <AccountUsageFooter
+            limits={accountLimits}
+            enabled={accountUsage}
+            onRequestEnable={() => setAccountUsageModalOpen(true)}
+            thresholds={footerThresholds.usagePercent}
+          />
+          {abnormal !== null && (
+            <span className="status-error">{abnormal}</span>
+          )}
+          <LimitIndicator count={limitedCount} />
+        </footer>
+        {lastError !== null && (
+          <ErrorDialog message={lastError} onDismiss={handleDismissError} />
+        )}
+        {savingMemoForQuit && <QuitSaveOverlay />}
+      </div>
       {selfUpdate.updating && <UpdateOverlay />}
-    </div>
+    </>
   );
 }

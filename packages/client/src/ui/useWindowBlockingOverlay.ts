@@ -9,10 +9,14 @@ import { type RefObject, useEffect } from "react";
  */
 export function useWindowBlockingOverlay(
   overlayRef: RefObject<HTMLElement | null>,
+  { inertSiblings = false }: { inertSiblings?: boolean } = {},
 ): void {
   useEffect(() => {
     const restoreFocusTo = document.activeElement;
-    overlayRef.current?.focus();
+    const overlay = overlayRef.current;
+    overlay?.focus();
+    // After the focus moves: an element turned inert while focused drops focus before it is recorded.
+    const madeInert = inertSiblings ? inertTheRestOf(overlay) : [];
     const shield = (e: KeyboardEvent): void => {
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -20,9 +24,19 @@ export function useWindowBlockingOverlay(
     window.addEventListener("keydown", shield, true);
     return () => {
       window.removeEventListener("keydown", shield, true);
+      for (const el of madeInert) el.removeAttribute("inert");
       if (restoreFocusTo instanceof HTMLElement && restoreFocusTo.isConnected) {
         restoreFocusTo.focus();
       }
     };
-  }, [overlayRef]);
+  }, [overlayRef, inertSiblings]);
+}
+
+function inertTheRestOf(overlay: HTMLElement | null): Element[] {
+  const siblings = Array.from(overlay?.parentElement?.children ?? []);
+  const targets = siblings.filter(
+    (el) => el !== overlay && !el.hasAttribute("inert"),
+  );
+  for (const el of targets) el.setAttribute("inert", "");
+  return targets;
 }
