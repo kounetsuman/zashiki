@@ -117,6 +117,9 @@ jobs:
       - name: Install Playwright browser
         run: pnpm -F @zashiki/e2e exec playwright install --with-deps chromium
 
+      - name: Install ripgrep (Quick Open lists files with it)
+        run: sudo apt-get install -y ripgrep
+
       - name: E2E
         run: pnpm e2e
 
