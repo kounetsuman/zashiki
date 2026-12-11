@@ -221,6 +221,7 @@ export interface AppControl {
 }
 
 export interface AppSession extends TerminalViewSession {
+  reportWidthMismatch: NonNullable<TerminalViewSession["reportWidthMismatch"]>;
   getStatus(): TermAttachStatus;
   onStatus(fn: (s: TermAttachStatus) => void): () => void;
   /** Diagnostic display for debug mode. */

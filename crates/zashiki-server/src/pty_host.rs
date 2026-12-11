@@ -15,6 +15,7 @@
 //! grouped sessions / output coalescing) are tracked separately. The source of truth for behavior is
 //! the `tests` at the end of this file.
 
+use std::collections::VecDeque;
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -93,11 +94,26 @@ struct Inner {
     /// The size last marked in the terminal's file, which can differ from the history's: a resize
     /// that is undone before any output takes its marker back out of the history, but not the file.
     saved_size: (u16, u16),
+    /// The latest sizes set on the PTY, oldest first.
+    resizes: VecDeque<Resize>,
     /// Output an earlier run saved, held until the seam with this run's redraw is found.
     restoring: Option<Restoring>,
     /// Bumped when output was put in front of the history, so attached views replay it again.
     history_replaced: watch::Sender<u64>,
 }
+
+/// A size set on the PTY, kept to tell afterwards how it got the one it has.
+struct Resize {
+    by: String,
+    cols: u16,
+    rows: u16,
+    failed: bool,
+    at: Instant,
+    /// What last asked for the same size again, and when.
+    repeated: Option<(String, Instant)>,
+}
+
+const RESIZES_KEPT: usize = 16;
 
 /// An earlier run's output waiting to be put in front of this run's.
 struct Restoring {
@@ -131,6 +147,22 @@ const RESTORED_OUTPUT_END: &[u8] = b"\x18\x1b[0m\r\x1b[J";
 const LEAVE_ALTERNATE_SCREEN: &[u8] = b"\x1b[?1049l";
 
 impl Inner {
+    /// A size the PTY already has is counted, not kept as a change, so that re-sends (every terminal
+    /// switch makes some) do not push the changes out.
+    fn note_resize(&mut self, by: &str, cols: u16, rows: u16, failed: bool) {
+        let at = Instant::now();
+        if let Some(last) = self.resizes.back_mut() {
+            if (last.cols, last.rows, last.failed) == (cols, rows, failed) {
+                last.repeated = Some((by.to_string(), at));
+                return;
+            }
+        }
+        if self.resizes.len() == RESIZES_KEPT {
+            self.resizes.pop_front();
+        }
+        self.resizes.push_back(Resize { by: by.to_string(), cols, rows, failed, at, repeated: None });
+    }
+
     fn save(&self, bytes: Arc<[u8]>) {
         if let Some(writer) = &self.saving {
             writer.append(bytes);
@@ -345,6 +377,14 @@ impl PtySession {
             retain: true,
             saving,
             saved_size: (config.cols, config.rows),
+            resizes: VecDeque::from([Resize {
+                by: "spawn".to_string(),
+                cols: config.cols,
+                rows: config.rows,
+                failed: false,
+                at: Instant::now(),
+                repeated: None,
+            }]),
             restoring,
             history_replaced: watch::Sender::new(0),
         }));
@@ -428,15 +468,22 @@ impl PtySession {
     /// is the size authority. The output lock is held across the PTY resize so the size marker lands
     /// before anything the program redraws at the new size.
     pub fn resize(&self, cols: u16, rows: u16) -> std::io::Result<()> {
+        self.resize_for("server", cols, rows)
+    }
+
+    /// [`resize`](Self::resize), remembering `by` as what asked for it.
+    pub fn resize_for(&self, by: &str, cols: u16, rows: u16) -> std::io::Result<()> {
         let mut inner = lock_recover(&self.inner);
-        lock_recover(&self.master)
+        let resized = lock_recover(&self.master)
             .resize(PtySize {
                 rows,
                 cols,
                 pixel_width: 0,
                 pixel_height: 0,
             })
-            .map_err(to_io)?;
+            .map_err(to_io);
+        inner.note_resize(by, cols, rows, resized.is_err());
+        resized?;
         inner.parser.screen_mut().set_size(rows, cols);
         if inner.retain {
             inner.scrollback.mark_size(cols, rows);
@@ -446,6 +493,28 @@ impl PtySession {
             }
         }
         Ok(())
+    }
+
+    /// The `(cols, rows)` the program reads from its PTY.
+    pub fn pty_size(&self) -> Option<(u16, u16)> {
+        let size = lock_recover(&self.master).get_size().ok()?;
+        Some((size.cols, size.rows))
+    }
+
+    /// The latest sizes set on the PTY and what asked for each, oldest first.
+    pub fn recent_resizes(&self) -> Vec<String> {
+        lock_recover(&self.inner)
+            .resizes
+            .iter()
+            .map(|r| {
+                let failed = if r.failed { " failed" } else { "" };
+                let ago = r.at.elapsed().as_millis();
+                let repeated = r.repeated.as_ref().map_or_else(String::new, |(by, at)| {
+                    format!(" (again: {by} {}ms ago)", at.elapsed().as_millis())
+                });
+                format!("{} {}x{}{failed} {ago}ms ago{repeated}", r.by, r.cols, r.rows)
+            })
+            .collect()
     }
 
     /// Plain text of the headless-reconstructed visible screen (passed to state detection).

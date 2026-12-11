@@ -50,13 +50,13 @@ function recordedWriter(
 ) {
   const written: (string | Uint8Array)[] = [];
   const writer = createReplaySizedWriter(
-    {
-      write: (d, cb) => {
+    Object.assign(Object.create(term) as Terminal, {
+      write: (d: string | Uint8Array, cb?: () => void) => {
         written.push(d);
         term.write(d, cb);
       },
-      resize: (cols, rows) => term.resize(cols, rows),
-    },
+      resize: (cols: number, rows: number) => term.resize(cols, rows),
+    }),
     ownSize,
   );
   return { writer, written };
@@ -72,7 +72,7 @@ function manualTerm() {
       callbacks.push(cb ?? (() => undefined));
     },
     resize: (_cols: number, _rows: number): void => undefined,
-  };
+  } as unknown as Terminal;
   return { term, written, callBack: () => callbacks.shift()?.() };
 }
 
@@ -445,7 +445,7 @@ describe("createReplaySizedWriter", () => {
         cb?.();
       },
       resize: () => undefined,
-    };
+    } as unknown as Terminal;
     const writer = createReplaySizedWriter(term, () => null);
     let done = 0;
     writer.write("one", () => done++);
@@ -464,7 +464,7 @@ describe("createReplaySizedWriter", () => {
       resize: (cols: number, rows: number) => {
         calls.push(`resize:${cols}x${rows}`);
       },
-    };
+    } as unknown as Terminal;
     const writer = createReplaySizedWriter(term, () => null);
     writer.write(`${RESTORE}a${SIZE_40x10}b`, () => undefined);
     writer.dispose();

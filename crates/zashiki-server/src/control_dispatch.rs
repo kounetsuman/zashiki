@@ -365,6 +365,26 @@ pub(crate) async fn handle_client_message(
             services.terms.lock().unwrap().apply_ack(&term_id, bytes);
             true
         }
+        ClientMessage::TermWidthMismatch {
+            term_id,
+            stage,
+            tried,
+            view_cols,
+            view_rows,
+            fit_cols,
+            sizes,
+        } => {
+            let reading = crate::width_mismatch::ClientReading {
+                stage,
+                tried,
+                view_cols,
+                view_rows,
+                fit_cols,
+                sizes,
+            };
+            crate::width_mismatch::log(services, &term_id, reading).await;
+            true
+        }
     }
 }
 

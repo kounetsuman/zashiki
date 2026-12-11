@@ -73,6 +73,11 @@ export class PopOutAwareSession implements AppSession {
   resize(cols: number, rows: number): void {
     this.inner.resize(cols, rows);
   }
+  reportWidthMismatch(
+    ...args: Parameters<AppSession["reportWidthMismatch"]>
+  ): boolean {
+    return this.inner.reportWidthMismatch(...args);
+  }
   notifyWritten(chars: number): void {
     this.inner.notifyWritten(chars);
   }
