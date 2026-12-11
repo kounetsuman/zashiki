@@ -44,6 +44,7 @@ import {
   RESTORE_START,
 } from "../lib/terminal-replay-size.js";
 import { stripTerminalReplies } from "../lib/terminal-reply.js";
+import { scrollInstantly } from "../lib/terminal-scroll.js";
 import {
   rememberedLine,
   restoreStep,
@@ -86,14 +87,6 @@ function readLocalStorage(): Storage | null {
 const COPY_DEBOUNCE_MS = 200;
 /** How long after a replay ends to wait for the server's redraw of the current screen. */
 const REDRAW_SETTLE_MS = 150;
-
-/** Scroll without the smooth scroll, which would still be under way as the next output arrives. */
-export function scrollInstantly(term: Terminal, scroll: () => void): void {
-  const smoothScrollDuration = term.options.smoothScrollDuration;
-  term.options.smoothScrollDuration = 0;
-  scroll();
-  term.options.smoothScrollDuration = smoothScrollDuration;
-}
 
 export interface XtermTerminalDeps {
   session: TerminalViewSession;

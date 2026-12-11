@@ -1,8 +1,8 @@
 import type { Terminal } from "@xterm/xterm";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { hasHistoryAbove, showsPastScreen } from "../lib/past-screen.js";
+import { scrollInstantly } from "../lib/terminal-scroll.js";
 import { wheelDeltaToLines } from "../lib/terminal-wheel.js";
-import { scrollInstantly } from "./useXtermTerminal.js";
 
 export interface PastScreenWiring {
   /** `onJumpToLatest` lets go of anything that would move the view back up after a jump. */
