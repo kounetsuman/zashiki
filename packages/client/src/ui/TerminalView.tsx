@@ -22,6 +22,7 @@ import {
   showsProgramWidthNotice,
 } from "../lib/program-width-notice.js";
 import type { TerminalSize } from "../lib/terminal-fit.js";
+import type { WidthMismatchReading } from "../session/terminal-session.js";
 import { ClipboardEditModal } from "./ClipboardEditModal.js";
 import { ConfirmDialog } from "./ConfirmDialog.js";
 import { HistoryView } from "./HistoryView.js";
@@ -53,6 +54,11 @@ export interface TerminalViewSession {
   input(data: string): void;
   resize(cols: number, rows: number): void;
   notifyWritten(chars: number): void;
+  /**
+   * Has a screen its program draws wider than recorded, to find out why (omitted: it is not). False
+   * when the server cannot be reached.
+   */
+  reportWidthMismatch?(reading: WidthMismatchReading): boolean;
   onData(fn: (data: string) => void): () => void;
 }
 
@@ -243,7 +249,8 @@ export function TerminalView({
     NO_PROGRAM_WIDTH_NOTICE,
   );
   const onProgramWiderThanView = useCallback(
-    (mismatch: boolean): void => noteWidth({ kind: "checked", mismatch }),
+    (unfixed: boolean): void =>
+      noteWidth({ kind: "checked", mismatch: unfixed }),
     [],
   );
   // biome-ignore lint/correctness/useExhaustiveDependencies: switching terminals is what starts the notice over.

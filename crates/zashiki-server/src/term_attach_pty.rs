@@ -65,7 +65,7 @@ pub async fn resize_owned_term(services: &ControlServices, term_id: &str, cols: 
         return;
     };
     if let Some(session) = services.sessions.get(&session_id).await {
-        let _ = session.resize(cols, rows);
+        let _ = session.resize_for(&format!("resize {term_id}"), cols, rows);
     }
 }
 
@@ -75,7 +75,7 @@ pub async fn resize_owned_term(services: &ControlServices, term_id: &str, cols: 
 /// if unregistered or unchanged.
 fn apply_term_size(session: &PtySession, services: &ControlServices, term_id: &str) {
     if let Some((cols, rows)) = services.terms.lock().unwrap().term_size(term_id) {
-        let _ = session.resize(cols, rows);
+        let _ = session.resize_for(&format!("attach {term_id}"), cols, rows);
     }
 }
 
@@ -602,7 +602,7 @@ async fn run_bridge(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::control::{ConfigView, ControlHub, HEARTBEAT_INTERVAL};
     use crate::pty_host::PtyConfig;
@@ -631,7 +631,7 @@ mod tests {
         PtyConfig::new(cmd)
     }
 
-    fn cat_cfg() -> PtyConfig {
+    pub(crate) fn cat_cfg() -> PtyConfig {
         let mut cmd = CommandBuilder::new("sh");
         cmd.arg("-c");
         cmd.arg("cat");
@@ -650,7 +650,7 @@ mod tests {
     }
 
     /// Build services holding a term.open'd term and an owned PTY started for that session_id.
-    async fn services_with_pty(term_id: &str, session_id: &str, cfg: PtyConfig) -> ControlServices {
+    pub(crate) async fn services_with_pty(term_id: &str, session_id: &str, cfg: PtyConfig) -> ControlServices {
         services_with_pty_sized(term_id, session_id, cfg, 80, 24).await
     }
 

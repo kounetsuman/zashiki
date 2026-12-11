@@ -10,6 +10,7 @@ import type { ILink, ILinkProvider } from "@xterm/xterm";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { RESTORE_START } from "../lib/terminal-replay-size.js";
 import { SCROLL_RESTORE_WINDOW_MS } from "../lib/terminal-scroll-memory.js";
 import { TerminalView, type TerminalViewSession } from "./TerminalView.js";
 import { DEFAULT_TERMINAL_FONT_SIZE } from "./terminal-font-size.js";
@@ -2723,10 +2724,12 @@ describe("TerminalView", () => {
       return button;
     };
 
-    function renderWider(props: { active?: boolean } = {}) {
+    function renderWider(props: { active?: boolean; claude?: boolean } = {}) {
       vi.useFakeTimers();
       programWidth.wider = true;
       const f = fakeSession();
+      const report = vi.fn(() => true);
+      f.session.reportWidthMismatch = report;
       const resize = vi.spyOn(f.session, "resize");
       const input = vi.spyOn(f.session, "input");
       fitTarget = { cols: 80, rows: 24 };
@@ -2734,6 +2737,7 @@ describe("TerminalView", () => {
         <TerminalView
           session={f.session}
           cockpitTerminalId="a"
+          claudeTerminalId={props.claude ? "a" : null}
           active={props.active ?? true}
         />,
       );
@@ -2741,14 +2745,102 @@ describe("TerminalView", () => {
         f.emitData("output\r\n");
         act(() => vi.advanceTimersByTime(500));
       };
-      return { f, resize, input, view, settle };
+      const unfixed = (): void => {
+        settle();
+        act(() => vi.advanceTimersByTime(1000));
+      };
+      return { f, resize, input, report, view, settle, unfixed };
     }
 
-    it("appears once output settles on a screen showing the mismatch", () => {
-      const { settle } = renderWider();
+    it("re-sends the view's size by itself, without a notice or a key", () => {
+      const { settle, resize, input } = renderWider();
+      settle();
+      expect(resize).toHaveBeenCalledWith(80, 24);
       expect(notice()).toBeNull();
+      expect(input).not.toHaveBeenCalled();
+    });
+
+    it("asks a running Claude Code for one redraw when the size did not help, then shows the notice", () => {
+      const { settle, input } = renderWider({ claude: true });
+      settle();
+      act(() => vi.advanceTimersByTime(1000));
+      expect(input).toHaveBeenCalledWith("\x0c");
+      expect(notice()).toBeNull();
+      act(() => vi.advanceTimersByTime(1000));
       settle();
       expect(notice()).not.toBeNull();
+      expect(input).toHaveBeenCalledTimes(1);
+    });
+
+    it("sends no key to a terminal without Claude Code, and shows the notice", () => {
+      const { settle, input } = renderWider();
+      settle();
+      act(() => vi.advanceTimersByTime(1000));
+      expect(notice()).not.toBeNull();
+      expect(input).not.toHaveBeenCalled();
+    });
+
+    it("leaves a screen that recovered alone", () => {
+      const { settle, input, f } = renderWider({ claude: true });
+      settle();
+      programWidth.wider = false;
+      f.emitData("redrawn\r\n");
+      act(() => vi.advanceTimersByTime(1000));
+      expect(notice()).toBeNull();
+      expect(input).not.toHaveBeenCalled();
+    });
+
+    it("reports the mismatch ahead of the resize, and that it recovered", () => {
+      const { settle, resize, report } = renderWider();
+      resize.mockClear();
+      settle();
+      expect(report).toHaveBeenCalledWith({
+        stage: "detected",
+        tried: "none",
+        viewCols: 80,
+        viewRows: 24,
+        fitCols: 80,
+      });
+      expect(report.mock.invocationCallOrder[0]).toBeLessThan(
+        resize.mock.invocationCallOrder[0] ?? 0,
+      );
+      programWidth.wider = false;
+      act(() => vi.advanceTimersByTime(1000));
+      expect(report).toHaveBeenLastCalledWith(
+        expect.objectContaining({ stage: "recovered", tried: "resize" }),
+      );
+    });
+
+    it("waits to try anything while the server cannot be reached", () => {
+      const { settle, resize, input, report } = renderWider({ claude: true });
+      report.mockReturnValue(false);
+      settle();
+      act(() => vi.advanceTimersByTime(5000));
+      expect(input).not.toHaveBeenCalled();
+      expect(notice()).toBeNull();
+      resize.mockClear();
+      report.mockReturnValue(true);
+      act(() => vi.advanceTimersByTime(500));
+      expect(resize).toHaveBeenCalledWith(80, 24);
+    });
+
+    it("leaves a screen still showing the terminal switched away from alone", async () => {
+      const { view, f, resize } = renderWider();
+      programWidth.wider = false;
+      f.emitData(`${RESTORE_START}history\x1b]7790;end;a\x07`);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+      view.rerender(
+        <TerminalView session={f.session} cockpitTerminalId="b" active />,
+      );
+      programWidth.wider = true;
+      resize.mockClear();
+      f.emitData("output of a\r\n");
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2000);
+      });
+      expect(resize).not.toHaveBeenCalled();
     });
 
     it("still appears while output keeps arriving, as a working Claude Code's spinner does", () => {
@@ -2767,8 +2859,8 @@ describe("TerminalView", () => {
     });
 
     it("Fix re-sends the view's size, then asks the program to redraw", () => {
-      const { settle, resize, input } = renderWider();
-      settle();
+      const { unfixed, resize, input } = renderWider();
+      unfixed();
       resize.mockClear();
       act(() => fixButton().click());
       expect(resize).toHaveBeenCalledWith(80, 24);
@@ -2782,8 +2874,8 @@ describe("TerminalView", () => {
     });
 
     it("does not come straight back from a check made before the redraw", () => {
-      const { settle, f } = renderWider();
-      settle();
+      const { unfixed, f } = renderWider();
+      unfixed();
       f.emitData("spinner\r");
       act(() => fixButton().click());
       act(() => vi.advanceTimersByTime(500));
@@ -2791,8 +2883,8 @@ describe("TerminalView", () => {
     });
 
     it("does not send the redraw to a terminal switched to in the meantime", () => {
-      const { settle, input, view, f } = renderWider();
-      settle();
+      const { unfixed, input, view, f } = renderWider();
+      unfixed();
       act(() => fixButton().click());
       view.rerender(
         <TerminalView session={f.session} cockpitTerminalId="b" active />,
@@ -2802,8 +2894,8 @@ describe("TerminalView", () => {
     });
 
     it("starts over for the terminal switched to", () => {
-      const { settle, view, f } = renderWider();
-      settle();
+      const { unfixed, view, f } = renderWider();
+      unfixed();
       view.rerender(
         <TerminalView session={f.session} cockpitTerminalId="b" active />,
       );
@@ -2811,8 +2903,8 @@ describe("TerminalView", () => {
     });
 
     it("stays closed after × while the mismatch lasts", () => {
-      const { settle } = renderWider();
-      settle();
+      const { settle, unfixed } = renderWider();
+      unfixed();
       const close = document.querySelector<HTMLButtonElement>(
         ".program-width-notice-close",
       );
@@ -2822,8 +2914,8 @@ describe("TerminalView", () => {
     });
 
     it("sends nothing once unmounted", () => {
-      const { settle, input, view } = renderWider();
-      settle();
+      const { unfixed, input, view } = renderWider();
+      unfixed();
       act(() => fixButton().click());
       view.unmount();
       act(() => vi.advanceTimersByTime(200));

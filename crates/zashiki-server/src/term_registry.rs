@@ -135,6 +135,18 @@ impl TermRegistry {
         ids
     }
 
+    /// The size held for each term showing `session_id`, as `(term_id, cols, rows)`.
+    pub fn sizes_for_session(&self, session_id: &str) -> Vec<(String, u32, u32)> {
+        let mut sizes: Vec<_> = self
+            .entries
+            .values()
+            .filter(|e| !session_id.is_empty() && e.session_id == session_id)
+            .map(|e| (e.term_id.clone(), e.cols, e.rows))
+            .collect();
+        sizes.sort();
+        sizes
+    }
+
     /// The confirmed terminal size `(cols, rows)` (None if unregistered). cols/rows are already clamped
     /// and fit in u16. Used to resize the owned PTY to the real size on attach / bind.
     pub fn term_size(&self, term_id: &str) -> Option<(u16, u16)> {

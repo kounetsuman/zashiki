@@ -30,6 +30,13 @@ import {
 } from "../lib/ime-leftover.js";
 import { wheelsPastTop } from "../lib/past-screen.js";
 import {
+  checkProgramWidth,
+  NO_PROGRAM_WIDTH_RECOVERY,
+  type ProgramWidthRecovery,
+  type ProgramWidthVerdict,
+  recoveryEnded,
+} from "../lib/program-width-recovery.js";
+import {
   isValidSize,
   shouldSendResize,
   type TerminalSize,
@@ -132,8 +139,8 @@ export interface XtermTerminalDeps {
    * history while in the background and calls this once scrolled up to the top of it.
    */
   loadFullHistory?(): void;
-  /** Whether the screen shows the program drawing wider than this view, checked once output settles. */
-  onProgramWiderThanView?(shown: boolean): void;
+  /** Whether the program still draws wider than this view after everything to recover from it was tried. */
+  onProgramWiderThanView?(unfixed: boolean): void;
   /** The wheel turned up with the whole history already in view: the reader wants what came before it. */
   onScrollPastTop?(): void;
 }
@@ -142,6 +149,8 @@ const CELLS_REPORT_INTERVAL_MS = 1000;
 const WIDTH_CHECK_SETTLE_MS = 500;
 /** term.resize and input travel on separate sockets; the wait keeps the redraw behind the resize. */
 const REDRAW_AFTER_RESIZE_MS = 200;
+/** How long a step against a mismatch gets to reach the screen before the next look. */
+const RECOVERY_SETTLE_MS = 1000;
 const REDRAW_KEY = "\x0c";
 
 /**
@@ -224,6 +233,9 @@ export function useXtermTerminal({
   const shownCockpitTerminalId = useRef(cockpitTerminalId);
   /** Whose history the shared xterm holds: the one shown when its replay was written. */
   const replayedCockpitTerminalId = useRef<string | null>(null);
+  const widthRecoveries = useRef(
+    new Map<string | null, ProgramWidthRecovery>(),
+  );
   /** Replays received but not yet written to their end: the shared xterm is about to hold another history. */
   const replaysInFlight = useRef(0);
 
@@ -374,15 +386,58 @@ export function useXtermTerminal({
 
     let widthCheckTimer: ReturnType<typeof setTimeout> | null = null;
     let redrawKeyTimer: ReturnType<typeof setTimeout> | null = null;
-    const checkProgramWidth = (): void => {
+    /** False when the server cannot be reached, and so neither can a resize. */
+    const reportWidth = ({ report }: ProgramWidthVerdict): boolean => {
+      if (report === null) return true;
+      const fits = measure();
+      return (
+        session.reportWidthMismatch?.({
+          ...report,
+          viewCols: term.cols,
+          viewRows: term.rows,
+          ...(fits ? { fitCols: fits.cols } : {}),
+        }) ?? true
+      );
+    };
+    const lookAtProgramWidth = (): void => {
       widthCheckTimer = null;
       if (!activeRef.current || replaysInFlight.current > 0) return;
-      onProgramWiderThanViewRef.current?.(showsProgramWiderThanView(term));
+      const shown = shownCockpitTerminalId.current;
+      // Right after a switch the screen can still be the terminal's that was left.
+      const drawn = replayedCockpitTerminalId.current;
+      if (drawn !== null && drawn !== shown) return;
+      const mismatch = showsProgramWiderThanView(term);
+      const verdict = checkProgramWidth(
+        widthRecoveries.current.get(shown) ?? NO_PROGRAM_WIDTH_RECOVERY,
+        {
+          mismatch,
+          claudeRunning:
+            shown !== null && claudeTerminalIdRef.current === shown,
+          now: Date.now(),
+        },
+      );
+      // Reported ahead of the resize, so the server records the sizes as they were.
+      if (
+        mismatch &&
+        (switchPreview.blocksInput() ||
+          measure() === null ||
+          !reportWidth(verdict))
+      ) {
+        scheduleWidthCheck();
+        return;
+      }
+      if (!mismatch) reportWidth(verdict);
+      widthRecoveries.current.set(shown, verdict.next);
+      onProgramWiderThanViewRef.current?.(verdict.next.unfixed);
+      if (verdict.act === "none") return;
+      if (verdict.act === "resize") reassertSize();
+      else sendInput(REDRAW_KEY);
+      widthCheckTimer = setTimeout(lookAtProgramWidth, RECOVERY_SETTLE_MS);
     };
     // Not pushed back by later output: a working Claude Code redraws its spinner without pause.
     const scheduleWidthCheck = (): void => {
       if (widthCheckTimer !== null) return;
-      widthCheckTimer = setTimeout(checkProgramWidth, WIDTH_CHECK_SETTLE_MS);
+      widthCheckTimer = setTimeout(lookAtProgramWidth, WIDTH_CHECK_SETTLE_MS);
     };
     fixProgramWidthRef.current = (): void => {
       // A check already pending would read the screen before the redraw and bring the notice back.
@@ -742,6 +797,9 @@ export function useXtermTerminal({
     const left = shownCockpitTerminalId.current;
     if (cockpitTerminalId === null || cockpitTerminalId === left) return;
     shownCockpitTerminalId.current = cockpitTerminalId;
+    const recovery = widthRecoveries.current.get(cockpitTerminalId);
+    if (recovery && recoveryEnded(recovery, Date.now()))
+      widthRecoveries.current.delete(cockpitTerminalId);
     const lines = scrolledBackLinesRef.current;
     const term = termRef.current;
     const restore = restoreRef.current;

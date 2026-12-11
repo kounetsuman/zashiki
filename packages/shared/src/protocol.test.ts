@@ -685,6 +685,29 @@ describe("focus request/response (POST /api/focus)", () => {
   });
 });
 
+describe("termWidthMismatchSchema", () => {
+  const message = {
+    t: "term.reportWidthMismatch",
+    termId: "t1",
+    stage: "detected",
+    tried: "none",
+    viewCols: 181,
+    viewRows: 50,
+    sizes: [{ step: "sent", cols: 181, rows: 50, agoMs: 1200 }],
+  };
+  it("accepts a report, with or without a measured width", () => {
+    expect(clientMessageSchema.safeParse(message).success).toBe(true);
+    expect(
+      clientMessageSchema.safeParse({ ...message, fitCols: 181 }).success,
+    ).toBe(true);
+  });
+  it("rejects an unknown stage", () => {
+    expect(
+      clientMessageSchema.safeParse({ ...message, stage: "broken" }).success,
+    ).toBe(false);
+  });
+});
+
 describe("termAckSchema (client→server flow-control ACK)", () => {
   it("accepts term.ack (bytes 0 is the signal to enable ACK)", () => {
     expect(
