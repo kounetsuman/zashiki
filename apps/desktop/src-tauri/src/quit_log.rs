@@ -59,8 +59,41 @@ fn append(path: Option<&Path>, stamp: &str, msg: &str) {
     if let Some(dir) = path.parent() {
         let _ = create_dir_all(dir);
     }
-    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) {
+    let mut options = OpenOptions::new();
+    options.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(0o600);
+    }
+    if let Ok(mut file) = options.open(path) {
         let _ = file.write_all(line.as_bytes());
+    }
+}
+
+/// A file over this is set aside as `shell.log.1` when the shell starts.
+const MAX_BYTES: u64 = 1024 * 1024;
+
+/// Keeps the log from growing without end. Run once, before the first line.
+pub fn rotate() {
+    if let Some(path) = log_path() {
+        rotate_file(&path);
+    }
+}
+
+fn rotate_file(path: &Path) {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return;
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+    }
+    if meta.len() > MAX_BYTES {
+        let mut older = path.as_os_str().to_owned();
+        older.push(".1");
+        let _ = std::fs::rename(path, older);
     }
 }
 
@@ -147,6 +180,27 @@ mod tests {
         );
         // No home directory: nowhere to write, so logging is skipped rather than guessed at.
         assert_eq!(resolve_log_path(None, None), None);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_large_log_is_set_aside_and_every_log_is_owner_only() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("shell.log");
+        let older = dir.path().join("shell.log.1");
+        std::fs::write(&path, vec![b'a'; MAX_BYTES as usize]).unwrap();
+        rotate_file(&path);
+        assert!(!older.exists());
+
+        std::fs::write(&path, vec![b'a'; MAX_BYTES as usize + 1]).unwrap();
+        std::fs::write(&older, "oldest").unwrap();
+        rotate_file(&path);
+        append(Some(&path), "t", "first");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "t first\n");
+        assert_eq!(std::fs::metadata(&older).unwrap().len(), MAX_BYTES + 1);
+        assert_eq!((mode(&path), mode(&older)), (0o600, 0o600));
     }
 
     #[test]

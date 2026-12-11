@@ -9,6 +9,8 @@ use zashiki_core::flow::{
     on_bytes_acked, on_bytes_sent, FlowState, FlowWatermarks, INITIAL_FLOW_STATE,
 };
 
+use crate::log_report::LogId;
+
 /// term.ack-based flow control watermarks.
 pub const ACK_HIGH_WATER_MARK: u64 = 512 * 1024;
 pub const ACK_LOW_WATER_MARK: u64 = 128 * 1024;
@@ -42,6 +44,8 @@ pub struct TermEntry {
     pub ack_enabled: bool,
     pub ack_flow: FlowState,
     pub released: bool,
+    /// The client's id for the opening under way, until the attach it asked for has logged it.
+    pub op_id: Option<LogId>,
     pub diagnostics: TermDiagnostics,
     /// On an ack-driven pause->resume transition, wakes the `/ws/term` sender task that paused and stopped
     /// out_rx (signaled from the control task's apply_ack; term_attach awaits and resumes).
@@ -62,6 +66,7 @@ impl TermEntry {
             ack_enabled: false,
             ack_flow: INITIAL_FLOW_STATE,
             released: false,
+            op_id: None,
             diagnostics: TermDiagnostics::default(),
             resume_notify: Arc::new(Notify::new()),
             bind_notify: Arc::new(Notify::new()),
@@ -175,6 +180,18 @@ impl TermRegistry {
             }
             None => false,
         }
+    }
+
+    /// `rebind_session` for a switch the client made, with its id for the opening.
+    pub fn select(&mut self, term_id: &str, session_id: &str, op_id: Option<&str>) -> bool {
+        if let Some(entry) = self.entries.get_mut(term_id) {
+            entry.op_id = op_id.and_then(LogId::parse);
+        }
+        self.rebind_session(term_id, session_id)
+    }
+
+    pub fn take_op_id(&mut self, term_id: &str) -> Option<LogId> {
+        self.entries.get_mut(term_id)?.op_id.take()
     }
 
     /// The notification handle used by owned attach / run_bridge for bind-waiting and re-subscribing

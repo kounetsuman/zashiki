@@ -249,6 +249,21 @@ export const liveTerminalMemoryPercentSchema = z
   .catch(DEFAULT_LIVE_TERMINAL_MEMORY_PERCENT)
   .default(DEFAULT_LIVE_TERMINAL_MEMORY_PERCENT);
 
+/** How large one log file may get, in MB, before a new one is started. */
+export const DEFAULT_LOG_FILE_MAX_MB = 10;
+export const LOG_FILE_MAX_MB_MIN = 1;
+export const LOG_FILE_MAX_MB_MAX = 100;
+
+/** A whole number is clamped into range, as the server does; anything else falls back to the default. */
+export const logFileMaxMbSchema = z
+  .number()
+  .int()
+  .transform((mb) =>
+    Math.min(LOG_FILE_MAX_MB_MAX, Math.max(LOG_FILE_MAX_MB_MIN, mb)),
+  )
+  .catch(DEFAULT_LOG_FILE_MAX_MB)
+  .default(DEFAULT_LOG_FILE_MAX_MB);
+
 /**
  * Live-apply settings (`~/.zashiki/config.json`).
  * The server watches the file and pushes changes to all clients via `config.sync`.

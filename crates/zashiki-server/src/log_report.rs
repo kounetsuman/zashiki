@@ -1,0 +1,380 @@
+//! What the client may have logged (`log.report`), and the server's own operations. A record is
+//! refused when it holds anything the schema does not name: `operations.log` takes ids, numbers and
+//! fixed words only.
+
+use std::time::Duration;
+
+use serde::{Deserialize, Deserializer, Serialize};
+
+use crate::logs::{Logs, Side};
+
+const MAX_ID_CHARS: usize = 64;
+const MAX_ERROR_CHARS: usize = 500;
+
+/// An id, never free text: what it may hold is what makes ids (`@1`, a UUID).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(transparent)]
+pub struct LogId(String);
+
+impl LogId {
+    pub fn parse(id: &str) -> Option<Self> {
+        let is_id = !id.is_empty()
+            && id.len() <= MAX_ID_CHARS
+            && id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-_.:@%".contains(c));
+        is_id.then(|| Self(id.to_string()))
+    }
+}
+
+impl<'de> Deserialize<'de> for LogId {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let id = String::deserialize(deserializer)?;
+        Self::parse(&id).ok_or_else(|| serde::de::Error::custom("not an id"))
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Record {
+    ago_ms: u64,
+    entry: Entry,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+enum Entry {
+    Operation(TerminalOpen),
+    Error(ClientError),
+    BlankTerminal(BlankTerminal),
+    Input(Box<Input>),
+}
+
+#[derive(Serialize, Deserialize)]
+enum TerminalOpenOp {
+    #[serde(rename = "terminal.open")]
+    TerminalOpen,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Cause {
+    First,
+    Switch,
+    Reconnect,
+    HistoryReplaced,
+    KeepLive,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Outcome {
+    Shown,
+    Left,
+    Disconnected,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct TerminalOpen {
+    op: TerminalOpenOp,
+    op_id: LogId,
+    cockpit_terminal_id: LogId,
+    total_ms: u64,
+    outcome: Outcome,
+    cause: Cause,
+    kept_live: bool,
+    replay_chars: u64,
+    size_changes: u64,
+    pull_backs: u64,
+    rows: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    first_byte_ms: Option<u64>,
+    parse_ms: u64,
+    resize_ms: u64,
+    blocked_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    settle_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    draw_ms: Option<u64>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ClientError {
+    message: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct BlankTerminal {
+    cockpit_terminal_id: LogId,
+    cols: u64,
+    rows: u64,
+    written_chars: u64,
+    replaying: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Input {
+    at: String,
+    event: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    key_code: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    is_composing: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    input_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    data: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    data_length: Option<u64>,
+    value_length: u64,
+    value_tail: String,
+    selection_start: Option<u64>,
+    selection_end: Option<u64>,
+}
+
+/// Writes what the client reports. `dropped` is how many records it let go of while disconnected.
+pub fn write(logs: &Logs, records: &[serde_json::Value], dropped: u32) {
+    if dropped > 0 {
+        tracing::warn!(
+            dropped,
+            "the client let go of log records while disconnected"
+        );
+    }
+    let mut refused = 0_u32;
+    for record in records {
+        match Record::deserialize(record) {
+            Ok(record) => write_record(logs, record),
+            Err(_) => refused += 1,
+        }
+    }
+    // Not what was refused, nor why: either could quote the text the schema keeps out.
+    if refused > 0 {
+        tracing::warn!(refused, "log records from the client were refused");
+    }
+}
+
+fn write_record(logs: &Logs, Record { ago_ms, entry }: Record) {
+    match entry {
+        Entry::Operation(open) => {
+            logs.operation(Side::Client, Duration::from_millis(ago_ms), &open)
+        }
+        Entry::Error(ClientError { message }) => {
+            let message: String = message.chars().take(MAX_ERROR_CHARS).collect();
+            tracing::warn!(ago_ms, ?message, "uncaught error in the client");
+        }
+        Entry::BlankTerminal(blank) => tracing::warn!(
+            ago_ms,
+            cockpit_terminal = %blank.cockpit_terminal_id.0,
+            cols = blank.cols,
+            rows = blank.rows,
+            written_chars = blank.written_chars,
+            replaying = blank.replaying,
+            "a terminal on screen is blank although it was written output"
+        ),
+        Entry::Input(input) => logs.input(&input),
+    }
+}
+
+/// The server's line for one opening of a terminal: sending its history to the client.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalOpenSent {
+    op: TerminalOpenOp,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    op_id: Option<LogId>,
+    cockpit_terminal_id: String,
+    total_ms: u64,
+    outcome: SentOutcome,
+    replay_bytes: u64,
+    snapshot_ms: u64,
+    send_ms: u64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+enum SentOutcome {
+    Sent,
+    Disconnected,
+}
+
+impl TerminalOpenSent {
+    pub fn new(
+        op_id: Option<LogId>,
+        cockpit_terminal_id: &str,
+        replay_bytes: usize,
+        snapshot: Duration,
+        send: Duration,
+        sent: bool,
+    ) -> Self {
+        let ms = |d: Duration| d.as_millis() as u64;
+        Self {
+            op: TerminalOpenOp::TerminalOpen,
+            op_id,
+            cockpit_terminal_id: cockpit_terminal_id.to_string(),
+            total_ms: ms(snapshot + send),
+            outcome: if sent {
+                SentOutcome::Sent
+            } else {
+                SentOutcome::Disconnected
+            },
+            replay_bytes: replay_bytes as u64,
+            snapshot_ms: ms(snapshot),
+            send_ms: ms(send),
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use serde_json::{json, Value};
+
+    fn lines(path: &std::path::Path) -> Vec<Value> {
+        std::fs::read_to_string(path)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
+    /// The lines of (operations.log, input.log) after `write`.
+    pub(crate) fn logged(write: impl FnOnce(&Logs)) -> (Vec<Value>, Vec<Value>) {
+        let dir = tempfile::tempdir().unwrap();
+        let (logs, guards) = crate::logging::open_side_logs(
+            dir.path(),
+            crate::logs::LogSizeLimit::default(),
+            Some("1.2.3".to_string()),
+            None,
+        );
+        write(&logs);
+        drop(logs);
+        drop(guards);
+        (
+            lines(&dir.path().join("operations.log")),
+            lines(&dir.path().join("input.log")),
+        )
+    }
+
+    fn open() -> Value {
+        json!({
+            "kind": "operation", "op": "terminal.open", "opId": "op-1", "cockpitTerminalId": "@1",
+            "totalMs": 1800, "outcome": "shown", "cause": "switch", "keptLive": false,
+            "replayChars": 2_700_000, "sizeChanges": 12, "pullBacks": 3, "rows": 9000,
+            "firstByteMs": 4, "parseMs": 200, "resizeMs": 50, "blockedMs": 900,
+            "settleMs": 150, "drawMs": 30,
+        })
+    }
+
+    fn with(mut entry: Value, key: &str, value: Value) -> Value {
+        entry[key] = value;
+        entry
+    }
+
+    fn report(logs: &Logs, entry: Value) {
+        write(logs, &[json!({ "agoMs": 5, "entry": entry })], 0);
+    }
+
+    #[test]
+    fn an_opening_is_one_line_stamped_with_when_and_which_version() {
+        let (operations, input) = logged(|logs| report(logs, open()));
+        assert_eq!(operations.len(), 1);
+        let line = &operations[0];
+        assert_eq!(line["version"], "1.2.3");
+        assert_eq!(line["side"], "client");
+        assert_eq!(line["op"], "terminal.open");
+        assert_eq!(line["parseMs"], 200);
+        assert!(line["at"].as_str().unwrap().ends_with('Z'));
+        assert!(input.is_empty());
+    }
+
+    #[test]
+    fn an_opening_left_before_its_end_has_no_waits() {
+        let mut entry = with(open(), "outcome", json!("left"));
+        for key in ["firstByteMs", "settleMs", "drawMs"] {
+            entry.as_object_mut().unwrap().remove(key);
+        }
+        let (operations, _) = logged(|logs| report(logs, entry));
+        assert_eq!(operations[0]["outcome"], "left");
+        assert!(operations[0].get("settleMs").is_none());
+    }
+
+    #[test]
+    fn a_record_with_free_text_or_an_unknown_field_is_refused() {
+        for entry in [
+            with(open(), "title", json!("x")),
+            with(open(), "outcome", json!("secret")),
+            with(open(), "cause", json!("secret")),
+            with(open(), "op", json!("secret")),
+            with(open(), "opId", json!("rm -rf /")),
+            with(open(), "cockpitTerminalId", json!("/Users/alice/api")),
+            with(open(), "opId", json!("a".repeat(65))),
+            with(open(), "rows", json!("many")),
+            json!({ "kind": "other" }),
+        ] {
+            let (operations, input) = logged(|logs| report(logs, entry.clone()));
+            assert!(operations.is_empty() && input.is_empty(), "{entry}");
+        }
+    }
+
+    #[test]
+    fn a_refused_record_does_not_take_the_others_with_it() {
+        let (operations, _) = logged(|logs| {
+            write(
+                logs,
+                &[
+                    json!({ "agoMs": 5, "entry": with(open(), "x", json!(1)) }),
+                    json!({ "agoMs": 5, "entry": open() }),
+                ],
+                0,
+            )
+        });
+        assert_eq!(operations.len(), 1);
+    }
+
+    #[test]
+    fn typed_input_goes_to_its_own_file() {
+        let (operations, input) = logged(|logs| {
+            report(
+                logs,
+                json!({
+                    "kind": "input", "at": "2026-01-01T00:00:00.000Z", "event": "sent", "data": "a",
+                    "dataLength": 1, "valueLength": 1, "valueTail": "a",
+                    "selectionStart": 1, "selectionEnd": null,
+                }),
+            )
+        });
+        assert!(operations.is_empty());
+        assert_eq!(input[0]["data"], "a");
+        assert_eq!(input[0]["version"], "1.2.3");
+    }
+
+    #[test]
+    fn the_servers_line_carries_the_id_the_client_gave() {
+        let (operations, _) = logged(|logs| {
+            let line = TerminalOpenSent::new(
+                LogId::parse("op-1"),
+                "@1",
+                42,
+                Duration::from_millis(3),
+                Duration::from_millis(4),
+                true,
+            );
+            logs.operation(Side::Server, Duration::ZERO, &line);
+        });
+        let line = &operations[0];
+        assert_eq!(line["side"], "server");
+        assert_eq!(line["opId"], "op-1");
+        assert_eq!(line["outcome"], "sent");
+        assert_eq!(line["replayBytes"], 42);
+        assert_eq!(
+            (&line["snapshotMs"], &line["sendMs"], &line["totalMs"]),
+            (&json!(3), &json!(4), &json!(7))
+        );
+    }
+}

@@ -4,6 +4,7 @@ import {
   fileSizeLimitsSchema,
   footerThresholdsSchema,
   liveTerminalMemoryPercentSchema,
+  logFileMaxMbSchema,
   notificationSettingsSchema,
 } from "./config.js";
 import { notificationSchema } from "./notifications.js";
@@ -254,6 +255,9 @@ export function canRestartCockpitTerminal(session: {
 const colsSchema = z.number().int().min(1).max(10000);
 const rowsSchema = z.number().int().min(1).max(10000);
 
+/** An id in a log line, never free text. Mirrors `LogId` in the server's log_report.rs. */
+const logIdSchema = z.string().regex(/^[A-Za-z0-9_.:@%-]{1,64}$/);
+
 // ---- client → server ----
 
 export const termOpenSchema = z.object({
@@ -262,6 +266,7 @@ export const termOpenSchema = z.object({
   cockpitTerminalId: cockpitTerminalIdSchema.optional(),
   cols: colsSchema,
   rows: rowsSchema,
+  opId: logIdSchema.optional(),
 });
 
 export const termResizeSchema = z.object({
@@ -275,6 +280,7 @@ export const termSelectSchema = z.object({
   t: z.literal("term.select"),
   termId: termIdSchema,
   cockpitTerminalId: cockpitTerminalIdSchema,
+  opId: logIdSchema.optional(),
 });
 
 export const termCloseSchema = z.object({
@@ -443,6 +449,97 @@ export const configSetLiveTerminalMemoryPercentSchema = z.object({
   liveTerminalMemoryPercent: liveTerminalMemoryPercentSchema,
 });
 
+/** How large one log file may get, from SETTINGS. The server persists it and distributes config.sync. */
+export const configSetLogFileMaxMbSchema = z.object({
+  t: z.literal("config.setLogFileMaxMb"),
+  logFileMaxMb: logFileMaxMbSchema,
+});
+
+const logCount = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+
+/** One opening of a terminal, from the switch until it can be shown. Times are in milliseconds. */
+const terminalOpenEntrySchema = z.strictObject({
+  kind: z.literal("operation"),
+  op: z.literal("terminal.open"),
+  opId: logIdSchema,
+  cockpitTerminalId: logIdSchema,
+  totalMs: logCount,
+  /** `left`: switched away from before it could be shown. */
+  outcome: z.enum(["shown", "left", "disconnected"]),
+  /** `keepLive`: attached in the background, to be kept ready. */
+  cause: z.enum([
+    "first",
+    "switch",
+    "reconnect",
+    "historyReplaced",
+    "keepLive",
+  ]),
+  /** It already held the history, so nothing was replayed. */
+  keptLive: z.boolean(),
+  replayChars: logCount,
+  sizeChanges: logCount,
+  pullBacks: logCount,
+  rows: logCount,
+  firstByteMs: logCount.optional(),
+  parseMs: logCount,
+  resizeMs: logCount,
+  /** How long the main thread was too busy to answer a timer. */
+  blockedMs: logCount,
+  settleMs: logCount.optional(),
+  drawMs: logCount.optional(),
+});
+
+/**
+ * What the client may have logged. Strict, as `operations.log` takes nothing but ids, numbers and
+ * fixed words; the server checks it again (log_report.rs).
+ */
+export const logEntrySchema = z.discriminatedUnion("kind", [
+  terminalOpenEntrySchema,
+  z.strictObject({
+    kind: z.literal("error"),
+    message: z.string().max(500),
+  }),
+  z.strictObject({
+    kind: z.literal("blankTerminal"),
+    cockpitTerminalId: logIdSchema,
+    cols: logCount,
+    rows: logCount,
+    writtenChars: logCount,
+    replaying: z.boolean(),
+  }),
+  z.strictObject({
+    kind: z.literal("input"),
+    at: z.string(),
+    event: z.string(),
+    key: z.string().optional(),
+    keyCode: logCount.optional(),
+    isComposing: z.boolean().optional(),
+    inputType: z.string().optional(),
+    data: z.string().nullable().optional(),
+    dataLength: logCount.optional(),
+    valueLength: logCount,
+    valueTail: z.string(),
+    selectionStart: logCount.nullable(),
+    selectionEnd: logCount.nullable(),
+  }),
+]);
+
+export const logRecordSchema = z.strictObject({
+  /** How long before the report it happened. */
+  agoMs: logCount,
+  entry: logEntrySchema,
+});
+
+export const MAX_LOG_RECORDS_PER_REPORT = 500;
+
+/** Records for the server to write to its log files. */
+export const logReportSchema = z.object({
+  t: z.literal("log.report"),
+  records: z.array(logRecordSchema).max(MAX_LOG_RECORDS_PER_REPORT),
+  /** How many records were let go of since the last report, as too many waited to be sent. */
+  dropped: logCount,
+});
+
 /**
  * Install zashiki's Claude Code hooks + statusLine into ~/.claude/settings.json (first-run wizard
  * or SETTINGS). Idempotent; the server broadcasts the resulting `hooks.status`.
@@ -539,6 +636,8 @@ export const clientMessageSchema = z.discriminatedUnion("t", [
   configSetDashboardSchema,
   configSetFileSizeLimitsSchema,
   configSetLiveTerminalMemoryPercentSchema,
+  configSetLogFileMaxMbSchema,
+  logReportSchema,
   hooksRegisterSchema,
   hooksUnregisterSchema,
   updateCheckSchema,
@@ -556,6 +655,9 @@ export type NotificationDismissMessage = z.infer<
   typeof notificationDismissSchema
 >;
 export type ConfigUpdateMessage = z.infer<typeof configUpdateSchema>;
+export type LogEntry = z.infer<typeof logEntrySchema>;
+export type LogRecord = z.infer<typeof logRecordSchema>;
+export type TerminalOpenEntry = z.infer<typeof terminalOpenEntrySchema>;
 export type TermOpenMessage = z.infer<typeof termOpenSchema>;
 export type TermAckMessage = z.infer<typeof termAckSchema>;
 export type TermSizeStep = z.infer<typeof termSizeStepSchema>;
@@ -652,6 +754,8 @@ export const configSyncSchema = z.object({
   fileSizeLimits: fileSizeLimitsSchema,
   /** Share of this machine's memory for terminals kept live in the background (defaults to 5; omitted by old servers). */
   liveTerminalMemoryPercent: liveTerminalMemoryPercentSchema,
+  /** How large one log file may get, in MB (defaults to 10; omitted by old servers). */
+  logFileMaxMb: logFileMaxMbSchema,
   /** This machine's physical memory in bytes (null when the server cannot tell; omitted by old servers). */
   machineMemoryBytes: z
     .number()

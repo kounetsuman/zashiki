@@ -377,6 +377,14 @@ describe("clientMessageSchema", () => {
         liveTerminalMemoryPercent: 12,
       },
     ],
+    [{ t: "config.setLogFileMaxMb", logFileMaxMb: 12 }],
+    [
+      {
+        t: "log.report",
+        records: [{ agoMs: 5, entry: { kind: "error", message: "x" } }],
+        dropped: 2,
+      },
+    ],
     [{ t: "update.check" }],
     [{ t: "update.perform" }],
     [{ t: "account.refresh", restartSessions: true }],
@@ -518,6 +526,7 @@ describe("serverMessageSchema", () => {
         dashboard: DEFAULT_DASHBOARD_SETTINGS,
         fileSizeLimits: DEFAULT_FILE_SIZE_LIMITS,
         liveTerminalMemoryPercent: DEFAULT_LIVE_TERMINAL_MEMORY_PERCENT,
+        logFileMaxMb: 10,
         machineMemoryBytes: 34_359_738_368,
       },
     ],
@@ -561,6 +570,7 @@ describe("serverMessageSchema", () => {
         },
         fileSizeLimits: { confirmBytes: 5_242_880, maxBytes: 52_428_800 },
         liveTerminalMemoryPercent: 20,
+        logFileMaxMb: 10,
         machineMemoryBytes: null,
       },
     ],
@@ -633,6 +643,7 @@ describe("serverMessageSchema", () => {
       dashboard: DEFAULT_DASHBOARD_SETTINGS,
       fileSizeLimits: DEFAULT_FILE_SIZE_LIMITS,
       liveTerminalMemoryPercent: DEFAULT_LIVE_TERMINAL_MEMORY_PERCENT,
+      logFileMaxMb: 10,
       machineMemoryBytes: null,
     });
   });
@@ -1066,5 +1077,49 @@ describe("backgroundTasksResponseSchema", () => {
 
   it("rejects an unknown phase", () => {
     expect(() => backgroundTaskPhaseSchema.parse("paused")).toThrow();
+  });
+});
+
+describe("log.report", () => {
+  const open = {
+    kind: "operation",
+    op: "terminal.open",
+    opId: "op-1",
+    cockpitTerminalId: "@1",
+    totalMs: 1800,
+    outcome: "shown",
+    cause: "switch",
+    keptLive: false,
+    replayChars: 2_700_000,
+    sizeChanges: 12,
+    pullBacks: 3,
+    rows: 9000,
+    firstByteMs: 4,
+    parseMs: 200,
+    resizeMs: 50,
+    blockedMs: 900,
+    settleMs: 150,
+    drawMs: 30,
+  };
+  const accepts = (entry: unknown) =>
+    clientMessageSchema.safeParse({
+      t: "log.report",
+      records: [{ agoMs: 0, entry }],
+      dropped: 0,
+    }).success;
+
+  it("takes an operation with ids, numbers and fixed words", () => {
+    expect(accepts(open)).toBe(true);
+  });
+
+  it.each([
+    ["an unknown field", { ...open, title: "x" }],
+    ["free text as a fixed word", { ...open, outcome: "some text" }],
+    ["free text as an id", { ...open, opId: "some text" }],
+    ["a path as an id", { ...open, cockpitTerminalId: "/Users/alice/api" }],
+    ["text as a number", { ...open, rows: "many" }],
+    ["an unknown kind", { kind: "other" }],
+  ])("refuses %s", (_, entry) => {
+    expect(accepts(entry)).toBe(false);
   });
 });

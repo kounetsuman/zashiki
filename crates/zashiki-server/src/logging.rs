@@ -1,9 +1,10 @@
 //! Persistent, redacted server log: `tracing` events to a rotating file plus stderr.
 
 use std::borrow::Cow;
+use std::ffi::OsString;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use file_rotate::{compression::Compression, suffix::AppendCount, ContentLimit, FileRotate};
 use regex::Regex;
@@ -13,8 +14,12 @@ use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::util::SubscriberInitExt as _;
 use tracing_subscriber::EnvFilter;
 
-const MAX_LOG_BYTES: usize = 10 * 1024 * 1024;
-const MAX_LOG_FILES: usize = 7;
+use crate::logs::{LogSizeLimit, Logs};
+
+/// How many older files are kept, all but the newest compressed.
+const OLDER_LOG_FILES: usize = 3;
+/// A shorter token is not looked for: it would match ordinary text and leave the log unreadable.
+const MIN_TOKEN_CHARS: usize = 8;
 #[cfg(unix)]
 const LOG_FILE_MODE: u32 = 0o600;
 
@@ -33,7 +38,7 @@ impl Redactor {
         Self {
             // len > 1 so a degenerate HOME (e.g. "/") doesn't rewrite every path separator.
             home: home.filter(|h| h.len() > 1),
-            token: token.filter(|t| !t.is_empty()),
+            token: token.filter(|t| t.chars().count() >= MIN_TOKEN_CHARS),
         }
     }
 
@@ -70,8 +75,9 @@ impl<W: Write> RedactWriter<W> {
         while let Some(nl) = self.buf.iter().position(|&b| b == b'\n') {
             let line: Vec<u8> = self.buf.drain(..=nl).collect();
             let text = String::from_utf8_lossy(&line[..line.len() - 1]);
-            self.inner.write_all(self.redactor.redact(&text).as_bytes())?;
-            self.inner.write_all(b"\n")?;
+            let mut redacted = self.redactor.redact(&text);
+            redacted.push('\n');
+            self.inner.write_all(redacted.as_bytes())?;
         }
         Ok(())
     }
@@ -100,18 +106,83 @@ impl<W: Write> Drop for RedactWriter<W> {
     }
 }
 
-fn build_rotating_writer(path: &Path, max_bytes: usize, max_files: usize) -> FileRotate<AppendCount> {
-    FileRotate::new(
-        path,
-        AppendCount::new(max_files),
-        ContentLimit::Bytes(max_bytes),
-        Compression::OnRotate(1),
-        #[cfg(unix)]
-        Some(LOG_FILE_MODE),
-    )
+/// A log file that starts anew before the line after the one that took it past `limit`, so no line is
+/// ever cut in two.
+struct RotatingFile {
+    file: FileRotate<AppendCount>,
+    written: u64,
+    limit: LogSizeLimit,
 }
 
-fn open_log_file(path: &Path) -> io::Result<FileRotate<AppendCount>> {
+impl RotatingFile {
+    fn new(path: &Path, limit: LogSizeLimit) -> Self {
+        let mut rotating = Self {
+            file: FileRotate::new(
+                path,
+                AppendCount::new(OLDER_LOG_FILES),
+                ContentLimit::None,
+                Compression::OnRotate(1),
+                #[cfg(unix)]
+                Some(LOG_FILE_MODE),
+            ),
+            written: std::fs::metadata(path).map(|m| m.len()).unwrap_or(0),
+            limit,
+        };
+        rotating.keep_older_owner_only();
+        rotating
+    }
+
+    fn rotate(&mut self) {
+        self.written = 0;
+        if let Err(e) = self.file.rotate() {
+            eprintln!("zashiki-server: a log file could not be rotated: {e}");
+        }
+        self.keep_older_owner_only();
+    }
+
+    /// Compressed files are created with the umask's mode.
+    fn keep_older_owner_only(&mut self) {
+        #[cfg(unix)]
+        for path in self.file.log_paths() {
+            use std::os::unix::fs::PermissionsExt as _;
+            let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(LOG_FILE_MODE));
+        }
+    }
+}
+
+impl Write for RotatingFile {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        if self.written > self.limit.get() {
+            self.rotate();
+        }
+        self.file.write_all(data)?;
+        self.written += data.len() as u64;
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.file.flush()
+    }
+}
+
+/// Where the server logs: `override_path` (ZK_SERVER_LOG), else the app's own log for the server on
+/// the app's port. Any other server logs to stderr only, so no file has two writers.
+pub fn server_log_path(
+    override_path: Option<OsString>,
+    home: Option<OsString>,
+    port: u16,
+) -> Option<PathBuf> {
+    if let Some(path) = override_path {
+        return Some(PathBuf::from(path));
+    }
+    if port != crate::DEFAULT_PORT {
+        return None;
+    }
+    let home = home.filter(|h| !h.is_empty())?;
+    Some(PathBuf::from(home).join("Library/Logs/zashiki/server.log"))
+}
+
+fn open_log_file(path: &Path, limit: LogSizeLimit) -> io::Result<RotatingFile> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
@@ -126,13 +197,18 @@ fn open_log_file(path: &Path) -> io::Result<FileRotate<AppendCount>> {
         opts.mode(LOG_FILE_MODE);
     }
     opts.open(path)?;
-    Ok(build_rotating_writer(path, MAX_LOG_BYTES, MAX_LOG_FILES))
+    Ok(RotatingFile::new(path, limit))
 }
 
 /// Installs the global `tracing` subscriber, redacting both stderr and the rotating file. Adds the file
 /// when `log_path` is writable, else stays stderr-only so an unwritable log dir never blocks startup.
-/// Returns the file worker's guard, held for the process lifetime.
-pub fn init(log_path: Option<PathBuf>, token: Option<&SecretString>) -> Option<WorkerGuard> {
+/// Also opens the logs beside it. Returns the file workers' guards, held for the process lifetime.
+pub fn init(
+    log_path: Option<PathBuf>,
+    token: Option<&SecretString>,
+    limit: LogSizeLimit,
+    version: Option<String>,
+) -> (Logs, Vec<WorkerGuard>) {
     let token = token.map(|t| t.expose_secret().clone());
     let redactor = Arc::new(Redactor::new(std::env::var("HOME").ok(), token));
     let stderr_redactor = Arc::clone(&redactor);
@@ -145,7 +221,9 @@ pub fn init(log_path: Option<PathBuf>, token: Option<&SecretString>) -> Option<W
         .with_ansi(false)
         .with_writer(move || RedactWriter::new(io::stderr(), Arc::clone(&stderr_redactor)));
 
-    let (file_layer, guard) = match log_path.as_deref().map(open_log_file).transpose() {
+    let opened = log_path.as_deref().map(|path| open_log_file(path, limit.clone()));
+    let side_redactor = Arc::clone(&redactor);
+    let (file_layer, guard) = match opened.transpose() {
         Ok(Some(rotate)) => {
             let (writer, guard) = tracing_appender::non_blocking(RedactWriter::new(rotate, redactor));
             let layer = tracing_subscriber::fmt::layer().with_ansi(false).with_writer(writer);
@@ -164,7 +242,40 @@ pub fn init(log_path: Option<PathBuf>, token: Option<&SecretString>) -> Option<W
         .with(stderr_layer)
         .with(file_layer)
         .try_init();
-    guard
+    let dir = guard.as_ref().and(log_path.as_deref()).and_then(Path::parent);
+    let (logs, mut guards) = match dir {
+        Some(dir) => open_side_logs(dir, limit, version, Some(side_redactor)),
+        None => (Logs { limit, version, ..Logs::default() }, Vec::new()),
+    };
+    guards.extend(guard);
+    (logs, guards)
+}
+
+/// Opens `operations.log` and `input.log` in `dir`. One that cannot be opened is left out.
+pub(crate) fn open_side_logs(
+    dir: &Path,
+    limit: LogSizeLimit,
+    version: Option<String>,
+    redactor: Option<Arc<Redactor>>,
+) -> (Logs, Vec<WorkerGuard>) {
+    let redactor = redactor.unwrap_or_else(|| Arc::new(Redactor::new(None, None)));
+    let mut guards = Vec::new();
+    let mut open = |name: &str| {
+        let file = match open_log_file(&dir.join(name), limit.clone()) {
+            Ok(file) => file,
+            Err(e) => {
+                tracing::warn!("{name} is unavailable: {e}");
+                return None;
+            }
+        };
+        let (writer, guard) =
+            tracing_appender::non_blocking(RedactWriter::new(file, Arc::clone(&redactor)));
+        guards.push(guard);
+        Some(Mutex::new(writer))
+    };
+    let operations = open("operations.log");
+    let input = open("input.log");
+    (Logs { limit, version, operations, input }, guards)
 }
 
 /// Reads a panic payload as text, covering the `&str` and `String` shapes that `panic!`/`unwrap`
@@ -216,8 +327,8 @@ mod tests {
     #[test]
     fn redact_scrubs_any_shape_external_token() {
         // An externally supplied ZK_TOKEN need not be 48 hex; the literal seed must still catch it.
-        let r = Redactor::new(None, Some("hunter2".to_string()));
-        assert_eq!(r.redact("auth with hunter2 failed"), "auth with [REDACTED_TOKEN] failed");
+        let r = Redactor::new(None, Some("hunter22".to_string()));
+        assert_eq!(r.redact("auth with hunter22 failed"), "auth with [REDACTED_TOKEN] failed");
     }
 
     #[test]
@@ -282,7 +393,7 @@ mod tests {
     fn open_log_file_creates_parent_and_probes_writable() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("logs").join("server.log");
-        assert!(open_log_file(&path).is_ok());
+        assert!(open_log_file(&path, LogSizeLimit::default()).is_ok());
         assert!(path.parent().unwrap().is_dir());
         #[cfg(unix)]
         {
@@ -298,7 +409,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt as _;
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("server.log");
-        let mut w = open_log_file(&path).unwrap();
+        let mut w = open_log_file(&path, LogSizeLimit::default()).unwrap();
         writeln!(w, "a line").unwrap();
         w.flush().unwrap();
         drop(w);
@@ -312,7 +423,7 @@ mod tests {
         // Parent is a regular file, so create_dir_all/open must fail and callers fall back to stderr-only.
         let file = dir.path().join("not-a-dir");
         std::fs::write(&file, b"x").unwrap();
-        assert!(open_log_file(&file.join("server.log")).is_err());
+        assert!(open_log_file(&file.join("server.log"), LogSizeLimit::default()).is_err());
     }
 
     #[test]
@@ -349,9 +460,9 @@ mod tests {
     fn rotation_bounds_file_count_and_applies_mode() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("server.log");
-        let mut w = build_rotating_writer(&path, 100, 3);
+        let mut w = RotatingFile::new(&path, LogSizeLimit::bytes(100));
         for i in 0..200 {
-            writeln!(w, "line {i:04} 0123456789abcdef0123456789abcdef").unwrap();
+            w.write_all(format!("line {i:04} 0123456789abcdef0123456789abcdef\n").as_bytes()).unwrap();
         }
         w.flush().unwrap();
         drop(w);
@@ -362,16 +473,16 @@ mod tests {
             .filter(|e| e.file_name().to_string_lossy().starts_with("server.log"))
             .collect();
         assert!(
-            files.len() <= 3 + 1,
-            "live file + at most max_files rotations, got {}",
+            files.len() == OLDER_LOG_FILES + 1,
+            "live file + the older ones kept, got {}",
             files.len()
         );
-        // gz rotations inherit umask; their content is already redacted, so only the uncompressed files
-        // (which file-rotate mode-sets) must stay owner-only.
+        let newest_older = std::fs::read_to_string(dir.path().join("server.log.1")).unwrap();
+        assert!(newest_older.lines().all(|l| l.len() == 42), "no line is cut: {newest_older}");
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt as _;
-            for f in files.iter().filter(|f| !f.file_name().to_string_lossy().ends_with(".gz")) {
+            for f in &files {
                 let mode = f.metadata().unwrap().permissions().mode();
                 assert_eq!(mode & 0o777, 0o600, "{:?} must be 0600", f.file_name());
             }
@@ -379,8 +490,57 @@ mod tests {
     }
 
     #[test]
+    fn a_lowered_limit_applies_to_an_open_file_at_its_next_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("server.log");
+        let limit = LogSizeLimit::bytes(10 << 20);
+        let mut w = RotatingFile::new(&path, limit.clone());
+        w.write_all(&vec![b'a'; 2 << 20]).unwrap();
+        limit.set(crate::protocol::LogFileMaxMb::clamped(1));
+        w.write_all(b"next\n").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "next\n");
+    }
+
+    #[test]
+    fn a_file_left_over_the_limit_rotates_at_its_first_line_and_drops_the_oldest() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("server.log");
+        std::fs::write(&path, vec![b'a'; 20]).unwrap();
+        std::fs::write(dir.path().join("server.log.1"), "newest older").unwrap();
+        for n in 2..=7 {
+            std::fs::write(dir.path().join(format!("server.log.{n}.gz")), "older").unwrap();
+        }
+        let mut w = RotatingFile::new(&path, LogSizeLimit::bytes(10));
+        w.write_all(b"next\n").unwrap();
+        let mut names: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["server.log", "server.log.1", "server.log.2.gz", "server.log.3.gz"]);
+    }
+
+    #[test]
+    fn only_the_server_on_the_apps_port_writes_the_apps_log() {
+        let home = || Some(OsString::from("/Users/alice"));
+        let own = Some(PathBuf::from("/Users/alice/Library/Logs/zashiki/server.log"));
+        assert_eq!(server_log_path(None, home(), crate::DEFAULT_PORT), own);
+        assert_eq!(server_log_path(None, home(), 18_790), None);
+        assert_eq!(server_log_path(None, None, crate::DEFAULT_PORT), None);
+        assert_eq!(
+            server_log_path(Some("/tmp/dev.log".into()), home(), 18_790),
+            Some(PathBuf::from("/tmp/dev.log"))
+        );
+    }
+
+    #[test]
+    fn a_short_token_leaves_the_text_alone() {
+        let r = Redactor::new(None, Some("t".to_string()));
+        assert_eq!(r.redact("terminal attached"), "terminal attached");
+    }
+
+    #[test]
     fn fmt_layer_emits_no_ansi_escapes() {
-        use std::sync::Mutex;
         use tracing_subscriber::fmt::MakeWriter;
 
         #[derive(Clone)]

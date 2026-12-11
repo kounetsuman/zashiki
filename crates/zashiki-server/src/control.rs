@@ -51,6 +51,8 @@ pub struct ConfigView {
     pub file_size_limits: crate::protocol::FileSizeLimits,
     /// Share of the machine's memory for terminals kept live in the background (SETTINGS).
     pub live_terminal_memory_percent: crate::protocol::LiveTerminalMemoryPercent,
+    /// How large one log file may get (SETTINGS).
+    pub log_file_max_mb: crate::protocol::LogFileMaxMb,
 }
 
 /// An immediate re-evaluation request to the poller. If `reply` is present, the
@@ -537,6 +539,33 @@ mod tests {
             let c = crate::config::read_config(&path);
             assert_eq!(c.live_terminal_memory_percent.get(), 50);
             assert!(c.notify_sound); // existing fields are preserved
+        }
+
+        /// config.setLogFileMaxMb: persists the clamped size and applies it to the open log files.
+        #[tokio::test]
+        async fn config_set_log_file_max_mb_applies_at_once() {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("config.json");
+            std::fs::write(&path, "{}").unwrap();
+            let services = services_with_config_path(path.clone());
+            let limit = crate::logs::LogSizeLimit::default();
+            services.hub.set_logs(crate::logs::Logs {
+                limit: limit.clone(),
+                ..Default::default()
+            });
+            let port = serve(services).await;
+            let mut ws = connect(port).await;
+
+            send(
+                &mut ws,
+                serde_json::json!({ "t": "config.setLogFileMaxMb", "logFileMaxMb": 3 }),
+            )
+            .await;
+
+            let msg = next_json(&mut ws).await.expect("config.sync should follow");
+            assert_eq!(msg["logFileMaxMb"], 3);
+            assert_eq!(limit.get(), 3 * 1024 * 1024);
+            assert_eq!(crate::config::read_config(&path).log_file_max_mb.get(), 3);
         }
 
         /// The server side also allow-list validates ja/en (defense in depth against zod bypass).

@@ -61,7 +61,7 @@ async fn main() {
     let port: u16 = std::env::var("ZK_PORT")
         .ok()
         .and_then(|s| s.parse().ok())
-        .unwrap_or(8790);
+        .unwrap_or(zashiki_server::DEFAULT_PORT);
     // If ZK_TOKEN is not explicitly set, generate a random token at startup and,
     // for CLI/sidecar integration, write it with mode 0600 to ZK_TOKEN_FILE (default ~/.zashiki/token; the write happens after listen succeeds).
     let token = SecretString::new(
@@ -76,12 +76,26 @@ async fn main() {
         .map(PathBuf::from)
         .unwrap_or_else(|| home().join(".zashiki/token"));
 
-    // ZK_SERVER_LOG overrides; default under ~/Library/Logs, skipped when HOME is unset.
-    let log_path = std::env::var_os("ZK_SERVER_LOG").map(PathBuf::from).or_else(|| {
-        let home = std::env::var_os("HOME").filter(|h| !h.is_empty())?;
-        Some(PathBuf::from(home).join("Library/Logs/zashiki/server.log"))
-    });
-    let _log_guard = zashiki_server::logging::init(log_path, Some(&token));
+    // The live-reload config comes from ZK_CONFIG, or ~/.zashiki/config.json if unset. It is read
+    // once at startup, and a resident watch task immediately reflects later changes as config.sync.
+    let config_path = std::env::var_os("ZK_CONFIG")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home().join(".zashiki/config.json"));
+    let config = zashiki_server::config::read_config(&config_path);
+    // Real bundle version from the Tauri shell (app.package_info().version). Absent for the standalone
+    // server / dev, which disables the update check (#26).
+    let app_version = std::env::var("ZK_APP_VERSION").ok();
+
+    let (logs, _log_guards) = zashiki_server::logging::init(
+        zashiki_server::logging::server_log_path(
+            std::env::var_os("ZK_SERVER_LOG"),
+            std::env::var_os("HOME"),
+            port,
+        ),
+        Some(&token),
+        config.log_file_max_mb.into(),
+        app_version.clone(),
+    );
     // Record panics in server.log (the one sink written in every launch mode); the sidecar discards
     // stderr, so without this a panic leaves no trace of why the process died (#359).
     zashiki_server::logging::install_panic_logger();
@@ -121,13 +135,6 @@ async fn main() {
     // ZK_NO_CLAUDE=1 suppresses claude auto-launch (the resume launch in save/restore also follows this).
     let launch_claude = std::env::var_os("ZK_NO_CLAUDE").is_none();
 
-    // The live-reload config comes from ZK_CONFIG, or ~/.zashiki/config.json if unset. It is read
-    // once at startup, and a resident watch task immediately reflects later changes as config.sync.
-    let config_path = std::env::var_os("ZK_CONFIG")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home().join(".zashiki/config.json"));
-    let config = zashiki_server::config::read_config(&config_path);
-
     // Defaults to ~/.claude/projects. Can be isolated via ZK_PROJECTS_ROOT so e2e / verification / sandbox runs don't read real transcripts.
     let projects_root = std::env::var_os("ZK_PROJECTS_ROOT")
         .map(PathBuf::from)
@@ -156,10 +163,9 @@ async fn main() {
         // ZK_NOTIFY_HISTORY=off keeps the toast but stops accumulating waiting/done in NOTIFICATION.
         notify_history: std::env::var("ZK_NOTIFY_HISTORY").unwrap_or_default() != "off",
         mac_notify: zashiki_server::mac_notifier::terminal_notifier(),
-        // Real bundle version from the Tauri shell (app.package_info().version). Absent for the standalone
-        // server / dev, which disables the update check (#26).
-        app_version: std::env::var("ZK_APP_VERSION").ok(),
+        app_version,
     });
+    control.hub.set_logs(logs);
 
     // Grab the registry of owned sessions to be torn down on graceful shutdown, before handing control to the router.
     let registry = control.sessions.clone();

@@ -23,7 +23,9 @@ pub mod hooks;
 pub mod html_frame;
 pub mod jsonl;
 pub mod launchd;
+pub mod log_report;
 pub mod logging;
+pub mod logs;
 pub mod lookup_queue;
 pub mod lsof;
 pub mod machine_memory;
@@ -93,6 +95,10 @@ mod routes_ws;
 mod security;
 mod width_mismatch;
 mod wire_support;
+
+/// The port the app runs its server on.
+pub const DEFAULT_PORT: u16 = 8790;
+
 pub use app_state::{default_saves_dir, OpenFile};
 pub(crate) use app_state::now_ms;
 pub use security::{is_allowed_host, is_allowed_origin, token_from_query, token_matches};
