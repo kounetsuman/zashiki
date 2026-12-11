@@ -1,5 +1,7 @@
 /** A load finishing within this is shown without any loading indicator. */
 export const SLOW_LOAD_MS = 200;
+/** A load running past this says it may take longer still. */
+export const LONG_LOAD_MS = 5000;
 
 /** What the viewer is waiting for: history above the cached screen, output below it, or the live terminal. */
 export type LoadKind = "earlier" | "newer" | "live";
@@ -51,6 +53,12 @@ export function interacted(
 ): SwitchPreview {
   if (state.phase === "live") return state;
   return { ...state, request: { kind, since: state.request?.since ?? now } };
+}
+
+/** The terminal came back into view: the viewer waits from now on. */
+export function returned(state: SwitchPreview, now: number): SwitchPreview {
+  if (state.phase === "live" || state.request === null) return state;
+  return { ...state, request: { ...state.request, since: now } };
 }
 
 export function replayReady(state: SwitchPreview): SwitchPreview {

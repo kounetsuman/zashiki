@@ -1587,7 +1587,12 @@ export function App({
               onRenameFile={renameFileFromTab}
               poppedOutIds={poppedOut.ids}
               onPopOut={popOut === undefined ? undefined : popOutTerminal}
-              loadingCockpitTerminalId={slowLoadCockpitTerminalId}
+              loadingCockpitTerminalId={
+                slowLoadCockpitTerminalId !== null &&
+                poppedOut.ids.has(slowLoadCockpitTerminalId)
+                  ? null
+                  : slowLoadCockpitTerminalId
+              }
             />
             <div className="tab-view">
               <div className="terminal-slot" hidden={shownKept !== undefined}>
@@ -1629,7 +1634,8 @@ export function App({
                     }
                     active={
                       shownKept === undefined &&
-                      selectedCockpitTerminalId !== null
+                      selectedCockpitTerminalId !== null &&
+                      !poppedOut.ids.has(selectedCockpitTerminalId)
                     }
                     onSize={setTerminalSize}
                     historyApi={cockpitTerminalsApi}

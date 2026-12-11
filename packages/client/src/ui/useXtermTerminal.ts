@@ -89,6 +89,10 @@ function readLocalStorage(): Storage | null {
 const COPY_DEBOUNCE_MS = 200;
 /** How long after a replay ends to wait for the server's redraw of the current screen. */
 const REDRAW_SETTLE_MS = 150;
+/** How long the view keeps its size for a resize made during a replay to count as over. */
+const RESIZE_SETTLE_MS = 150;
+/** How long xterm gets to draw again after a replay; it draws nothing while the window is out of view. */
+const DRAW_AGAIN_MS = 500;
 
 /** Scroll without the smooth scroll, which would still be under way as the next output arrives. */
 export function scrollInstantly(term: Terminal, scroll: () => void): void {
@@ -327,6 +331,70 @@ export function useXtermTerminal({
       onSizeRef.current?.(size);
     };
 
+    // xterm draws nothing while its screen is out of view, and a replay resizes it hundreds of times:
+    // drawn, each resize takes WebKit some 35 ms.
+    let replayHidden = false;
+    const hideReplay = (): void => {
+      replayHidden = true;
+      stopAwaitingDrawn();
+      el.dataset.replaying = "";
+      term.options.screenReaderMode = false;
+    };
+    let sizeOwed = false;
+    let owedSizeTimer: ReturnType<typeof setTimeout> | null = null;
+    const payOwedSize = (): void => {
+      if (owedSizeTimer !== null) clearTimeout(owedSizeTimer);
+      owedSizeTimer = setTimeout(() => {
+        owedSizeTimer = null;
+        if (replayHidden) return;
+        sizeOwed = false;
+        applySize();
+      }, RESIZE_SETTLE_MS);
+    };
+    const oweSize = (): void => {
+      sizeOwed = true;
+      if (!replayHidden) payOwedSize();
+    };
+    const holdsSize = (): boolean => replayHidden || sizeOwed;
+    const showReplayed = (): void => {
+      if (!replayHidden) return;
+      replayHidden = false;
+      delete el.dataset.replaying;
+      term.options.screenReaderMode = buildTerminalOptions().screenReaderMode;
+      if (sizeOwed) payOwedSize();
+      awaitDrawn();
+    };
+    let drawnAgain: { dispose(): void } | null = null;
+    let drawnAgainTimer: ReturnType<typeof setTimeout> | null = null;
+    const stopAwaitingDrawn = (): void => {
+      drawnAgain?.dispose();
+      drawnAgain = null;
+      if (drawnAgainTimer !== null) clearTimeout(drawnAgainTimer);
+      drawnAgainTimer = null;
+    };
+    const awaitDrawn = (): void => {
+      stopAwaitingDrawn();
+      if (typeof IntersectionObserver === "undefined") return;
+      const drawn = (): void => {
+        stopAwaitingDrawn();
+        scrollAfterReplay();
+        if (redraw === "drawing") settleRedraw();
+      };
+      drawnAgain = term.onRender(drawn);
+      drawnAgainTimer = setTimeout(drawn, DRAW_AGAIN_MS);
+    };
+    // Hidden, xterm's scrollbar goes by the heights the history was resized through and moves the view
+    // off the latest output. Scrolling a line has it read the height again.
+    const scrollAfterReplay = (): void => {
+      if (term.buffer.active.baseY === 0) return;
+      const restore = restoreRef.current;
+      scrollInstantly(term, () => {
+        term.scrollLines(-1);
+        if (restore?.scrolledBack) term.scrollToLine(restore.line);
+        else term.scrollToBottom();
+      });
+    };
+
     // Unify start / resize on the measured actual size. If term.open runs at 80x24 while cells
     // are still unsettled, the owned PTY gets pinned to 80x24, causing Claude to flap on
     // re-render (endless footer repetition). So we don't start until an actual size is available.
@@ -345,6 +413,10 @@ export function useXtermTerminal({
       }
       // Don't touch xterm or the session unless fit changes the dimensions (suppresses the
       // spinning loop; since onRender fires every frame, the key is not firing a same-value resize).
+      if (holdsSize()) {
+        oweSize();
+        return;
+      }
       if (!shouldSendResize({ cols: lastCols, rows: lastRows }, size)) return;
       lastCols = size.cols;
       lastRows = size.rows;
@@ -362,6 +434,12 @@ export function useXtermTerminal({
       const size = measure();
       if (!size) return false;
       reportSize(size);
+      if (holdsSize()) {
+        if (shouldSendResize({ cols: lastCols, rows: lastRows }, size))
+          oweSize();
+        else session.resize(size.cols, size.rows);
+        return false;
+      }
       lastCols = size.cols;
       lastRows = size.rows;
       term.resize(size.cols, size.rows);
@@ -442,6 +520,9 @@ export function useXtermTerminal({
     };
     // Opened hidden, xterm measures its cells only once it is shown and draws, so fit after that.
     activateRef.current = (): void => {
+      const shown = shownCockpitTerminalId.current;
+      if (replayHidden && shown !== null) switchPreview.coverReplay(shown);
+      switchPreview.returned();
       const fitOnDraw = term.onRender(() => {
         fitOnDraw.dispose();
         applySize();
@@ -520,12 +601,16 @@ export function useXtermTerminal({
     let followLatest = false;
     // The server redraws the current screen right after a replay ends; the switched-to terminal is
     // ready once that redraw is written, or after a short wait when none comes.
-    let redraw: "none" | "ended" | "awaited" = "none";
+    let redraw: "none" | "ended" | "awaited" | "drawing" = "none";
     let redrawFor: string | null = null;
     let redrawTimer: ReturnType<typeof setTimeout> | null = null;
     const settleRedraw = (): void => {
       if (redrawTimer !== null) clearTimeout(redrawTimer);
       redrawTimer = null;
+      if (drawnAgain !== null) {
+        redraw = "drawing";
+        return;
+      }
       redraw = "none";
       if (redrawFor === shownCockpitTerminalId.current) {
         switchPreview.replayReady();
@@ -556,9 +641,11 @@ export function useXtermTerminal({
     });
     const onReplayEnd = (replayedId?: string): void => {
       replaysInFlight.current = Math.max(0, replaysInFlight.current - 1);
+      if (replaysInFlight.current === 0) showReplayed();
       if (replayedId !== undefined) {
         replayedCockpitTerminalId.current = replayedId;
       }
+      if (replaysInFlight.current > 0) return;
       if (
         replayedId !== undefined &&
         replayedId !== shownCockpitTerminalId.current
@@ -581,11 +668,19 @@ export function useXtermTerminal({
       term,
       () => (started ? { cols: lastCols, rows: lastRows } : null),
       onReplayEnd,
-      switchPreview.currentScreen,
+      (screen) => {
+        hideReplay();
+        const shown = shownCockpitTerminalId.current;
+        if (activeRef.current && shown !== null)
+          switchPreview.coverReplay(shown);
+        switchPreview.currentScreen(screen);
+      },
+      () => {
+        replaysInFlight.current += 1;
+      },
     );
     const offData = session.onData((chunk) => {
       if (chunk.includes(RESTORE_START)) {
-        replaysInFlight.current += 1;
         if (redrawTimer !== null) clearTimeout(redrawTimer);
         redrawTimer = null;
         redraw = "none";
@@ -662,6 +757,10 @@ export function useXtermTerminal({
     return () => {
       if (copyTimer !== null) clearTimeout(copyTimer);
       if (redrawTimer !== null) clearTimeout(redrawTimer);
+      if (owedSizeTimer !== null) clearTimeout(owedSizeTimer);
+      stopAwaitingDrawn();
+      delete el.dataset.replaying;
+      replaysInFlight.current = 0;
       if (widthCheckTimer !== null) clearTimeout(widthCheckTimer);
       if (redrawKeyTimer !== null) clearTimeout(redrawKeyTimer);
       firstRenderRefit?.dispose();

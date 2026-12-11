@@ -227,6 +227,8 @@ function runAll(...fns: (() => void)[]): void {
  * Rows a whole-screen repaint writes again are first taken out of the scrollback, except from a live
  * terminal being read or selected from: a replay takes those out later.
  * `onCurrentScreen` gets a terminal's current screen as soon as it arrives, ahead of what is queued.
+ * `onReplayStart` runs as a replay starts arriving, once per `onReplayEnd`: one starting before the last
+ * one's end arrived (the connection was lost) takes its place.
  */
 export function createReplaySizedWriter(
   term: Pick<
@@ -236,6 +238,7 @@ export function createReplaySizedWriter(
   ownSize: () => TerminalSize | null,
   onReplayEnd: (cockpitTerminalId?: string) => void = () => undefined,
   onCurrentScreen: (screen: CurrentScreenMarker) => void = () => undefined,
+  onReplayStart: () => void = () => undefined,
 ): { write(chunk: string, done: () => void): void; dispose(): void } {
   const split = createReplayMarkerSplitter();
   const pending: Step[] = [];
@@ -244,6 +247,7 @@ export function createReplaySizedWriter(
   let waiting: Barrier | null = null;
   let disposed = false;
   let replaying = false;
+  let endAwaited = false;
   let held = "";
   const heldDones: (() => void)[] = [];
   let heldTimer: ReturnType<typeof setTimeout> | null = null;
@@ -374,11 +378,19 @@ export function createReplaySizedWriter(
       if (disposed) return;
       const steps: Step[] = [];
       for (const part of split(chunk)) {
-        if (typeof part === "string") steps.push(...outputSteps(part, false));
-        else if (part.kind === "screen") runAll(() => onCurrentScreen(part));
+        if (typeof part === "string") {
+          if (part.includes(RESTORE_START) && !endAwaited) {
+            endAwaited = true;
+            runAll(onReplayStart);
+          }
+          steps.push(...outputSteps(part, false));
+        } else if (part.kind === "screen") runAll(() => onCurrentScreen(part));
         else {
           steps.push(...outputSteps("", true));
-          if (part.kind === "end") replaying = false;
+          if (part.kind === "end") {
+            replaying = false;
+            endAwaited = false;
+          }
           steps.push({ run: () => applyMarker(part) });
         }
       }

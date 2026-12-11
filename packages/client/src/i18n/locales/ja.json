@@ -110,7 +110,8 @@
       "newer": "新しい出力を読み込み中…",
       "live": "接続中…",
       "blockedUntilLoaded": "読み込みが終わるまで、この画面は操作できません",
-      "blockedUntilConnected": "つながるまで、この画面は操作できません"
+      "blockedUntilConnected": "つながるまで、この画面は操作できません",
+      "takingLong": "時間がかかっています。もう少しお待ちください"
     },
     "contextMenu": {
       "copy": "コピー",

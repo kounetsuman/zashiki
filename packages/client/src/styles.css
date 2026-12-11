@@ -2275,6 +2275,12 @@ textarea {
   height: 100%;
 }
 
+/* Out of view, where xterm draws nothing, but still there to take typed keys. To the left, where
+ * the focused input cannot be scrolled to. */
+.terminal-view[data-replaying] .xterm-screen {
+  transform: translateX(-300vw);
+}
+
 /* One terminal's view in the main area; the ones kept live in the background are hidden. */
 .terminal-slot {
   flex: 1;

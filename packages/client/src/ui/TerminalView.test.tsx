@@ -1371,13 +1371,227 @@ describe("TerminalView", () => {
       expect(onSlowLoad).toHaveBeenLastCalledWith(null);
     });
 
-    it("stops holding the live terminal back when its replay never comes", async () => {
-      const { term, switchTo, shown } = await leaveAForB();
+    it("holds the live terminal back for as long as its replay takes, saying past 5s that it may take longer", async () => {
+      const { f, term, switchTo, replay, shown } = await leaveAForB();
+      const input = vi.spyOn(f.session, "input");
       vi.useFakeTimers();
       switchTo("a");
       act(() => term.emitData("x"));
-      act(() => vi.advanceTimersByTime(5000));
+      const status = (): string => screen.getByRole("status").textContent ?? "";
+
+      act(() => vi.advanceTimersByTime(4900));
+      expect(status()).not.toContain("時間がかかっています");
+      act(() => vi.advanceTimersByTime(200));
+      expect(status()).toContain("時間がかかっています");
+
+      act(() => vi.advanceTimersByTime(60_000));
+      expect(shown()).toBe(true);
+      input.mockClear();
+      act(() => term.emitData("y"));
+      expect(input).not.toHaveBeenCalled();
+
+      await replay("a", ["a$ ls"]);
+      act(() => vi.advanceTimersByTime(200));
       expect(shown()).toBe(false);
+      expect(screen.queryByRole("status")).toBeNull();
+    });
+
+    describe("while a replay is being written", () => {
+      const hidden = (): boolean =>
+        document
+          .querySelector(".terminal-view")
+          ?.hasAttribute("data-replaying") ?? false;
+
+      /** A replay of a, received whole and not yet written. */
+      async function replaying() {
+        const t = renderSwitching();
+        vi.useFakeTimers();
+        t.term.deferWrites = true;
+        await act(async () => {
+          t.f.emitData(`${currentScreen("a", "a$ now")}history`);
+        });
+        return t;
+      }
+      type Replaying = Awaited<ReturnType<typeof replaying>>;
+      const finish = async ({ f, term }: Replaying): Promise<void> => {
+        await act(async () => {
+          f.emitData(end("a"));
+        });
+        for (let i = 0; i < 4; i++) {
+          await act(async () => {
+            term.flushWrites();
+          });
+        }
+      };
+
+      it("draws nothing of it, showing the terminal's current screen instead", async () => {
+        const t = await replaying();
+        expect(hidden()).toBe(true);
+        expect(t.shown()).toBe(true);
+        expect(t.preview().written.at(-1)).toContain("a$ now");
+
+        await finish(t);
+        expect(hidden()).toBe(false);
+        act(() => vi.advanceTimersByTime(200));
+        expect(t.shown()).toBe(false);
+      });
+
+      it("takes no typing once the wait is on screen", async () => {
+        const t = await replaying();
+        const input = vi.spyOn(t.f.session, "input");
+        act(() => vi.advanceTimersByTime(300));
+        act(() => t.term.emitData("x"));
+        expect(input).not.toHaveBeenCalled();
+      });
+
+      it("resizes once, after it, when the view was resized meanwhile", async () => {
+        const t = await replaying();
+        const resize = vi.spyOn(t.f.session, "resize");
+        for (const cols of [100, 110, 120]) {
+          fitTarget = { cols, rows: 30 };
+          act(() => void window.dispatchEvent(new Event("resize")));
+        }
+        act(() => vi.advanceTimersByTime(1000));
+        expect(resize).not.toHaveBeenCalled();
+
+        await finish(t);
+        const before = t.term.resizeCount;
+        expect([t.term.cols, t.term.rows]).toEqual([80, 24]);
+        act(() => vi.advanceTimersByTime(300));
+        expect(resize.mock.calls).toEqual([[120, 30]]);
+        expect([t.term.cols, t.term.rows]).toEqual([120, 30]);
+        expect(t.term.resizeCount).toBe(before + 1);
+      });
+
+      it("waits for a resize still under way as it ends", async () => {
+        const t = await replaying();
+        const resize = vi.spyOn(t.f.session, "resize");
+        fitTarget = { cols: 100, rows: 30 };
+        act(() => void window.dispatchEvent(new Event("resize")));
+        await finish(t);
+        for (const cols of [110, 120]) {
+          act(() => vi.advanceTimersByTime(100));
+          fitTarget = { cols, rows: 30 };
+          act(() => void window.dispatchEvent(new Event("resize")));
+        }
+        act(() => vi.advanceTimersByTime(300));
+        expect(resize.mock.calls).toEqual([[120, 30]]);
+      });
+
+      it("stays hidden when the connection is lost, until the replay after the reconnect is over", async () => {
+        const t = await replaying();
+        await act(async () => {
+          t.f.emitData(`${currentScreen("a", "a$ later")}history`);
+        });
+        act(() => vi.advanceTimersByTime(60_000));
+        expect(hidden()).toBe(true);
+        expect(t.shown()).toBe(true);
+
+        await finish(t);
+        act(() => vi.advanceTimersByTime(200));
+        expect(hidden()).toBe(false);
+        expect(t.shown()).toBe(false);
+      });
+
+      it("is handed over only once drawn again, on the latest output", async () => {
+        vi.stubGlobal("IntersectionObserver", class {});
+        const t = await replaying();
+        t.term.buffer.active.baseY = 10;
+        await finish(t);
+        act(() => vi.advanceTimersByTime(400));
+        expect(t.shown()).toBe(true);
+
+        const scrolledBefore = t.term.scrollToBottomSmoothness.length;
+        act(() => t.term.emitRender());
+        expect(t.term.scrollToBottomSmoothness.length).toBe(scrolledBefore + 1);
+        expect(t.shown()).toBe(false);
+      });
+
+      it("is handed over although never drawn, as with the window out of view", async () => {
+        vi.stubGlobal("IntersectionObserver", class {});
+        const t = await replaying();
+        await finish(t);
+        act(() => vi.advanceTimersByTime(600));
+        expect(t.shown()).toBe(false);
+      });
+
+      it("stays hidden past the end of one when another is already arriving", async () => {
+        const t = await replaying();
+        await act(async () => {
+          t.f.emitData(`${end("a")}${currentScreen("a", "a$ later")}history`);
+        });
+        for (let i = 0; i < 4; i++) {
+          await act(async () => {
+            t.term.flushWrites();
+          });
+        }
+        act(() => vi.advanceTimersByTime(1000));
+        expect(hidden()).toBe(true);
+        expect(t.shown()).toBe(true);
+        await finish(t);
+        act(() => vi.advanceTimersByTime(200));
+        expect(t.shown()).toBe(false);
+      });
+
+      it("keeps the size it is replayed at when the same terminal is selected again", async () => {
+        const f = fakeSession();
+        fitTarget = { cols: 80, rows: 24 };
+        const view = (nonce: number) => (
+          <TerminalView
+            session={f.session}
+            cockpitTerminalId="a"
+            resizeNonce={nonce}
+          />
+        );
+        const { rerender } = render(view(0));
+        await act(async () => {
+          f.emitData(`${currentScreen("a", "a$")}\x1b]7790;size;60;20\x07old`);
+        });
+        const term = MockTerminal.instances[0];
+        expect([term?.cols, term?.rows]).toEqual([60, 20]);
+        rerender(view(1));
+        expect([term?.cols, term?.rows]).toEqual([60, 20]);
+      });
+
+      it("covers it when the terminal comes into view meanwhile, timing the wait from then", async () => {
+        const f = fakeSession();
+        fitTarget = { cols: 80, rows: 24 };
+        const view = (active: boolean) => (
+          <TerminalView
+            session={f.session}
+            cockpitTerminalId="a"
+            active={active}
+          />
+        );
+        const { rerender } = render(view(false));
+        vi.useFakeTimers();
+        await act(async () => {
+          f.emitData(`${currentScreen("a", "a$")}history`);
+        });
+        expect(screen.queryByRole("status")).toBeNull();
+        rerender(view(true));
+        act(() => vi.advanceTimersByTime(300));
+        expect(screen.getByRole("status").textContent).toContain("接続中…");
+
+        rerender(view(false));
+        act(() => vi.advanceTimersByTime(600_000));
+        rerender(view(true));
+        act(() => vi.advanceTimersByTime(300));
+        expect(screen.getByRole("status").textContent).toContain("0.3s");
+      });
+
+      it("covers a terminal on screen that is replayed again, as after a reconnect", async () => {
+        const t = renderSwitching();
+        await t.replay("a", ["a$ ls"]);
+        expect(t.shown()).toBe(false);
+        await act(async () => {
+          t.f.emitData(currentScreen("a", "a$ now"));
+        });
+        expect(t.shown()).toBe(true);
+        await t.replay("a", ["a$ ls", "a$ now"]);
+        expect(t.shown()).toBe(false);
+        expect(hidden()).toBe(false);
+      });
     });
   });
 
