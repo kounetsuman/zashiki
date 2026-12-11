@@ -1,5 +1,13 @@
 import type { Terminal } from "@xterm/xterm";
 import { isUsableTerminalSize, type TerminalSize } from "@zashiki/shared";
+import {
+  cursorForPullBack,
+  isBeingRead,
+  pullBackScrollback,
+  type Repaint,
+  repeatedScrollbackRows,
+  splitRepaints,
+} from "./terminal-repaint.js";
 
 /** What the server opens every restore with (`RESTORE_CLEAR_PREFIX` in term_attach_pty.rs). */
 export const RESTORE_START = "\x1b[?1049l\x1b[H\x1b[2J\x1b[3J";
@@ -11,6 +19,8 @@ const MAX_MARKER_LENGTH = 64;
 const SCREEN_MARKER_START = `${MARKER_START}screen;`;
 /** The current-screen marker carries a whole screen, so it gets a limit of its own. */
 const MAX_SCREEN_MARKER_LENGTH = 8_000_000;
+/** How long to wait for the rest of a repaint cut across chunks. */
+const REPAINT_WAIT_MS = 50;
 const MAX_REPLAY_COLS = 2000;
 export const MAX_REPLAY_ROWS = 1000;
 
@@ -165,9 +175,14 @@ export function createReplayMarkerSplitter(): (
 }
 
 type Write = { text: string; done?: () => void };
-/** Waits for every write before it to call back, then resizes to `marker` (if any) and runs `done`. */
+/**
+ * Waits for every write before it to call back, then runs `run` (if any) and `done`. A `run` that
+ * leaves xterm's size alone is `prompt`: it runs inside that callback, so xterm goes on with what is
+ * written next without waiting for another timer.
+ */
 type Barrier = {
-  marker?: Exclude<ReplayMarker, CurrentScreenMarker>;
+  run?: () => void;
+  prompt?: boolean;
   done?: () => void;
   released?: boolean;
 };
@@ -209,10 +224,15 @@ function runAll(...fns: (() => void)[]): void {
  * Nothing empty is ever written: xterm's resize drops an empty write and everything queued after it.
  * After `dispose`, nothing more reaches `term`. `onReplayEnd` runs once a replayed history is fully
  * written and the view is back at its own size, with the Cockpit Terminal the server says it replayed.
+ * Rows a whole-screen repaint writes again are first taken out of the scrollback, except from a live
+ * terminal being read or selected from: a replay takes those out later.
  * `onCurrentScreen` gets a terminal's current screen as soon as it arrives, ahead of what is queued.
  */
 export function createReplaySizedWriter(
-  term: Pick<Terminal, "write" | "resize">,
+  term: Pick<
+    Terminal,
+    "buffer" | "cols" | "hasSelection" | "resize" | "rows" | "write"
+  >,
   ownSize: () => TerminalSize | null,
   onReplayEnd: (cockpitTerminalId?: string) => void = () => undefined,
   onCurrentScreen: (screen: CurrentScreenMarker) => void = () => undefined,
@@ -223,6 +243,75 @@ export function createReplaySizedWriter(
   let lastWrite: Write | null = null;
   let waiting: Barrier | null = null;
   let disposed = false;
+  let replaying = false;
+  let held = "";
+  const heldDones: (() => void)[] = [];
+  let heldTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const applyMarker = (
+    marker: Exclude<ReplayMarker, CurrentScreenMarker>,
+  ): void =>
+    runAll(
+      () => resize(marker),
+      () => marker.kind === "end" && onReplayEnd(marker.cockpitTerminalId),
+    );
+
+  const takeBackRepeatedRows = (repaint: Repaint, replayed: boolean): void => {
+    if (!replayed && isBeingRead(term)) return;
+    const rows = repeatedScrollbackRows(term, repaint);
+    if (rows === 0) return;
+    pending.unshift(
+      { text: cursorForPullBack(term, rows) },
+      { run: () => pullBackScrollback(term, rows) },
+    );
+  };
+
+  const addDone = (step: Step, done: () => void): void => {
+    const before = step.done;
+    step.done = () =>
+      runAll(
+        () => before?.(),
+        () => done(),
+      );
+  };
+
+  const outputSteps = (output: string, flush: boolean): Step[] => {
+    const split = splitRepaints(held + output, flush);
+    held = split.held;
+    const replayed = replaying;
+    const steps = split.parts.flatMap((part): Step[] =>
+      typeof part === "string"
+        ? [{ text: part }]
+        : [
+            { run: () => takeBackRepeatedRows(part, replayed), prompt: true },
+            { text: part.text },
+          ],
+    );
+    const last = steps.at(-1);
+    if (last) for (const done of heldDones.splice(0)) addDone(last, done);
+    if (output.includes(RESTORE_START)) replaying = true;
+    return steps;
+  };
+
+  const stopHeldTimer = (): void => {
+    if (heldTimer !== null) clearTimeout(heldTimer);
+    heldTimer = null;
+  };
+
+  const enqueue = (steps: Step[], done?: () => void): void => {
+    if (!held) stopHeldTimer();
+    else
+      heldTimer ??= setTimeout(() => {
+        heldTimer = null;
+        enqueue(outputSteps("", true));
+      }, REPAINT_WAIT_MS);
+    const last = steps.at(-1);
+    if (done && held) heldDones.push(done);
+    else if (done && last) addDone(last, done);
+    else if (done) steps.push({ done });
+    pending.push(...steps);
+    run();
+  };
 
   const resize = (marker: Exclude<ReplayMarker, CurrentScreenMarker>): void => {
     const size = marker.kind === "end" ? ownSize() : marker.size;
@@ -232,20 +321,19 @@ export function createReplaySizedWriter(
   const release = (barrier: Barrier): void => {
     if (barrier.released) return;
     barrier.released = true;
-    queueMicrotask(() => {
+    const settle = (): void => {
       if (disposed) return;
       runAll(
-        () => barrier.marker && resize(barrier.marker),
-        () =>
-          barrier.marker?.kind === "end" &&
-          onReplayEnd(barrier.marker.cockpitTerminalId),
+        () => barrier.run?.(),
         () => barrier.done?.(),
         () => {
           waiting = null;
           run();
         },
       );
-    });
+    };
+    if (barrier.prompt) settle();
+    else queueMicrotask(settle);
   };
 
   const run = (): void => {
@@ -266,7 +354,7 @@ export function createReplaySizedWriter(
         );
         continue;
       }
-      if (!step.marker && unwritten > 0 && lastWrite) {
+      if (!step.run && unwritten > 0 && lastWrite) {
         const before = lastWrite.done;
         const after = step.done;
         lastWrite.done = () =>
@@ -286,18 +374,19 @@ export function createReplaySizedWriter(
       if (disposed) return;
       const steps: Step[] = [];
       for (const part of split(chunk)) {
-        if (typeof part === "string") steps.push({ text: part });
+        if (typeof part === "string") steps.push(...outputSteps(part, false));
         else if (part.kind === "screen") runAll(() => onCurrentScreen(part));
-        else steps.push({ marker: part });
+        else {
+          steps.push(...outputSteps("", true));
+          if (part.kind === "end") replaying = false;
+          steps.push({ run: () => applyMarker(part) });
+        }
       }
-      const last = steps.at(-1);
-      if (last) last.done = done;
-      else steps.push({ done });
-      pending.push(...steps);
-      run();
+      enqueue(steps, done);
     },
     dispose() {
       disposed = true;
+      stopHeldTimer();
       pending.length = 0;
     },
   };
