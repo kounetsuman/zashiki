@@ -91,6 +91,7 @@ mod routes_hooks;
 mod routes_sessions;
 mod routes_ws;
 mod security;
+mod width_mismatch;
 mod wire_support;
 pub use app_state::{default_saves_dir, OpenFile};
 pub(crate) use app_state::now_ms;

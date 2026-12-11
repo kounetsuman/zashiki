@@ -142,6 +142,39 @@ describe("TerminalSession", () => {
     expect(sockets[0]?.handle.sent).toEqual(["ls\r"]);
   });
 
+  it("reports a width mismatch with the sizes sent so far", () => {
+    const { control, sockets, session } = setup();
+    session.start(80, 24);
+    session.resize(100, 30);
+    sockets[0]?.handlers.onOpen?.();
+    control.sendResult = false;
+    session.resize(120, 40);
+    control.sendResult = true;
+    session.resize(181, 50);
+    vi.advanceTimersByTime(250);
+    const reading = {
+      stage: "detected",
+      tried: "none",
+      viewCols: 181,
+      viewRows: 50,
+    } as const;
+    session.reportWidthMismatch(reading);
+    expect(sentOfType(control, "term.widthMismatch")).toEqual([
+      {
+        t: "term.widthMismatch",
+        termId: "term-1",
+        ...reading,
+        sizes: [
+          { step: "opened", cols: 80, rows: 24, agoMs: 250 },
+          { step: "held", cols: 100, rows: 30, agoMs: 250 },
+          { step: "sent", cols: 100, rows: 30, agoMs: 250 },
+          { step: "dropped", cols: 120, rows: 40, agoMs: 250 },
+          { step: "sent", cols: 181, rows: 50, agoMs: 250 },
+        ],
+      },
+    ]);
+  });
+
   it("notifyWritten batches ACKs and sends them at the threshold", () => {
     const { control, sockets, session } = setup({ ackThresholdChars: 100 });
     session.start(80, 24);

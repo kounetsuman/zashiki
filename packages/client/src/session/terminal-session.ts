@@ -1,4 +1,8 @@
-import type { ClientMessage } from "@zashiki/shared";
+import type {
+  ClientMessage,
+  TermSizeStep,
+  TermWidthMismatchMessage,
+} from "@zashiki/shared";
 import { tallyWrittenBytes } from "@zashiki/shared";
 
 import { reconnectDelayMs } from "../lib/backoff.js";
@@ -26,6 +30,13 @@ export interface TerminalSessionOptions {
   retryDelayMs?(attempt: number): number;
 }
 
+/** One look at a screen its program draws wider than, as the view sees it. */
+export type WidthMismatchReading = Omit<
+  TermWidthMismatchMessage,
+  "t" | "termId" | "sizes"
+>;
+
+const SIZES_KEPT = 16;
 const DEFAULT_ACK_THRESHOLD = 64 * 1024;
 /**
  * Maximum number of re-attaches of the same termId on 4404 (server still
@@ -56,6 +67,13 @@ export class TerminalSession {
   /** The cols/rows sent in the most recent term.open. Used to decide whether resize must be re-sent on attach. */
   private openedCols = 80;
   private openedRows = 24;
+  /** The sizes last sent or meant to be, oldest first, for a width mismatch report. */
+  private readonly sizes: {
+    step: TermSizeStep;
+    cols: number;
+    rows: number;
+    at: number;
+  }[] = [];
   private cockpitTerminalId: string | null = null;
   private termId: string | null = null;
   private socket: TermSocketHandle | null = null;
@@ -185,7 +203,34 @@ export class TerminalSession {
         cols,
         rows,
       });
+    } else {
+      this.noteSize("held", cols, rows);
     }
+  }
+
+  reportWidthMismatch(reading: WidthMismatchReading): void {
+    if (this.termId === null) return;
+    const now = Date.now();
+    this.options.control.send({
+      t: "term.widthMismatch",
+      termId: this.termId,
+      ...reading,
+      sizes: this.sizes.map(({ at, ...size }) => ({
+        ...size,
+        agoMs: Math.max(0, now - at),
+      })),
+    });
+  }
+
+  private noteSize(step: TermSizeStep, cols: number, rows: number): void {
+    const at = Date.now();
+    const last = this.sizes.at(-1);
+    if (last?.step === step && last.cols === cols && last.rows === rows) {
+      last.at = at;
+      return;
+    }
+    this.sizes.push({ step, cols, rows, at });
+    if (this.sizes.length > SIZES_KEPT) this.sizes.shift();
   }
 
   /**
@@ -216,7 +261,9 @@ export class TerminalSession {
   private sendViewState(
     msg: Extract<ClientMessage, { t: "term.resize" }>,
   ): void {
-    if (!this.options.control.send(msg)) this.viewStateUnsynced = true;
+    const sent = this.options.control.send(msg);
+    if (!sent) this.viewStateUnsynced = true;
+    this.noteSize(sent ? "sent" : "dropped", msg.cols, msg.rows);
   }
 
   private resyncViewState(): void {
@@ -319,6 +366,7 @@ export class TerminalSession {
       this.setStatus("waiting-control");
       return;
     }
+    this.noteSize("opened", this.cols, this.rows);
     this.connectSocket(termId);
   }
 

@@ -457,6 +457,44 @@ fn is_false(b: &bool) -> bool {
     !*b
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WidthMismatchStage {
+    Detected,
+    Recovered,
+    Unfixed,
+}
+
+/// The last thing the client tried against the mismatch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WidthMismatchTried {
+    None,
+    Resize,
+    Redraw,
+}
+
+/// What became of a size the client had for a terminal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TermSizeStep {
+    Opened,
+    Sent,
+    /// Not sent, as the terminal was not attached yet.
+    Held,
+    /// Refused by the control connection.
+    Dropped,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SentTermSize {
+    pub step: TermSizeStep,
+    pub cols: u32,
+    pub rows: u32,
+    pub ago_ms: u64,
+}
+
 /// Control messages from client to server (discriminated by `t`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "t")]
@@ -482,6 +520,18 @@ pub enum ClientMessage {
     /// Flow-control ACK. `bytes` is the amount xterm.js has finished writing (in UTF-16 code units).
     #[serde(rename = "term.ack", rename_all = "camelCase")]
     TermAck { term_id: String, bytes: u64 },
+    /// A terminal's program draws wider than its view, or has stopped doing so. Logged to find out why.
+    #[serde(rename = "term.widthMismatch", rename_all = "camelCase")]
+    TermWidthMismatch {
+        term_id: String,
+        stage: WidthMismatchStage,
+        tried: WidthMismatchTried,
+        view_cols: u32,
+        view_rows: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        fit_cols: Option<u32>,
+        sizes: Vec<SentTermSize>,
+    },
     #[serde(rename = "cockpitTerminal.new", rename_all = "camelCase")]
     CockpitTerminalNew {
         org: String,
@@ -1201,6 +1251,23 @@ mod tests {
                 ClientMessage::TermSelect {
                     term_id: "t1".into(),
                     cockpit_terminal_id: "@2".into(),
+                },
+            ),
+            (
+                r#"{"t":"term.widthMismatch","termId":"t1","stage":"detected","tried":"none","viewCols":181,"viewRows":50,"fitCols":181,"sizes":[{"step":"sent","cols":181,"rows":50,"agoMs":1200}]}"#,
+                ClientMessage::TermWidthMismatch {
+                    term_id: "t1".into(),
+                    stage: WidthMismatchStage::Detected,
+                    tried: WidthMismatchTried::None,
+                    view_cols: 181,
+                    view_rows: 50,
+                    fit_cols: Some(181),
+                    sizes: vec![SentTermSize {
+                        step: TermSizeStep::Sent,
+                        cols: 181,
+                        rows: 50,
+                        ago_ms: 1200,
+                    }],
                 },
             ),
             (
