@@ -5,36 +5,10 @@ import {
   attachImeInputLog,
   IME_INPUT_LOG_STORAGE_KEY,
   IME_INPUT_LOG_VALUE_TAIL,
-  ImeInputLog,
   type ImeInputLogEntry,
   isImeInputLogEnabled,
+  setImeInputLogEnabled,
 } from "./ime-input-log.js";
-
-const entry = (event: string): ImeInputLogEntry => ({
-  at: "2026-12-02T00:00:00.000Z",
-  event,
-  valueLength: 0,
-  valueTail: "",
-  selectionStart: 0,
-  selectionEnd: 0,
-});
-
-describe("ImeInputLog", () => {
-  it("keeps entries in the order they were recorded", () => {
-    const log = new ImeInputLog(3);
-    log.record(entry("keydown"));
-    log.record(entry("input"));
-    expect(log.entries().map((e) => e.event)).toEqual(["keydown", "input"]);
-  });
-
-  it("drops the oldest entries beyond its capacity", () => {
-    const log = new ImeInputLog(2);
-    log.record(entry("a"));
-    log.record(entry("b"));
-    log.record(entry("c"));
-    expect(log.entries().map((e) => e.event)).toEqual(["b", "c"]);
-  });
-});
 
 describe("isImeInputLogEnabled", () => {
   it("is on only when the stored value is exactly on", () => {
@@ -66,10 +40,28 @@ describe("isImeInputLogEnabled", () => {
   });
 });
 
+describe("setImeInputLogEnabled", () => {
+  it("turns the record on and off, and survives a storage that refuses", () => {
+    const enabled = () => isImeInputLogEnabled(window.localStorage);
+    setImeInputLogEnabled(window.localStorage, true);
+    expect(enabled()).toBe(true);
+    setImeInputLogEnabled(window.localStorage, false);
+    expect(enabled()).toBe(false);
+    const refusing = {
+      setItem: () => {
+        throw new Error("full");
+      },
+      removeItem: () => undefined,
+    };
+    expect(() => setImeInputLogEnabled(refusing, true)).not.toThrow();
+  });
+});
+
 describe("attachImeInputLog", () => {
   let root: HTMLDivElement;
   let textarea: HTMLTextAreaElement;
-  let log: ImeInputLog;
+  let log: { input(entry: ImeInputLogEntry): void };
+  let entries: ImeInputLogEntry[];
   let enabled: boolean;
   const now = () => new Date("2026-12-02T05:42:52.000Z");
 
@@ -77,7 +69,8 @@ describe("attachImeInputLog", () => {
     root = document.createElement("div");
     textarea = document.createElement("textarea");
     root.append(textarea);
-    log = new ImeInputLog();
+    entries = [];
+    log = { input: (entry) => entries.push(entry) };
     enabled = true;
   });
 
@@ -90,7 +83,7 @@ describe("attachImeInputLog", () => {
     textarea.dispatchEvent(
       new KeyboardEvent("keydown", { key: "a", keyCode: 229 }),
     );
-    expect(log.entries()).toEqual([
+    expect(entries).toEqual([
       {
         at: "2026-12-02T05:42:52.000Z",
         event: "keydown",
@@ -114,7 +107,7 @@ describe("attachImeInputLog", () => {
       new InputEvent("input", { inputType: "insertText", data: "a" }),
     );
     expect(
-      log.entries().map(({ event, data, inputType }) => ({
+      entries.map(({ event, data, inputType }) => ({
         event,
         data,
         inputType,
@@ -128,7 +121,7 @@ describe("attachImeInputLog", () => {
   it("records what the terminal sent", () => {
     const { recordSent } = attach();
     recordSent("できたけどappr");
-    expect(log.entries()[0]).toMatchObject({
+    expect(entries[0]).toMatchObject({
       event: "sent",
       data: "できたけどappr",
       dataLength: 9,
@@ -138,7 +131,7 @@ describe("attachImeInputLog", () => {
   it("keeps only the tail of a long send, with its full length", () => {
     const { recordSent } = attach();
     recordSent(`${"x".repeat(IME_INPUT_LOG_VALUE_TAIL)}tail`);
-    const [recorded] = log.entries();
+    const [recorded] = entries;
     expect(recorded?.dataLength).toBe(IME_INPUT_LOG_VALUE_TAIL + 4);
     expect(recorded?.data).toHaveLength(IME_INPUT_LOG_VALUE_TAIL);
     expect(recorded?.data?.endsWith("tail")).toBe(true);
@@ -149,13 +142,13 @@ describe("attachImeInputLog", () => {
     textarea.addEventListener("keydown", () => send("\r"), true);
     send = attach().recordSent;
     textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
-    expect(log.entries().map((e) => e.event)).toEqual(["keydown", "sent"]);
+    expect(entries.map((e) => e.event)).toEqual(["keydown", "sent"]);
   });
 
   it("records keypress, which carries ordinary printable keys", () => {
     attach();
     textarea.dispatchEvent(new KeyboardEvent("keypress", { key: "a" }));
-    expect(log.entries().map((e) => e.event)).toEqual(["keypress"]);
+    expect(entries.map((e) => e.event)).toEqual(["keypress"]);
   });
 
   it("ignores events aimed at other elements under the same root", () => {
@@ -163,14 +156,14 @@ describe("attachImeInputLog", () => {
     const other = document.createElement("input");
     root.append(other);
     other.dispatchEvent(new KeyboardEvent("keydown", { key: "a" }));
-    expect(log.entries()).toEqual([]);
+    expect(entries).toEqual([]);
   });
 
   it("keeps only the tail of a long textarea, with its full length", () => {
     attach();
     textarea.value = `${"あ".repeat(IME_INPUT_LOG_VALUE_TAIL)}tail`;
     textarea.dispatchEvent(new KeyboardEvent("keyup", { key: "l" }));
-    const [recorded] = log.entries();
+    const [recorded] = entries;
     expect(recorded?.valueLength).toBe(IME_INPUT_LOG_VALUE_TAIL + 4);
     expect(recorded?.valueTail).toHaveLength(IME_INPUT_LOG_VALUE_TAIL);
     expect(recorded?.valueTail.endsWith("tail")).toBe(true);
@@ -181,16 +174,16 @@ describe("attachImeInputLog", () => {
     enabled = false;
     textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "a" }));
     recordSent("a");
-    expect(log.entries()).toEqual([]);
+    expect(entries).toEqual([]);
     enabled = true;
     recordSent("b");
-    expect(log.entries()).toHaveLength(1);
+    expect(entries).toHaveLength(1);
   });
 
   it("stops recording once detached", () => {
     const { detach } = attach();
     detach();
     textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "a" }));
-    expect(log.entries()).toEqual([]);
+    expect(entries).toEqual([]);
   });
 });

@@ -12,17 +12,18 @@ import {
   useMemo,
   useRef,
 } from "react";
+import { BlankTerminalWatch, isBlank } from "../lib/blank-terminal.js";
 import { openInBrowser } from "../lib/browser-links.js";
 import {
   createClaudeExitGuard,
   type ExitKey,
 } from "../lib/claude-exit-guard.js";
+import { clientLog } from "../lib/client-log.js";
 import { stripFocusReports } from "../lib/focus-report.js";
 import {
   attachImeInputLog,
-  ImeInputLog,
-  type ImeInputLogEntry,
   isImeInputLogEnabled,
+  readLocalStorage,
 } from "../lib/ime-input-log.js";
 import {
   dropCompositionEndWithoutStart,
@@ -47,6 +48,11 @@ import {
   trackLinkTargets,
 } from "../lib/terminal-links.js";
 import {
+  type OpeningCause,
+  TerminalOpenLog,
+  takeSwitchTime,
+} from "../lib/terminal-open-log.js";
+import {
   createReplaySizedWriter,
   RESTORE_START,
 } from "../lib/terminal-replay-size.js";
@@ -68,23 +74,6 @@ import type { PastScreenWiring } from "./usePastScreen.js";
 import type { SwitchPreviewWiring } from "./useSwitchPreview.js";
 import type { XtermRenderer } from "./xterm-renderer.js";
 import { loadWebglRenderer } from "./xterm-webgl.js";
-
-declare global {
-  interface Window {
-    /** Read from DevTools when reporting an IME input bug (see the client README). */
-    zkImeInputLog?: () => ImeInputLogEntry[];
-  }
-}
-
-const imeInputLog = new ImeInputLog();
-
-function readLocalStorage(): Storage | null {
-  try {
-    return window.localStorage;
-  } catch {
-    return null;
-  }
-}
 
 const COPY_DEBOUNCE_MS = 200;
 /** How long after a replay ends to wait for the server's redraw of the current screen. */
@@ -229,6 +218,7 @@ export function useXtermTerminal({
   );
   /** Replays received but not yet written to their end: the shared xterm is about to hold another history. */
   const replaysInFlight = useRef(0);
+  const openLogRef = useRef<TerminalOpenLog | null>(null);
 
   // Under WKWebView the DOM renderer intermittently drops the first paint on attach (rows exist but
   // stay empty while the buffer holds the content, and a later resize does not reliably repaint); the
@@ -271,6 +261,47 @@ export function useXtermTerminal({
     searchRef.current = search;
     const offResults = search.onDidChangeResults(setFindResults);
     term.open(el);
+    const openLog = new TerminalOpenLog(term, (entry) =>
+      clientLog.report(entry),
+    );
+    const beginUnasked = (
+      cause: OpeningCause,
+      since: number,
+      keptLive: boolean,
+    ): void => {
+      const shown = shownCockpitTerminalId.current;
+      if (shown === null || openLog.isMeasuring()) return;
+      openLog.begin(
+        { opId: crypto.randomUUID(), cockpitTerminalId: shown, cause, since },
+        { keptLive },
+      );
+    };
+    const blankWatch = new BlankTerminalWatch({
+      isBlank: () =>
+        activeRef.current && !document.hidden
+          ? isBlank(term.buffer.active)
+          : null,
+      found: (writtenChars) => {
+        const shown = shownCockpitTerminalId.current;
+        if (shown === null) return;
+        clientLog.report({
+          kind: "blankTerminal",
+          cockpitTerminalId: shown,
+          cols: term.cols,
+          rows: term.rows,
+          writtenChars,
+          replaying: replaysInFlight.current > 0,
+        });
+      },
+    });
+    const offOpening = session.onOpening?.({
+      begun: (opening) => {
+        blankWatch.rebuilt();
+        openLog.begin(opening);
+      },
+      ended: (outcome) => openLog.end(outcome),
+    });
+    openLogRef.current = openLog;
 
     if (rendererRef.current === "webgl") enableWebgl(term);
     const detachPastePreview = pastePreview.attach(term);
@@ -278,10 +309,9 @@ export function useXtermTerminal({
       restoreRef.current = null;
       if (replaysInFlight.current > 0) followLatest = true;
     });
-    window.zkImeInputLog = () => imeInputLog.entries();
     const imeInputRecorder =
       term.element && term.textarea
-        ? attachImeInputLog(term.element, term.textarea, imeInputLog, () =>
+        ? attachImeInputLog(term.element, term.textarea, clientLog, () =>
             isImeInputLogEnabled(readLocalStorage()),
           )
         : null;
@@ -523,8 +553,16 @@ export function useXtermTerminal({
       const shown = shownCockpitTerminalId.current;
       if (replayHidden && shown !== null) switchPreview.coverReplay(shown);
       switchPreview.returned();
+      blankWatch.rebuilt();
+      const drawnLive =
+        shown !== null &&
+        replaysInFlight.current === 0 &&
+        replayedCockpitTerminalId.current === shown &&
+        !openLog.isMeasuring();
+      if (drawnLive) beginUnasked("switch", takeSwitchTime(shown), true);
       const fitOnDraw = term.onRender(() => {
         fitOnDraw.dispose();
+        if (drawnLive) openLog.end("shown");
         applySize();
       });
       if (started) reassertSize();
@@ -607,6 +645,7 @@ export function useXtermTerminal({
     const settleRedraw = (): void => {
       if (redrawTimer !== null) clearTimeout(redrawTimer);
       redrawTimer = null;
+      openLog.settled();
       if (drawnAgain !== null) {
         redraw = "drawing";
         return;
@@ -614,6 +653,7 @@ export function useXtermTerminal({
       redraw = "none";
       if (redrawFor === shownCockpitTerminalId.current) {
         switchPreview.replayReady();
+        openLog.end("shown");
       }
     };
     let cellsReportedAt = Number.NEGATIVE_INFINITY;
@@ -652,6 +692,7 @@ export function useXtermTerminal({
       ) {
         return;
       }
+      openLog.replayEnded();
       const restore = restoreRef.current;
       // The line left at had nothing below it yet: there is no newer output to hold the view above.
       if (restore && term.buffer.active.baseY <= restore.line) {
@@ -664,8 +705,22 @@ export function useXtermTerminal({
       if (redrawTimer !== null) clearTimeout(redrawTimer);
       redrawTimer = setTimeout(settleRedraw, REDRAW_SETTLE_MS);
     };
+    const measuredTerm: Parameters<typeof createReplaySizedWriter>[0] = {
+      get buffer() {
+        return term.buffer;
+      },
+      get cols() {
+        return term.cols;
+      },
+      get rows() {
+        return term.rows;
+      },
+      hasSelection: () => term.hasSelection(),
+      resize: (cols, rows) => openLog.resize(() => term.resize(cols, rows)),
+      write: (data, done) => term.write(data, done),
+    };
     const writeOutput = createReplaySizedWriter(
-      term,
+      measuredTerm,
       () => (started ? { cols: lastCols, rows: lastRows } : null),
       onReplayEnd,
       (screen) => {
@@ -678,9 +733,17 @@ export function useXtermTerminal({
       () => {
         replaysInFlight.current += 1;
       },
+      () => openLog.pulledBack(),
     );
     const offData = session.onData((chunk) => {
-      if (chunk.includes(RESTORE_START)) {
+      const replayStarts = chunk.includes(RESTORE_START);
+      if (replayStarts) {
+        beginUnasked("historyReplaced", performance.now(), false);
+        blankWatch.rebuilt();
+      }
+      openLog.received(chunk.length, replayStarts);
+      blankWatch.received(chunk);
+      if (replayStarts) {
         if (redrawTimer !== null) clearTimeout(redrawTimer);
         redrawTimer = null;
         redraw = "none";
@@ -767,6 +830,10 @@ export function useXtermTerminal({
       observer?.disconnect();
       window.removeEventListener("resize", applySize);
       offData();
+      offOpening?.();
+      openLog.dispose();
+      openLogRef.current = null;
+      blankWatch.dispose();
       offResults.dispose();
       detachPastePreview();
       detachPastScreen();
@@ -843,13 +910,11 @@ export function useXtermTerminal({
       if (line === null) lines.delete(left);
       else lines.set(left, line);
     }
-    switchPreview.switched(
-      left,
-      cockpitTerminalId,
-      showsLeftLive,
+    const holdsTarget =
       replaysInFlight.current === 0 &&
-        replayedCockpitTerminalId.current === cockpitTerminalId,
-    );
+      replayedCockpitTerminalId.current === cockpitTerminalId;
+    switchPreview.switched(left, cockpitTerminalId, showsLeftLive, holdsTarget);
+    if (holdsTarget) openLogRef.current?.end("shown");
     const line = lines.get(cockpitTerminalId);
     restoreRef.current =
       line === undefined
@@ -887,6 +952,7 @@ export function useXtermTerminal({
     if (active === wasActive.current) return;
     wasActive.current = active;
     if (active) activateRef.current();
+    else openLogRef.current?.end("left");
   }, [active]);
 
   useEffect(() => {

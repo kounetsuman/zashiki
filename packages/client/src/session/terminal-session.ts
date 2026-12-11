@@ -6,6 +6,7 @@ import type {
 import { tallyWrittenBytes } from "@zashiki/shared";
 
 import { reconnectDelayMs } from "../lib/backoff.js";
+import type { Opening, OpeningListener } from "../lib/terminal-open-log.js";
 import type { ControlLike } from "../ws/control.js";
 import type { TermSocketHandle, TermSocketHandlers } from "../ws/term.js";
 
@@ -28,6 +29,10 @@ export interface TerminalSessionOptions {
   /** Accumulate this many written chars from xterm.js before sending term.ack. */
   ackThresholdChars?: number;
   retryDelayMs?(attempt: number): number;
+  /** An id for each opening of a terminal, for the logs. Omitted, openings are not logged. */
+  generateOpId?(): string;
+  /** Why the first opening happens: `keepLive` for a terminal made ready in the background. */
+  firstOpeningCause?: "first" | "keepLive";
 }
 
 /** One look at a screen its program draws wider than, as the view sees it. */
@@ -88,6 +93,10 @@ export class TerminalSession {
   private suspended = false;
   /** Control went down while a term was held, or refused a send, so a resize may never have reached the server. */
   private viewStateUnsynced = false;
+  /** The opening under way, until the connection it was asked on is lost. */
+  private opening: Opening | null = null;
+  private openedBefore = false;
+  private readonly openingListeners = new Set<OpeningListener>();
   private readonly dataListeners = new Set<(data: string) => void>();
   private readonly statusListeners = new Set<(s: TermAttachStatus) => void>();
 
@@ -141,6 +150,37 @@ export class TerminalSession {
     return () => this.dataListeners.delete(fn);
   }
 
+  /** Told of each opening of a terminal, starting with the one under way. */
+  onOpening(listener: OpeningListener): () => void {
+    this.openingListeners.add(listener);
+    if (this.opening) listener.begun(this.opening);
+    return () => this.openingListeners.delete(listener);
+  }
+
+  private beginOpening(reopened: boolean): void {
+    const { cockpitTerminalId } = this;
+    if (cockpitTerminalId === null || this.suspended) return;
+    const opId = this.options.generateOpId?.();
+    if (opId === undefined) return;
+    const again = reopened ? "reconnect" : "switch";
+    this.opening = {
+      opId,
+      cockpitTerminalId,
+      cause: this.openedBefore
+        ? again
+        : (this.options.firstOpeningCause ?? "first"),
+      since: performance.now(),
+    };
+    this.openedBefore = true;
+    for (const listener of this.openingListeners) listener.begun(this.opening);
+  }
+
+  private endOpening(outcome: "left" | "disconnected"): void {
+    if (this.opening === null) return;
+    this.opening = null;
+    for (const listener of this.openingListeners) listener.ended(outcome);
+  }
+
   onStatus(fn: (s: TermAttachStatus) => void): () => void {
     this.statusListeners.add(fn);
     return () => this.statusListeners.delete(fn);
@@ -164,6 +204,7 @@ export class TerminalSession {
   suspend(): void {
     if (this.status === "disposed" || this.suspended) return;
     this.suspended = true;
+    this.endOpening("left");
     if (this.retryTimer) {
       clearTimeout(this.retryTimer);
       this.retryTimer = null;
@@ -241,8 +282,9 @@ export class TerminalSession {
   select(cockpitTerminalId: string): void {
     const switched = cockpitTerminalId !== this.cockpitTerminalId;
     this.cockpitTerminalId = cockpitTerminalId;
+    if (switched) this.beginOpening(false);
     if (switched && this.retryTimer && this.retryReopens) {
-      this.reconnect();
+      this.reopen();
       return;
     }
     if (this.termId && this.status === "attached") {
@@ -250,8 +292,13 @@ export class TerminalSession {
         t: "term.select",
         termId: this.termId,
         cockpitTerminalId,
+        ...(switched ? this.openingId() : {}),
       });
     }
+  }
+
+  private openingId(): { opId?: string } {
+    return this.opening ? { opId: this.opening.opId } : {};
   }
 
   /**
@@ -289,6 +336,11 @@ export class TerminalSession {
    * currently visible cockpitTerminalId.
    */
   reconnect(): void {
+    this.endOpening("disconnected");
+    this.reopen();
+  }
+
+  private reopen(): void {
     if (this.status === "disposed" || !this.started) return;
     if (this.retryTimer) {
       clearTimeout(this.retryTimer);
@@ -308,6 +360,7 @@ export class TerminalSession {
   retryLostTerm(): void {
     if (this.status === "disposed" || !this.started || this.suspended) return;
     if (this.retryTimer) return;
+    this.endOpening("disconnected");
     const socket = this.socket;
     this.socket = null;
     socket?.close();
@@ -318,6 +371,7 @@ export class TerminalSession {
   dispose(): void {
     if (this.status === "disposed") return;
     this.offControlStatus();
+    this.endOpening("left");
     if (this.retryTimer) {
       clearTimeout(this.retryTimer);
       this.retryTimer = null;
@@ -339,6 +393,7 @@ export class TerminalSession {
 
   private tryOpen(): void {
     if (this.status === "disposed" || this.suspended) return;
+    if (this.opening === null) this.beginOpening(true);
     if (this.options.control.getStatus() !== "open") {
       this.setStatus("waiting-control");
       return;
@@ -361,6 +416,7 @@ export class TerminalSession {
         : {}),
       cols: this.cols,
       rows: this.rows,
+      ...this.openingId(),
     });
     if (!sent) {
       this.setStatus("waiting-control");
@@ -400,6 +456,7 @@ export class TerminalSession {
             t: "term.select",
             termId,
             cockpitTerminalId: this.cockpitTerminalId,
+            ...this.openingId(),
           });
         }
       },
@@ -422,7 +479,10 @@ export class TerminalSession {
         // screen, etc.) lingers. Clear the visible screen so it isn't shown while
         // waiting to reconnect. For an immediate 4404 re-attach, the PTY is still
         // alive, so keep the display valid.
-        if (!reattach) this.clearScreen();
+        if (!reattach) {
+          this.endOpening("disconnected");
+          this.clearScreen();
+        }
         this.scheduleRetry(reattach ? termId : null);
       },
     });

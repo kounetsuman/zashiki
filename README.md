@@ -92,6 +92,23 @@ pnpm -F @zashiki/desktop dev         # dev launch (Tauri shell)
 
 - The distributed `.app` bundling story (externalBin) is a work in progress.
 
+## Logs
+
+The app logs to `~/Library/Logs/zashiki/`, on this machine only. A log that reaches its maximum size (Settings → Development mode, 10 MB by default) is compressed and a new one is started; three older ones are kept.
+
+| File | Holds |
+|--|--|
+| `server.log` | Errors, and starts and stops |
+| `operations.log` | How long things took, one JSON object per line |
+| `input.log` | Text typed into terminals, only while "Record typed input" is on |
+| `shell.log`, `update.log` | [Quitting](./apps/desktop/README.md#quit-log-shelllog) and [updating](./apps/desktop/README.md#in-app-update-direct-dmg-swap) the app; these start anew at 1 MB, keeping one older file |
+
+To list the ten slowest openings of a terminal:
+
+```sh
+jq -s 'map(select(.op == "terminal.open" and .side == "client")) | sort_by(-.totalMs) | .[:10]' ~/Library/Logs/zashiki/operations.log
+```
+
 ## Uninstall
 
 ```sh

@@ -16,6 +16,7 @@ import { createFsApi } from "./api/fs.js";
 import { createGitApi } from "./api/git.js";
 import { createReposApi } from "./api/repos.js";
 import i18n from "./i18n/index.js";
+import { clientLog, reportUncaughtErrors } from "./lib/client-log.js";
 import {
   createTauriPopOutApi,
   popOutCockpitTerminalId,
@@ -69,11 +70,15 @@ if (token === null) {
   // In development, connect from Vite (:5173) to the server on a different port
   const base = serverBase();
   const control = new ControlClient({ url: controlWsUrl(base, token) });
+  reportUncaughtErrors(window);
+  clientLog.connect(control);
   control.connect();
+  const generateOpId = () => crypto.randomUUID();
   const terminalSession = new TerminalSession({
     control,
     openTermSocket: (termId, handlers) =>
       openTermSocket(termWsUrl(base, termId, token), handlers),
+    generateOpId,
   });
   const popOut = popOutSupported()
     ? createTauriPopOutApi((id) => popOutUrl(window.location, id, token))
@@ -143,6 +148,8 @@ if (token === null) {
                   control,
                   openTermSocket: (termId, handlers) =>
                     openTermSocket(termWsUrl(base, termId, token), handlers),
+                  generateOpId,
+                  firstOpeningCause: "keepLive",
                 })
               }
             />

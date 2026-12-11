@@ -1,5 +1,4 @@
 export const IME_INPUT_LOG_STORAGE_KEY = "zk.imeInputLog";
-export const IME_INPUT_LOG_CAPACITY = 500;
 export const IME_INPUT_LOG_VALUE_TAIL = 200;
 
 const TEXTAREA_EVENTS = [
@@ -28,19 +27,11 @@ export interface ImeInputLogEntry {
   selectionEnd: number | null;
 }
 
-/** Keeps the most recent entries, dropping the oldest once `capacity` is reached. */
-export class ImeInputLog {
-  private readonly buffer: ImeInputLogEntry[] = [];
-
-  constructor(private readonly capacity = IME_INPUT_LOG_CAPACITY) {}
-
-  record(entry: ImeInputLogEntry): void {
-    this.buffer.push(entry);
-    if (this.buffer.length > this.capacity) this.buffer.shift();
-  }
-
-  entries(): ImeInputLogEntry[] {
-    return [...this.buffer];
+export function readLocalStorage(): Storage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
   }
 }
 
@@ -54,15 +45,29 @@ export function isImeInputLogEnabled(
   }
 }
 
+export function setImeInputLogEnabled(
+  storage: Pick<Storage, "removeItem" | "setItem"> | null,
+  enabled: boolean,
+): void {
+  try {
+    if (enabled) storage?.setItem(IME_INPUT_LOG_STORAGE_KEY, "on");
+    else storage?.removeItem(IME_INPUT_LOG_STORAGE_KEY);
+  } catch {
+    // Left as it was: the switch reads back what is stored.
+  }
+}
+
 function describeEvent(ev: Event): Partial<ImeInputLogEntry> {
   if (ev instanceof KeyboardEvent) {
     return { key: ev.key, keyCode: ev.keyCode, isComposing: ev.isComposing };
   }
-  if (ev instanceof CompositionEvent) return { data: ev.data };
+  if (ev instanceof CompositionEvent) {
+    return { data: ev.data.slice(-IME_INPUT_LOG_VALUE_TAIL) };
+  }
   if (ev instanceof InputEvent) {
     return {
       inputType: ev.inputType,
-      data: ev.data,
+      data: ev.data?.slice(-IME_INPUT_LOG_VALUE_TAIL) ?? null,
       isComposing: ev.isComposing,
     };
   }
@@ -79,13 +84,13 @@ function describeEvent(ev: Event): Partial<ImeInputLogEntry> {
 export function attachImeInputLog(
   root: HTMLElement,
   textarea: HTMLTextAreaElement,
-  log: ImeInputLog,
+  log: { input(entry: ImeInputLogEntry): void },
   isEnabled: () => boolean,
   now: () => Date = () => new Date(),
 ): { recordSent(data: string): void; detach(): void } {
   const record = (event: string, detail: Partial<ImeInputLogEntry>): void => {
     if (!isEnabled()) return;
-    log.record({
+    log.input({
       at: now().toISOString(),
       event,
       ...detail,

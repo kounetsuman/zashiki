@@ -228,7 +228,8 @@ function runAll(...fns: (() => void)[]): void {
  * terminal being read or selected from: a replay takes those out later.
  * `onCurrentScreen` gets a terminal's current screen as soon as it arrives, ahead of what is queued.
  * `onReplayStart` runs as a replay starts arriving, once per `onReplayEnd`: one starting before the last
- * one's end arrived (the connection was lost) takes its place.
+ * one's end arrived (the connection was lost) takes its place. `onPullBack` runs before rows a
+ * repaint repeats are taken out of the scrollback.
  */
 export function createReplaySizedWriter(
   term: Pick<
@@ -239,6 +240,7 @@ export function createReplaySizedWriter(
   onReplayEnd: (cockpitTerminalId?: string) => void = () => undefined,
   onCurrentScreen: (screen: CurrentScreenMarker) => void = () => undefined,
   onReplayStart: () => void = () => undefined,
+  onPullBack: () => void = () => undefined,
 ): { write(chunk: string, done: () => void): void; dispose(): void } {
   const split = createReplayMarkerSplitter();
   const pending: Step[] = [];
@@ -266,7 +268,12 @@ export function createReplaySizedWriter(
     if (rows === 0) return;
     pending.unshift(
       { text: cursorForPullBack(term, rows) },
-      { run: () => pullBackScrollback(term, rows) },
+      {
+        run: () => {
+          onPullBack();
+          pullBackScrollback(term, rows);
+        },
+      },
     );
   };
 
