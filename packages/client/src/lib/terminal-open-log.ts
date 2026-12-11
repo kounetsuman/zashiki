@@ -160,8 +160,9 @@ export class TerminalOpenLog {
     }
   }
 
-  pulledBack(): void {
+  pullBack(run: () => void): void {
     if (this.measuring) this.measuring.pullBacks += 1;
+    this.resize(run);
   }
 
   replayEnded(): void {

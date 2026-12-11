@@ -36,6 +36,7 @@ import type {
 } from "./lib/notify.js";
 import { ONBOARDING_SEEN_KEY } from "./lib/onboarding.js";
 import type { PopOutApi } from "./lib/pop-out.js";
+import { DRAWN_AFTER_REPLAY_MS } from "./ui/useDrawnTerminal.js";
 import type { ControlStatus } from "./ws/control.js";
 
 // To guard the focusNonce wiring (store -> App -> TerminalView.props) at the App level,
@@ -43,6 +44,7 @@ import type { ControlStatus } from "./ws/control.js";
 const keptViews = vi.hoisted(
   () => new Map<string, { onLive(): void; onCells(cells: number): void }>(),
 );
+const mainView = vi.hoisted(() => ({ onLive: (): void => undefined }));
 const crashingKeptViews = vi.hoisted(() => new Set<string>());
 vi.mock("./ui/TerminalView.js", () => ({
   TerminalView: ({
@@ -62,13 +64,15 @@ vi.mock("./ui/TerminalView.js", () => ({
       if (crashingKeptViews.has(cockpitTerminalId))
         throw new Error("kept view crashed");
       keptViews.set(cockpitTerminalId, { onLive, onCells });
+    } else if (onLive) {
+      mainView.onLive = onLive;
     }
     return (
       <div
         data-testid="terminal-view"
         data-focus-nonce={focusNonce ?? 0}
         data-active={String(active ?? true)}
-        data-kept={onLive ? cockpitTerminalId : undefined}
+        data-kept={onCells ? cockpitTerminalId : undefined}
       />
     );
   },
@@ -2083,6 +2087,20 @@ describe("App dashboard on launch", () => {
 });
 
 describe("App terminals kept live", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** The main terminal finishes replaying the terminal it holds, and has been drawn. */
+  const drawMain = (): void =>
+    act(() => {
+      mainView.onLive();
+      vi.advanceTimersByTime(DRAWN_AFTER_REPLAY_MS);
+    });
+
   function renderKeeping(popOut?: PopOutApi) {
     keptViews.clear();
     const control = createFakeAppControl();
@@ -2125,9 +2143,22 @@ describe("App terminals kept live", () => {
     );
     const views = () => screen.getAllByTestId("terminal-view");
     const shownView = () => views().find((v) => v.dataset.active === "true");
-    const switchTo = (row: RegExp) =>
+    const select = (row: RegExp) =>
       fireEvent.doubleClick(inList().getByRole("button", { name: row }));
-    return { ...fake, control, liveSessions, views, shownView, switchTo };
+    const switchTo = (row: RegExp) => {
+      select(row);
+      drawMain();
+    };
+    drawMain();
+    return {
+      ...fake,
+      control,
+      liveSessions,
+      views,
+      shownView,
+      select,
+      switchTo,
+    };
   }
 
   it("keeps each terminal shown attached on a session of its own", () => {
@@ -2139,6 +2170,55 @@ describe("App terminals kept live", () => {
       "@1",
       "@2",
     ]);
+  });
+
+  it("attaches a terminal's own session only once the main terminal shows it", () => {
+    const t = renderKeeping();
+    const attached = () => t.liveSessions.map((s) => s.selected);
+    t.select(ROW_TANGO);
+    act(() => vi.advanceTimersByTime(10 * DRAWN_AFTER_REPLAY_MS));
+    expect(attached()).toEqual(["@1"]);
+
+    act(() => {
+      mainView.onLive();
+      vi.advanceTimersByTime(DRAWN_AFTER_REPLAY_MS - 1);
+    });
+    expect(attached()).toEqual(["@1"]);
+    act(() => vi.advanceTimersByTime(1));
+    expect(attached()).toEqual(["@1", "@2"]);
+  });
+
+  it("waits again for a terminal left before it was shown", () => {
+    const t = renderKeeping();
+    t.select(ROW_TANGO);
+    act(() => {
+      mainView.onLive();
+      vi.advanceTimersByTime(DRAWN_AFTER_REPLAY_MS / 2);
+    });
+    t.select(ROW_ZASHIKI);
+    t.select(ROW_TANGO);
+    act(() => vi.advanceTimersByTime(10 * DRAWN_AFTER_REPLAY_MS));
+    expect(t.liveSessions.map((s) => s.selected)).toEqual(["@1"]);
+  });
+
+  it("waits again for a terminal that comes back from a pop-out window", async () => {
+    let closed: (id: string) => void = () => undefined;
+    const t = renderKeeping({
+      open: vi.fn(async () => {}),
+      focus: vi.fn(async () => true),
+      close: vi.fn(async () => true),
+      list: vi.fn(async () => ["@1"]),
+      onClosed: (fn) => {
+        closed = fn;
+        return () => undefined;
+      },
+    });
+    await act(async () => {});
+    act(() => closed("@1"));
+    act(() => vi.advanceTimersByTime(10 * DRAWN_AFTER_REPLAY_MS));
+    expect(t.liveSessions).toHaveLength(0);
+    drawMain();
+    expect(t.liveSessions.map((s) => s.selected)).toEqual(["@1"]);
   });
 
   it("shows a terminal kept live on switching back, with no select on the main terminal", () => {

@@ -59,7 +59,7 @@ describe("TerminalOpenLog", () => {
     expect(inputHandler.parse(30)).toBe("parsed");
     log.resize(() => pass(7));
     log.resize(() => pass(3));
-    log.pulledBack();
+    log.pullBack(() => pass(2));
     log.replayEnded();
     log.received(999, false);
     pass(40);
@@ -74,17 +74,17 @@ describe("TerminalOpenLog", () => {
         op: "terminal.open",
         opId: "op-1",
         cockpitTerminalId: "@1",
-        totalMs: 115,
+        totalMs: 117,
         outcome: "shown",
         cause: "switch",
         keptLive: false,
         replayChars: 150,
-        sizeChanges: 2,
+        sizeChanges: 3,
         pullBacks: 1,
         rows: 42,
         firstByteMs: 20,
         parseMs: 30,
-        resizeMs: 10,
+        resizeMs: 12,
         blockedMs: 0,
         settleMs: 40,
         drawMs: 15,

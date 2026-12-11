@@ -384,6 +384,77 @@ describe("createReplaySizedWriter", () => {
     expect(done).toEqual([1, 2]);
   });
 
+  /** Output redrawn at `n` sizes in turn, rebuilt as "keep" and "done" once each. */
+  const resizedHistory = (n: number): string =>
+    Array.from(
+      { length: n },
+      (_, i) => `\x1b]7790;size;${40 + (i % 2)};10\x07${REDRAWN_STATUS}`,
+    ).join("");
+  const rebuilt = (n: number): string[] =>
+    Array.from({ length: n }, () => ["keep", "done"]).flat();
+
+  /** How many times the event loop gets a turn at timers during `work`. */
+  const turnsDuring = async (work: () => Promise<void>): Promise<number> => {
+    let turns = 0;
+    const turn = setInterval(() => turns++, 0);
+    await work();
+    clearInterval(turn);
+    return turns;
+  };
+
+  it("rebuilds a history of many sizes without waiting on a timer at each", async () => {
+    const term = new Terminal({ cols: 20, rows: 10 });
+    const turns = await turnsDuring(() =>
+      replay(term, [RESTORE + resizedHistory(50) + END], () => null),
+    );
+    expect(turns).toBeLessThan(5);
+    expect(lines(term)).toEqual(rebuilt(50));
+  });
+
+  it("gives the rest of the app a turn while a history takes long", async () => {
+    const term = new Terminal({ cols: 20, rows: 10 });
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => (now += 200));
+    const turns = await turnsDuring(() =>
+      replay(term, [RESTORE + resizedHistory(20) + END], () => null),
+    );
+    expect(turns).toBeGreaterThan(4);
+    expect(lines(term)).toEqual(rebuilt(20));
+  });
+
+  it("gives the rest of the app a turn amid repaints at one size, too", async () => {
+    const term = new Terminal({ cols: 40, rows: 4 });
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => (now += 5));
+    const repaint = (i: number): string =>
+      `\x1b[H${"\x1b[2K\x1b[1B".repeat(4)}\x1b[Hrow ${i}\r\n\x1b[A`;
+    const history = Array.from({ length: 100 }, (_, i) => repaint(i)).join("");
+    const turns = await turnsDuring(() =>
+      replay(term, [RESTORE, `${SIZE_40x10}${history}${END}`], () => null),
+    );
+    expect(turns).toBeGreaterThan(4);
+    expect(lines(term)).toContain("row 99");
+  });
+
+  it("writes nothing twice when a replay goes on while xterm is midway through its writes", async () => {
+    const term = new Terminal({ cols: 40, rows: 10 });
+    const writer = createReplaySizedWriter(term, () => null);
+    await new Promise<void>((resolve) => writer.write(RESTORE, resolve));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    let now = 0;
+    const clock = vi
+      .spyOn(performance, "now")
+      .mockImplementation(() => (now += 20));
+    writer.write("x\r\n", () => undefined);
+    writer.write("y\r\n", () => undefined);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    clock.mockImplementation(() => now);
+    await new Promise<void>((resolve) =>
+      writer.write(`${SIZE_40x10}z${END}`, resolve),
+    );
+    expect(lines(term)).toEqual(["x", "y", "z"]);
+  });
+
   it("keeps writing after a chunk's done throws, and reports the failure outside xterm", async () => {
     const errors = catchReportedErrors();
     const term = new Terminal({ cols: 20, rows: 10 });

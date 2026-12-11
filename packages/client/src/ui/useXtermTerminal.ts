@@ -709,22 +709,8 @@ export function useXtermTerminal({
       if (redrawTimer !== null) clearTimeout(redrawTimer);
       redrawTimer = setTimeout(settleRedraw, REDRAW_SETTLE_MS);
     };
-    const measuredTerm: Parameters<typeof createReplaySizedWriter>[0] = {
-      get buffer() {
-        return term.buffer;
-      },
-      get cols() {
-        return term.cols;
-      },
-      get rows() {
-        return term.rows;
-      },
-      hasSelection: () => term.hasSelection(),
-      resize: (cols, rows) => openLog.resize(() => term.resize(cols, rows)),
-      write: (data, done) => term.write(data, done),
-    };
     const writeOutput = createReplaySizedWriter(
-      measuredTerm,
+      term,
       () => (started ? { cols: lastCols, rows: lastRows } : null),
       onReplayEnd,
       (screen) => {
@@ -737,7 +723,10 @@ export function useXtermTerminal({
       () => {
         replaysInFlight.current += 1;
       },
-      () => openLog.pulledBack(),
+      {
+        resize: (run) => openLog.resize(run),
+        pullBack: (run) => openLog.pullBack(run),
+      },
     );
     const offData = session.onData((chunk) => {
       const replayStarts = chunk.includes(RESTORE_START);
