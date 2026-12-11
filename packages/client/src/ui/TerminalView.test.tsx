@@ -14,7 +14,6 @@ import { SCROLL_RESTORE_WINDOW_MS } from "../lib/terminal-scroll-memory.js";
 import { TerminalView, type TerminalViewSession } from "./TerminalView.js";
 import { DEFAULT_TERMINAL_FONT_SIZE } from "./terminal-font-size.js";
 import {
-  BACKGROUND_SCROLLBACK_LINES,
   buildTerminalOptions,
   TERMINAL_SCROLLBACK_LINES,
 } from "./terminal-options.js";
@@ -1860,141 +1859,15 @@ describe("TerminalView", () => {
   describe("kept live in the background", () => {
     const RESTORE = "\x1b[?1049l\x1b[H\x1b[2J\x1b[3J";
 
-    function keptHidden() {
-      const f = fakeSession();
-      const loadFullHistory = vi.fn();
-      const props = {
-        session: f.session,
-        cockpitTerminalId: "a",
-        startSize: { cols: 80, rows: 24 },
-        loadFullHistory,
-      };
+    it("holds its full history, hidden or shown", () => {
+      const { session } = fakeSession();
+      const props = { session, startSize: { cols: 80, rows: 24 } };
       const view = render(<TerminalView {...props} active={false} />);
-      const term = MockTerminal.instances[0];
-      if (!term) throw new Error("terminal not created");
-      const show = () => view.rerender(<TerminalView {...props} active />);
-      const hide = () =>
-        view.rerender(<TerminalView {...props} active={false} />);
-      return { f, term, loadFullHistory, show, hide };
-    }
-
-    async function fillShortHistory(t: ReturnType<typeof keptHidden>) {
-      t.term.buffer.active.length = 24 + BACKGROUND_SCROLLBACK_LINES;
-      await act(async () => {
-        t.f.emitData(`${RESTORE}history\x1b]7790;end;a\x07`);
-      });
-    }
-
-    it("holds a shorter history in the background and the full one when shown", () => {
-      const t = keptHidden();
-      expect(t.term.options.scrollback).toBe(BACKGROUND_SCROLLBACK_LINES);
-      t.show();
-      expect(t.term.options.scrollback).toBe(TERMINAL_SCROLLBACK_LINES);
-      t.hide();
-      expect(t.term.options.scrollback).toBe(BACKGROUND_SCROLLBACK_LINES);
-    });
-
-    it("keeps the full history for a terminal that cannot load it again", () => {
-      const f = fakeSession();
-      render(<TerminalView session={f.session} active={false} />);
-      expect(MockTerminal.instances[0]?.options.scrollback).toBe(
-        TERMINAL_SCROLLBACK_LINES,
-      );
-    });
-
-    it("loads the full history once scrolled up to the top of a shortened one, under the screen being read", async () => {
-      const t = keptHidden();
-      await fillShortHistory(t);
-      t.show();
-      t.term.buffer.active.baseY = BACKGROUND_SCROLLBACK_LINES;
-      t.term.buffer.active.viewportY = 0;
-      act(() => t.term.emitScroll());
-      act(() => t.term.emitScroll());
-      expect(t.loadFullHistory).toHaveBeenCalledTimes(1);
-      expect(
-        document.querySelector(".terminal-preview")?.getAttribute("data-shown"),
-      ).toBe("true");
-
-      t.term.buffer.active.length = 50_000 + 24;
-      t.term.scrollToBottomSmoothness = [];
-      await act(async () => {
-        t.f.emitData(`${RESTORE}full history\x1b]7790;end;a\x07`);
-      });
-      expect(t.term.scrollToLineArg).toBe(50_000 - BACKGROUND_SCROLLBACK_LINES);
-      expect(t.term.scrollToBottomSmoothness).toHaveLength(0);
-    });
-
-    it("loads nothing while hidden, even at the top of a shortened history", async () => {
-      const t = keptHidden();
-      await fillShortHistory(t);
-      t.term.buffer.active.baseY = BACKGROUND_SCROLLBACK_LINES;
-      t.term.buffer.active.viewportY = 0;
-      act(() => t.term.emitScroll());
-      expect(t.loadFullHistory).not.toHaveBeenCalled();
-    });
-
-    it("loads nothing at the top of a history rebuilt in full since it was shortened", async () => {
-      const t = keptHidden();
-      await fillShortHistory(t);
-      t.show();
-      t.term.buffer.active.length = 300;
-      await act(async () => {
-        t.f.emitData(`${RESTORE}history again\x1b]7790;end;a\x07`);
-      });
-      t.term.buffer.active.baseY = 276;
-      t.term.buffer.active.viewportY = 0;
-      act(() => t.term.emitScroll());
-      expect(t.loadFullHistory).not.toHaveBeenCalled();
-    });
-
-    it("loads the full history for one shortened by a resize while hidden", async () => {
-      const f = fakeSession();
-      const loadFullHistory = vi.fn();
-      const props = {
-        session: f.session,
-        cockpitTerminalId: "a",
-        loadFullHistory,
-      };
-      const view = render(
-        <TerminalView
-          {...props}
-          startSize={{ cols: 80, rows: 24 }}
-          active={false}
-        />,
-      );
-      const term = MockTerminal.instances[0];
-      if (!term) throw new Error("terminal not created");
-      await act(async () => {
-        f.emitData(`${RESTORE}history\x1b]7790;end;a\x07`);
-      });
-      term.buffer.active.length = 24 + BACKGROUND_SCROLLBACK_LINES;
-      view.rerender(
-        <TerminalView
-          {...props}
-          startSize={{ cols: 60, rows: 24 }}
-          active={false}
-        />,
-      );
-      view.rerender(
-        <TerminalView {...props} startSize={{ cols: 60, rows: 24 }} active />,
-      );
-      term.buffer.active.baseY = BACKGROUND_SCROLLBACK_LINES;
-      term.buffer.active.viewportY = 0;
-      act(() => term.emitScroll());
-      expect(loadFullHistory).toHaveBeenCalledTimes(1);
-    });
-
-    it("loads nothing at the top of a history that was never shortened", async () => {
-      const t = keptHidden();
-      t.term.buffer.active.length = 300;
-      await act(async () => {
-        t.f.emitData(`${RESTORE}history\x1b]7790;end;a\x07`);
-      });
-      t.show();
-      t.term.buffer.active.baseY = 276;
-      t.term.buffer.active.viewportY = 0;
-      act(() => t.term.emitScroll());
-      expect(t.loadFullHistory).not.toHaveBeenCalled();
+      const options = MockTerminal.instances[0]?.options;
+      expect(options?.scrollback).toBe(TERMINAL_SCROLLBACK_LINES);
+      view.rerender(<TerminalView {...props} active />);
+      view.rerender(<TerminalView {...props} active={false} />);
+      expect(options?.scrollback).toBe(TERMINAL_SCROLLBACK_LINES);
     });
 
     it("starts at the size it is given while hidden and unable to measure itself", () => {

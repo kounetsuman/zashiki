@@ -88,7 +88,6 @@ export function TerminalView({
   onLive,
   onCells,
   onSize,
-  loadFullHistory,
   historyApi,
 }: {
   session: TerminalViewSession;
@@ -140,11 +139,6 @@ export function TerminalView({
   onCells?(cells: number): void;
   /** The size it measured to. */
   onSize?(size: TerminalSize): void;
-  /**
-   * Re-attaches to have the full history replayed. Given, the terminal holds a shorter history while
-   * in the background and loads the rest once scrolled up to the top of it.
-   */
-  loadFullHistory?(): void;
   /**
    * Reads the earlier conversation of its Claude Session, shown above the terminal once it is scrolled
    * up past its top (omitted: nothing is shown there).
@@ -282,7 +276,6 @@ export function TerminalView({
     onLive,
     onCells,
     onSize,
-    loadFullHistory,
     onProgramWiderThanView,
     onScrollPastTop: liveTerminalShown ? history.open : undefined,
   });
