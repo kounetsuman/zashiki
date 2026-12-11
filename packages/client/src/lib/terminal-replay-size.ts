@@ -22,8 +22,11 @@ const SCREEN_MARKER_START = `${MARKER_START}screen;`;
 const MAX_SCREEN_MARKER_LENGTH = 8_000_000;
 /** How long to wait for the rest of a repaint cut across chunks. */
 const REPAINT_WAIT_MS = 50;
-/** How long a replay runs before the rest of the app gets a turn. */
-const REPLAY_SLICE_MS = 100;
+/**
+ * How long a replay runs before the rest of the app gets a turn. Below `REPAINT_WAIT_MS`, so it does
+ * not outlast another terminal's wait for a repaint.
+ */
+const REPLAY_SLICE_MS = 30;
 const MAX_REPLAY_COLS = 2000;
 export const MAX_REPLAY_ROWS = 1000;
 
@@ -334,6 +337,9 @@ export function createReplaySizedWriter(
     if (size) term.resize(size.cols, size.rows);
   };
 
+  const sliceSpent = (): boolean =>
+    performance.now() - sliceStart >= REPLAY_SLICE_MS;
+
   const release = (barrier: Barrier): void => {
     if (barrier.released) return;
     barrier.released = true;
@@ -348,7 +354,12 @@ export function createReplaySizedWriter(
         },
       );
     };
-    if (barrier.prompt) settle();
+    if (flushing && sliceSpent()) {
+      setTimeout(() => {
+        sliceStart = performance.now();
+        settle();
+      });
+    } else if (barrier.prompt) settle();
     else queueMicrotask(settle);
   };
 
@@ -396,14 +407,8 @@ export function createReplaySizedWriter(
       waiting = step;
       if (unwritten === 0) release(step);
     }
-    if (
-      xtermIdle &&
-      unwritten > 0 &&
-      waiting?.replayed &&
-      performance.now() - sliceStart < REPLAY_SLICE_MS
-    ) {
+    if (xtermIdle && unwritten > 0 && waiting?.replayed && !sliceSpent())
       flush();
-    }
   };
 
   return {

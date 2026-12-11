@@ -422,6 +422,20 @@ describe("createReplaySizedWriter", () => {
     expect(lines(term)).toEqual(rebuilt(20));
   });
 
+  it("gives the rest of the app a turn amid repaints at one size, too", async () => {
+    const term = new Terminal({ cols: 40, rows: 4 });
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => (now += 5));
+    const repaint = (i: number): string =>
+      `\x1b[H${"\x1b[2K\x1b[1B".repeat(4)}\x1b[Hrow ${i}\r\n\x1b[A`;
+    const history = Array.from({ length: 100 }, (_, i) => repaint(i)).join("");
+    const turns = await turnsDuring(() =>
+      replay(term, [RESTORE, `${SIZE_40x10}${history}${END}`], () => null),
+    );
+    expect(turns).toBeGreaterThan(4);
+    expect(lines(term)).toContain("row 99");
+  });
+
   it("writes nothing twice when a replay goes on while xterm is midway through its writes", async () => {
     const term = new Terminal({ cols: 40, rows: 10 });
     const writer = createReplaySizedWriter(term, () => null);
@@ -430,7 +444,7 @@ describe("createReplaySizedWriter", () => {
     let now = 0;
     const clock = vi
       .spyOn(performance, "now")
-      .mockImplementation(() => (now += 50));
+      .mockImplementation(() => (now += 20));
     writer.write("x\r\n", () => undefined);
     writer.write("y\r\n", () => undefined);
     await new Promise((resolve) => setTimeout(resolve, 0));
