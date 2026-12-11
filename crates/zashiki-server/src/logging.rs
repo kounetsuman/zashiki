@@ -3,6 +3,7 @@
 use std::borrow::Cow;
 use std::ffi::OsString;
 use std::io::{self, Write};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 
@@ -140,12 +141,39 @@ impl RotatingFile {
 
     fn rotate(&mut self) {
         self.written = 0;
+        self.remove_half_compressed();
         // FileRotate panics on an older file that is gone, so have it look again at which there are.
-        self.file = Self::open(&self.path);
-        if let Err(e) = self.file.rotate() {
-            eprintln!("zashiki-server: a log file could not be rotated: {e}");
+        self.reopen();
+        let rotated = catch_unwind(AssertUnwindSafe(|| self.file.rotate()));
+        match rotated {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => eprintln!("zashiki-server: a log file could not be rotated: {e}"),
+            // It may have closed the file before it panicked.
+            Err(_) => self.reopen(),
         }
         self.keep_older_owner_only();
+    }
+
+    /// Keeps the file it has when it cannot be opened again: FileRotate panics then, and a panic here
+    /// would end the thread that writes the log.
+    fn reopen(&mut self) {
+        if let Ok(file) = catch_unwind(|| Self::open(&self.path)) {
+            self.file = file;
+        }
+    }
+
+    /// A compression that failed leaves both files, and FileRotate takes either for the older one.
+    fn remove_half_compressed(&self) {
+        for n in 1..=OLDER_LOG_FILES + 1 {
+            let older = |suffix: &str| {
+                let mut name = self.path.clone().into_os_string();
+                name.push(format!(".{n}{suffix}"));
+                PathBuf::from(name)
+            };
+            if older("").exists() {
+                let _ = std::fs::remove_file(older(".gz"));
+            }
+        }
     }
 
     /// Compressed files are created with the umask's mode.
@@ -162,7 +190,7 @@ impl Write for RotatingFile {
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
         if !self.path.exists() {
             // Deleted by hand: the open file could no longer be read by anyone.
-            self.file = Self::open(&self.path);
+            self.reopen();
             self.written = 0;
         }
         if self.written > self.limit.get() {
@@ -531,6 +559,36 @@ mod tests {
         w.write_all(b"four\n").unwrap();
         w.flush().unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "four\n");
+    }
+
+    #[test]
+    fn a_compression_that_failed_does_not_stop_the_rotation() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("server.log");
+        for older in ["server.log", "server.log.1", "server.log.2", "server.log.2.gz"] {
+            std::fs::write(dir.path().join(older), "older\n").unwrap();
+        }
+        let mut w = RotatingFile::new(&path, LogSizeLimit::bytes(1));
+        for line in ["one\n", "two\n"] {
+            w.write_all(line.as_bytes()).unwrap();
+        }
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "two\n");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_directory_that_cannot_be_read_does_not_stop_the_log() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("server.log");
+        let mut w = RotatingFile::new(&path, LogSizeLimit::bytes(1));
+        w.write_all(b"one\n").unwrap();
+        let mode = |m| std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(m));
+        mode(0o300).unwrap();
+        w.write_all(b"two\n").unwrap();
+        mode(0o700).unwrap();
+        w.write_all(b"three\n").unwrap();
+        assert!(std::fs::read_to_string(&path).unwrap().ends_with("three\n"));
     }
 
     #[test]
