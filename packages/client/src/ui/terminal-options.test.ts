@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import { DEFAULT_TERMINAL_FONT_SIZE } from "./terminal-font-size.js";
 import {
-  buildPreviewTerminalOptions,
   buildTerminalOptions,
   TERMINAL_SCROLLBACK_LINES,
 } from "./terminal-options.js";
@@ -53,20 +52,5 @@ describe("buildTerminalOptions", () => {
     const opts = buildTerminalOptions();
     expect(opts.smoothScrollDuration).toBeGreaterThan(0);
     expect(opts.scrollSensitivity).toBeGreaterThan(0);
-  });
-});
-
-describe("buildPreviewTerminalOptions", () => {
-  it("looks like the main terminal", () => {
-    const { fontFamily: mainFonts, ...main } = buildTerminalOptions(20);
-    const { fontFamily, ...preview } = buildPreviewTerminalOptions(20);
-    expect(preview).toEqual(main);
-    expect(fontFamily?.startsWith(`${mainFonts},`)).toBe(true);
-  });
-
-  it("names its fonts differently so xterm gives it a glyph atlas of its own", () => {
-    expect(buildPreviewTerminalOptions(20).fontFamily).not.toBe(
-      buildTerminalOptions(20).fontFamily,
-    );
   });
 });

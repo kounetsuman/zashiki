@@ -38,7 +38,7 @@ import {
   type ScreenSnapshot,
 } from "../lib/terminal-screen-snapshot.js";
 import { wheelDeltaToLines } from "../lib/terminal-wheel.js";
-import { buildPreviewTerminalOptions } from "./terminal-options.js";
+import { buildTerminalOptions } from "./terminal-options.js";
 import type { XtermRenderer } from "./xterm-renderer.js";
 import { loadWebglRenderer } from "./xterm-webgl.js";
 
@@ -180,7 +180,7 @@ export function useSwitchPreview({
     const el = previewRef.current;
     if (!el) return null;
     const preview = new Terminal({
-      ...buildPreviewTerminalOptions(fontSizeRef.current),
+      ...buildTerminalOptions(fontSizeRef.current),
       disableStdin: true,
       screenReaderMode: false,
       scrollback: MAX_REPLAY_ROWS,
