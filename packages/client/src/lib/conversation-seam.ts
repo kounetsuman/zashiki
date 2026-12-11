@@ -32,7 +32,7 @@ function messageStart(row: string): string | null {
 
 /**
  * The starts of the messages Claude Code drew below its banner nearest the top, first drawn first,
- * normalised for `seamIndex`. A message continues on the indented rows below its first one.
+ * normalised for `findSeam`. A message continues on the indented rows below its first one.
  */
 export function seamNeedles(rows: readonly string[]): string[] {
   const banner = rows.findIndex((row) => BANNER.test(row));
@@ -55,20 +55,42 @@ export function seamNeedles(rows: readonly string[]): string[] {
   return needles;
 }
 
+/** Where the conversation meets the terminal, and how many of its messages follow there in order. */
+export interface Seam {
+  index: number;
+  matched: number;
+}
+
 /**
- * Where the conversation meets the terminal: the newest prompt or reply that starts like the first
- * needle any item matches, or null when none does.
+ * The place in `items` that the most of `needles` follow in order from, the newest of equals: a
+ * message alone can start like an older one (a prompt sent again, a URL). Null when none matches.
  */
-export function seamIndex(
+export function findSeam(
   items: readonly ConversationItem[],
   needles: readonly string[],
-): number | null {
-  for (const needle of needles) {
-    for (let i = items.length - 1; i >= 0; i--) {
-      const item = items[i];
-      if (item?.kind !== "prompt" && item?.kind !== "assistant_text") continue;
-      if (normalizeForSeam(item.text).startsWith(needle)) return i;
+): Seam | null {
+  const messages = items.flatMap((item, index) =>
+    item.kind === "prompt" || item.kind === "assistant_text"
+      ? [{ index, text: normalizeForSeam(item.text) }]
+      : [],
+  );
+  let best: Seam | null = null;
+  for (let first = 0; first < needles.length; first++) {
+    for (let at = messages.length - 1; at >= 0; at--) {
+      if (!messages[at]?.text.startsWith(needles[first] ?? "")) continue;
+      let matched = 0;
+      let next = at;
+      for (const needle of needles.slice(first)) {
+        const found = messages.findIndex(
+          (m, i) => i >= next && m.text.startsWith(needle),
+        );
+        if (found === -1) continue;
+        matched++;
+        next = found + 1;
+      }
+      if (best === null || matched > best.matched)
+        best = { index: messages[at]?.index ?? 0, matched };
     }
   }
-  return null;
+  return best;
 }

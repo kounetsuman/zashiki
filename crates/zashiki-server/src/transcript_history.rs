@@ -128,8 +128,23 @@ fn is_written_by_claude_code(line: &Line) -> bool {
     line.is_meta || line.is_compact_summary || not_human || line.prompt_source.as_deref() == Some("system")
 }
 
+/// `text` without the tag pairs Claude Code puts around what was pasted, which the terminal does not draw.
+fn without_paste_tags(text: &str) -> Cow<'_, str> {
+    static OPENING: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"<pasted_content id="([^"]*)">\n?"#).unwrap());
+    let mut out = Cow::Borrowed(text);
+    for opening in OPENING.captures_iter(text) {
+        let closing = format!("</pasted_content id=\"{}\">", &opening[1]);
+        if text[opening.get(0).map_or(0, |m| m.end())..].contains(&closing) {
+            out = Cow::Owned(out.replacen(&opening[0], "", 1).replacen(&closing, "", 1));
+        }
+    }
+    out
+}
+
 /// A prompt as the user typed it: a slash command with what followed it, without the tags around them.
 fn typed_prompt(text: &str) -> String {
+    let text = without_paste_tags(text);
+    let text = text.as_ref();
     static COMMAND: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<command-name>([^<]*)</command-name>").unwrap());
     static ARGS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)<command-args>(.*?)</command-args>").unwrap());
     let start = text.trim_start();
@@ -699,6 +714,22 @@ mod tests {
             prompt("c2", Some("c1"), "<command-name>/clear</command-name><command-message>clear</command-message><command-args></command-args>"),
         ]);
         assert_eq!(texts(&conversation_of(&text)), vec!["/loop 5m check CI", "/clear"]);
+    }
+
+    #[test]
+    fn a_pasted_prompt_is_shown_without_the_tags_around_it() {
+        let pasted = "\n\n<pasted_content id=\"7f72\">\nfix the login\nplease\n</pasted_content id=\"7f72\">\n";
+        let mixed = "look:\n<pasted_content id=\"1\">\na\n</pasted_content id=\"1\">\nand\n<pasted_content id=\"2\">\nb\n</pasted_content id=\"2\">";
+        let quoted = "what is <pasted_content id=\"9\"> for?";
+        let text = transcript(&[
+            prompt("p1", None, pasted),
+            prompt("p2", Some("p1"), mixed),
+            prompt("p3", Some("p2"), quoted),
+        ]);
+        assert_eq!(
+            texts(&conversation_of(&text)),
+            vec!["fix the login\nplease", "look:\na\n\nand\nb", quoted]
+        );
     }
 
     #[test]

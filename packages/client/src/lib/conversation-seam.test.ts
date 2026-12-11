@@ -2,8 +2,8 @@ import type { ConversationItem } from "@zashiki/shared";
 import { describe, expect, it } from "vitest";
 
 import {
+  findSeam,
   normalizeForSeam,
-  seamIndex,
   seamNeedles,
 } from "./conversation-seam.js";
 
@@ -100,9 +100,9 @@ describe("the seam of a terminal resumed in the middle of a run of tool calls", 
   it("is the first reply drawn after the tool calls, so nothing before it is left out", () => {
     const needles = seamNeedles(rows);
     expect(needles).toEqual(["Build,lint,andtestsallpass.Committingnex"]);
-    const seam = seamIndex(items, needles);
-    expect(seam).toBe(9);
-    const older = items.slice(0, seam ?? items.length).map((i) => i.text);
+    const seam = findSeam(items, needles);
+    expect(seam?.index).toBe(9);
+    const older = items.slice(0, seam?.index).map((i) => i.text);
     expect(older).toContain("1 OK\n2 A");
     expect(older).toContain("I looked into it. **Both links can be fixed**: …");
   });
@@ -120,7 +120,7 @@ describe("normalizeForSeam", () => {
   });
 });
 
-describe("seamIndex", () => {
+describe("findSeam", () => {
   const items = [
     prompt("hello"),
     reply("Sure, **done**."),
@@ -129,21 +129,37 @@ describe("seamIndex", () => {
     reply("Sure, done."),
   ];
 
-  it("is the newest prompt or reply the first matching needle starts", () => {
-    expect(seamIndex(items, ["Sure,done"])).toBe(4);
-    expect(seamIndex(items, ["hello"])).toBe(0);
+  it("is the newest prompt or reply a needle starts, when nothing else tells them apart", () => {
+    expect(findSeam(items, ["Sure,done"])).toEqual({ index: 4, matched: 1 });
+    expect(findSeam(items, ["hello"])).toEqual({ index: 0, matched: 1 });
   });
 
-  it("tries the later needles when the first matches nothing", () => {
-    expect(seamIndex(items, ["notdrawn", "again"])).toBe(3);
+  it("is the older of two alike when the messages after it are the ones the terminal shows", () => {
+    const review = "https://example.com/acme/api/pull/1";
+    const reviewed = [
+      prompt(review),
+      reply("First look: two comments."),
+      prompt(review),
+      reply("Second look: all fixed."),
+    ];
+    expect(findSeam(reviewed, [review, "Firstlook"])?.index).toBe(0);
+    expect(findSeam(reviewed, [review, "Secondlook"])?.index).toBe(2);
+  });
+
+  it("passes over needles no message starts like", () => {
+    expect(findSeam(items, ["notdrawn", "again"])?.index).toBe(3);
+    expect(findSeam(items, ["hello", "notdrawn", "again"])).toEqual({
+      index: 0,
+      matched: 2,
+    });
   });
 
   it("does not match tool calls", () => {
-    expect(seamIndex(items, ["ls"])).toBeNull();
+    expect(findSeam(items, ["ls"])).toBeNull();
   });
 
   it("is null when nothing matches", () => {
-    expect(seamIndex(items, [])).toBeNull();
-    expect(seamIndex(items, ["missing"])).toBeNull();
+    expect(findSeam(items, [])).toBeNull();
+    expect(findSeam(items, ["missing"])).toBeNull();
   });
 });
