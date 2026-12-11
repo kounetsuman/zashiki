@@ -73,6 +73,17 @@ describe("program width recovery", () => {
     });
   });
 
+  it("asks for no second redraw right after one sent late in the window", () => {
+    const late = { ...WIDER, now: RECOVERY_WINDOW_MS - 1 };
+    const next = { ...WIDER, now: RECOVERY_WINDOW_MS + 1000 };
+    expect(run(WIDER, FINE, late, next).map((v) => v.act)).toEqual([
+      "resize",
+      "none",
+      "redraw",
+      "none",
+    ]);
+  });
+
   it("starts over for a recovery left half way long ago", () => {
     const later = { ...WIDER, now: RECOVERY_WINDOW_MS };
     expect(run(WIDER, later).at(-1)?.act).toBe("resize");

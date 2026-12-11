@@ -4,7 +4,7 @@ export interface ProgramWidthRecovery {
   broken: boolean;
   /** Both steps failed on the mismatch now on screen; the viewer is asked instead. */
   unfixed: boolean;
-  /** The last step tried since `startedAt`. */
+  /** The last step tried, at `startedAt`. */
   tried: ProgramWidthStep;
   startedAt: number;
 }
@@ -64,7 +64,7 @@ export function checkProgramWidth(
   }
   if (tried === "resize" && claudeRunning) {
     return {
-      next: { ...recovery, broken: true, tried: "redraw" },
+      next: { broken: true, unfixed: false, tried: "redraw", startedAt: now },
       act: "redraw",
       report: broken ? null : { stage: "detected", tried },
     };
