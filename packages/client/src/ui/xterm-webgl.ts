@@ -16,8 +16,21 @@ export function loadWebglRenderer(
       onContextLoss();
     });
     term.loadAddon(webgl);
+    redrawGlyphsOnContextRestore(term, webgl);
     return webgl;
   } catch {
     return null;
+  }
+}
+
+/**
+ * A restart of WebKit's GPU process empties the glyph atlas, and xterm keeps using an emptied atlas
+ * that two terminals share. xterm's own restore handler is registered first, so it has run by then.
+ */
+function redrawGlyphsOnContextRestore(term: Terminal, webgl: WebglAddon): void {
+  for (const canvas of term.element?.querySelectorAll("canvas") ?? []) {
+    canvas.addEventListener("webglcontextrestored", () =>
+      webgl.clearTextureAtlas(),
+    );
   }
 }
