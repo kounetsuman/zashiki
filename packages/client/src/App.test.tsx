@@ -2185,6 +2185,39 @@ describe("App terminals kept live", () => {
     expect(attached()).toEqual(["@1", "@2"]);
   });
 
+  it("waits again for a terminal left before it was shown", () => {
+    const t = renderKeeping();
+    t.select(ROW_TANGO);
+    act(() => {
+      mainView.onLive();
+      vi.advanceTimersByTime(DRAWN_AFTER_REPLAY_MS / 2);
+    });
+    t.select(ROW_ZASHIKI);
+    t.select(ROW_TANGO);
+    act(() => vi.advanceTimersByTime(10 * DRAWN_AFTER_REPLAY_MS));
+    expect(t.liveSessions.map((s) => s.selected)).toEqual(["@1"]);
+  });
+
+  it("waits again for a terminal that comes back from a pop-out window", async () => {
+    let closed: (id: string) => void = () => undefined;
+    const t = renderKeeping({
+      open: vi.fn(async () => {}),
+      focus: vi.fn(async () => true),
+      close: vi.fn(async () => true),
+      list: vi.fn(async () => ["@1"]),
+      onClosed: (fn) => {
+        closed = fn;
+        return () => undefined;
+      },
+    });
+    await act(async () => {});
+    act(() => closed("@1"));
+    act(() => vi.advanceTimersByTime(10 * DRAWN_AFTER_REPLAY_MS));
+    expect(t.liveSessions).toHaveLength(0);
+    drawMain();
+    expect(t.liveSessions.map((s) => s.selected)).toEqual(["@1"]);
+  });
+
   it("shows a terminal kept live on switching back, with no select on the main terminal", () => {
     const t = renderKeeping();
     act(() => keptViews.get("@1")?.onLive());

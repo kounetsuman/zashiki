@@ -313,8 +313,6 @@ export function App({
     live?.session.getHeld ?? holdsNothing,
   );
   const [terminalSize, setTerminalSize] = useState<TerminalSize | null>(null);
-  const { drawnId: mainDrawn, noteReplayed: noteMainReplayed } =
-    useDrawnTerminal(live?.session.getHeld);
   const terminalFont = useTerminalFontSize();
   const terminalRenderer = useXtermRenderer();
   const clipboardEdit = useClipboardEditEnabled();
@@ -548,6 +546,10 @@ export function App({
     store.selectCockpitTerminal(cockpitTerminalId);
     store.focusTerminal();
   });
+  const { drawnId: mainDrawn, noteReplayed: noteMainReplayed } =
+    useDrawnTerminal(
+      mainHeld !== null && poppedOut.ids.has(mainHeld) ? null : mainHeld,
+    );
   useEffect(() => {
     if (poppedOut.listed) session.setPoppedOut?.(poppedOut.ids);
   }, [session, poppedOut.listed, poppedOut.ids]);
