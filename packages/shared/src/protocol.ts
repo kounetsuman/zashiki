@@ -466,13 +466,13 @@ const terminalOpenEntrySchema = z.strictObject({
   totalMs: logCount,
   /** `left`: switched away from before it could be shown. */
   outcome: z.enum(["shown", "left", "disconnected"]),
-  /** `keepLive`: attached in the background, to be kept ready. */
+  /** `keep_live`: attached in the background, to be kept ready. */
   cause: z.enum([
     "first",
     "switch",
     "reconnect",
-    "historyReplaced",
-    "keepLive",
+    "history_replaced",
+    "keep_live",
   ]),
   /** It already held the history, so nothing was replayed. */
   keptLive: z.boolean(),
@@ -500,7 +500,7 @@ export const logEntrySchema = z.discriminatedUnion("kind", [
     message: z.string().max(500),
   }),
   z.strictObject({
-    kind: z.literal("blankTerminal"),
+    kind: z.literal("blank_terminal"),
     cockpitTerminalId: logIdSchema,
     cols: logCount,
     rows: logCount,

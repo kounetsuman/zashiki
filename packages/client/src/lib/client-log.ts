@@ -90,6 +90,11 @@ export class ClientLog {
     }, INPUT_LOG_INTERVAL_MS);
   }
 
+  /** Sends what was typed so far without waiting, as the page goes away. */
+  flushInput(): void {
+    this.flush(this.inputQueue);
+  }
+
   private add(
     queue: { at: number; entry: LogEntry }[],
     capacity: number,
@@ -127,7 +132,7 @@ export const clientLog = new ClientLog();
 /** Raised by browsers when a resize handler resizes again; nothing is wrong. */
 const HARMLESS_ERROR = /^ResizeObserver loop/;
 
-function describeError(error: unknown): string {
+export function describeError(error: unknown): string {
   return error instanceof Error
     ? `${error.name}: ${error.message}`
     : String(error);

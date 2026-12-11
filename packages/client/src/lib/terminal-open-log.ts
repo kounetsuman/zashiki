@@ -118,6 +118,8 @@ export class TerminalOpenLog {
 
   begin(opening: Opening, { keptLive = false } = {}): void {
     this.end("left");
+    if (lastSwitch?.cockpitTerminalId === opening.cockpitTerminalId)
+      lastSwitch = null;
     if (finished.has(opening)) return;
     this.measuring = {
       opening,

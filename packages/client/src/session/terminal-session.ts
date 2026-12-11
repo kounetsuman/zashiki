@@ -31,8 +31,8 @@ export interface TerminalSessionOptions {
   retryDelayMs?(attempt: number): number;
   /** An id for each opening of a terminal, for the logs. Omitted, openings are not logged. */
   generateOpId?(): string;
-  /** Why the first opening happens: `keepLive` for a terminal made ready in the background. */
-  firstOpeningCause?: "first" | "keepLive";
+  /** Why the first opening happens: `keep_live` for a terminal made ready in the background. */
+  firstOpeningCause?: "first" | "keep_live";
 }
 
 /** One look at a screen its program draws wider than, as the view sees it. */

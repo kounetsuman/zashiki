@@ -109,6 +109,7 @@ impl<W: Write> Drop for RedactWriter<W> {
 /// A log file that starts anew before the line after the one that took it past `limit`, so no line is
 /// ever cut in two.
 struct RotatingFile {
+    path: PathBuf,
     file: FileRotate<AppendCount>,
     written: u64,
     limit: LogSizeLimit,
@@ -117,14 +118,8 @@ struct RotatingFile {
 impl RotatingFile {
     fn new(path: &Path, limit: LogSizeLimit) -> Self {
         let mut rotating = Self {
-            file: FileRotate::new(
-                path,
-                AppendCount::new(OLDER_LOG_FILES),
-                ContentLimit::None,
-                Compression::OnRotate(1),
-                #[cfg(unix)]
-                Some(LOG_FILE_MODE),
-            ),
+            path: path.to_path_buf(),
+            file: Self::open(path),
             written: std::fs::metadata(path).map(|m| m.len()).unwrap_or(0),
             limit,
         };
@@ -132,8 +127,21 @@ impl RotatingFile {
         rotating
     }
 
+    fn open(path: &Path) -> FileRotate<AppendCount> {
+        FileRotate::new(
+            path,
+            AppendCount::new(OLDER_LOG_FILES),
+            ContentLimit::None,
+            Compression::OnRotate(1),
+            #[cfg(unix)]
+            Some(LOG_FILE_MODE),
+        )
+    }
+
     fn rotate(&mut self) {
         self.written = 0;
+        // FileRotate panics on an older file that is gone, so have it look again at which there are.
+        self.file = Self::open(&self.path);
         if let Err(e) = self.file.rotate() {
             eprintln!("zashiki-server: a log file could not be rotated: {e}");
         }
@@ -152,6 +160,11 @@ impl RotatingFile {
 
 impl Write for RotatingFile {
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        if !self.path.exists() {
+            // Deleted by hand: the open file could no longer be read by anyone.
+            self.file = Self::open(&self.path);
+            self.written = 0;
+        }
         if self.written > self.limit.get() {
             self.rotate();
         }
@@ -487,6 +500,37 @@ mod tests {
                 assert_eq!(mode & 0o777, 0o600, "{:?} must be 0600", f.file_name());
             }
         }
+    }
+
+    #[test]
+    fn a_file_deleted_by_hand_is_started_anew() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("input.log");
+        let mut w = RotatingFile::new(&path, LogSizeLimit::bytes(1_000));
+        w.write_all(b"secret\n").unwrap();
+        std::fs::remove_file(&path).unwrap();
+        w.write_all(b"next\n").unwrap();
+        w.flush().unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "next\n");
+    }
+
+    #[test]
+    fn an_older_file_deleted_by_hand_does_not_stop_the_rotation() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("input.log");
+        let mut w = RotatingFile::new(&path, LogSizeLimit::bytes(1));
+        for line in ["one\n", "two\n", "three\n"] {
+            w.write_all(line.as_bytes()).unwrap();
+        }
+        for entry in std::fs::read_dir(dir.path()).unwrap() {
+            let older = entry.unwrap().path();
+            if older != path {
+                std::fs::remove_file(older).unwrap();
+            }
+        }
+        w.write_all(b"four\n").unwrap();
+        w.flush().unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "four\n");
     }
 
     #[test]

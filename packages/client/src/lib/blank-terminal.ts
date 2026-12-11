@@ -20,8 +20,8 @@ export function isBlank(buffer: Pick<IBuffer, "getLine" | "length">): boolean {
 }
 
 /**
- * Looks once, `BLANK_CHECK_MS` after the first output since `rebuilt`, whether the terminal has been
- * left blank in spite of it.
+ * Looks once, `BLANK_CHECK_MS` after the first output since `rebuilt` or after coming into view,
+ * whether the terminal is blank in spite of what it was written.
  */
 export class BlankTerminalWatch {
   private writtenChars = 0;
@@ -30,26 +30,30 @@ export class BlankTerminalWatch {
 
   constructor(
     private readonly options: {
-      /** Null while the terminal is out of sight: it is looked at again later. */
+      /** Null while the terminal is out of sight: it is looked at once `seen` again. */
       isBlank(): boolean | null;
       found(writtenChars: number): void;
     },
   ) {}
 
-  /** The terminal's history is being rebuilt, or it came into view. */
+  /** The terminal's history is being rebuilt: what was written before it no longer counts. */
   rebuilt(): void {
+    this.dispose();
     this.writtenChars = 0;
     this.looked = false;
+  }
+
+  /** The terminal came into view. */
+  seen(): void {
+    this.dispose();
+    this.looked = false;
+    if (this.writtenChars > 0) this.lookLater();
   }
 
   received(output: string): void {
     if (this.looked) return;
     this.writtenChars += seenChars(output);
-    if (this.writtenChars === 0) return;
-    this.timer ??= setTimeout(() => {
-      this.timer = null;
-      this.look();
-    }, BLANK_CHECK_MS);
+    if (this.writtenChars > 0) this.lookLater();
   }
 
   dispose(): void {
@@ -57,12 +61,14 @@ export class BlankTerminalWatch {
     this.timer = null;
   }
 
-  private look(): void {
-    // Rebuilt since: what was written before it no longer counts.
-    if (this.writtenChars === 0) return;
-    const blank = this.options.isBlank();
-    if (blank === null) return;
-    this.looked = true;
-    if (blank) this.options.found(this.writtenChars);
+  private lookLater(): void {
+    if (this.timer !== null) return;
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      const blank = this.options.isBlank();
+      if (blank === null) return;
+      this.looked = true;
+      if (blank) this.options.found(this.writtenChars);
+    }, BLANK_CHECK_MS);
   }
 }

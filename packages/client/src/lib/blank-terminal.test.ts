@@ -79,15 +79,28 @@ describe("BlankTerminalWatch", () => {
     expect(found).not.toHaveBeenCalled();
   });
 
-  it("looks again once a terminal out of sight is back", () => {
+  it("looks once a terminal written out of sight comes into view, with nothing more written", () => {
     const { found, watched, wait, state } = watch(null);
     watched.received("hello");
     wait();
     expect(found).not.toHaveBeenCalled();
     state.blank = true;
-    watched.received("world");
+    watched.seen();
     wait();
-    expect(found).toHaveBeenCalledWith(10);
+    expect(found).toHaveBeenCalledWith(5);
+  });
+
+  it("gives a terminal switched to its own two seconds", () => {
+    const { found, watched, wait, state } = watch(false);
+    watched.received("hello");
+    vi.advanceTimersByTime(BLANK_CHECK_MS - 100);
+    watched.rebuilt();
+    watched.received("other");
+    state.blank = true;
+    vi.advanceTimersByTime(100);
+    expect(found).not.toHaveBeenCalled();
+    wait();
+    expect(found).toHaveBeenCalledWith(5);
   });
 
   it("looks no more once disposed", () => {

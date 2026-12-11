@@ -285,7 +285,7 @@ export function useXtermTerminal({
         const shown = shownCockpitTerminalId.current;
         if (shown === null) return;
         clientLog.report({
-          kind: "blankTerminal",
+          kind: "blank_terminal",
           cockpitTerminalId: shown,
           cols: term.cols,
           rows: term.rows,
@@ -294,6 +294,10 @@ export function useXtermTerminal({
         });
       },
     });
+    const onVisibilityChange = (): void => {
+      if (!document.hidden) blankWatch.seen();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
     const offOpening = session.onOpening?.({
       begun: (opening) => {
         blankWatch.rebuilt();
@@ -553,7 +557,7 @@ export function useXtermTerminal({
       const shown = shownCockpitTerminalId.current;
       if (replayHidden && shown !== null) switchPreview.coverReplay(shown);
       switchPreview.returned();
-      blankWatch.rebuilt();
+      blankWatch.seen();
       const drawnLive =
         shown !== null &&
         replaysInFlight.current === 0 &&
@@ -738,7 +742,7 @@ export function useXtermTerminal({
     const offData = session.onData((chunk) => {
       const replayStarts = chunk.includes(RESTORE_START);
       if (replayStarts) {
-        beginUnasked("historyReplaced", performance.now(), false);
+        beginUnasked("history_replaced", performance.now(), false);
         blankWatch.rebuilt();
       }
       openLog.received(chunk.length, replayStarts);
@@ -834,6 +838,7 @@ export function useXtermTerminal({
       openLog.dispose();
       openLogRef.current = null;
       blankWatch.dispose();
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       offResults.dispose();
       detachPastePreview();
       detachPastScreen();

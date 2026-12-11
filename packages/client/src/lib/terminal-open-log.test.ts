@@ -172,6 +172,13 @@ describe("watchBlocked", () => {
 });
 
 describe("takeSwitchTime", () => {
+  it("is now when the switch was measured as an opening already", () => {
+    noteSwitch("@1");
+    setup().log.begin(opening());
+    vi.advanceTimersByTime(4000);
+    expect(takeSwitchTime("@1")).toBe(performance.now());
+  });
+
   it("is when the switch was noted, once", () => {
     vi.setSystemTime(0);
     noteSwitch("@1");

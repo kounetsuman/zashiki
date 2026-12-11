@@ -413,7 +413,7 @@ describe("TerminalView", () => {
     act(() => f.emitData("hello"));
     act(() => vi.advanceTimersByTime(BLANK_CHECK_MS));
     expect(report).toHaveBeenCalledWith({
-      kind: "blankTerminal",
+      kind: "blank_terminal",
       cockpitTerminalId: "@1",
       cols: 80,
       rows: 24,
@@ -1490,7 +1490,7 @@ describe("TerminalView", () => {
             expect.objectContaining({
               kind: "operation",
               cockpitTerminalId: "a",
-              cause: "historyReplaced",
+              cause: "history_replaced",
               outcome: "shown",
             }),
           ],

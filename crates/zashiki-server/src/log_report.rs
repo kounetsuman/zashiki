@@ -42,7 +42,7 @@ struct Record {
 }
 
 #[derive(Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
+#[serde(tag = "kind", rename_all = "snake_case")]
 enum Entry {
     Operation(TerminalOpen),
     Error(ClientError),
@@ -57,7 +57,7 @@ enum TerminalOpenOp {
 }
 
 #[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "snake_case")]
 enum Cause {
     First,
     Switch,
@@ -67,7 +67,7 @@ enum Cause {
 }
 
 #[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "snake_case")]
 enum Outcome {
     Shown,
     Left,

@@ -16,7 +16,11 @@ import { createFsApi } from "./api/fs.js";
 import { createGitApi } from "./api/git.js";
 import { createReposApi } from "./api/repos.js";
 import i18n from "./i18n/index.js";
-import { clientLog, reportUncaughtErrors } from "./lib/client-log.js";
+import {
+  clientLog,
+  describeError,
+  reportUncaughtErrors,
+} from "./lib/client-log.js";
 import {
   createTauriPopOutApi,
   popOutCockpitTerminalId,
@@ -37,7 +41,12 @@ const rootElement = document.getElementById("root");
 if (!rootElement) {
   throw new Error("#root element not found");
 }
-const root = createRoot(rootElement);
+const root = createRoot(rootElement, {
+  onCaughtError: (error, { componentStack }) => {
+    console.error(error, componentStack);
+    clientLog.error(`caught while drawing: ${describeError(error)}`);
+  },
+});
 
 const token = resolveToken(window.location.search, window.sessionStorage);
 const popOutOf = popOutCockpitTerminalId(window.location.search);
@@ -71,6 +80,7 @@ if (token === null) {
   const base = serverBase();
   const control = new ControlClient({ url: controlWsUrl(base, token) });
   reportUncaughtErrors(window);
+  window.addEventListener("pagehide", () => clientLog.flushInput());
   clientLog.connect(control);
   control.connect();
   const generateOpId = () => crypto.randomUUID();
@@ -149,7 +159,7 @@ if (token === null) {
                   openTermSocket: (termId, handlers) =>
                     openTermSocket(termWsUrl(base, termId, token), handlers),
                   generateOpId,
-                  firstOpeningCause: "keepLive",
+                  firstOpeningCause: "keep_live",
                 })
               }
             />
