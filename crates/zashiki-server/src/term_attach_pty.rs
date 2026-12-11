@@ -30,11 +30,14 @@
 //! PTY via `sh -c cat`).
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use axum::extract::ws::{CloseFrame, Message, WebSocket};
 use tokio::sync::broadcast::error::RecvError;
 
 use crate::control::{trigger_refresh, ControlServices};
+use crate::log_report::TerminalOpenSent;
+use crate::logs::Side;
 use crate::protocol::ClientMessage;
 use crate::pty_host::{PtySession, Subscription};
 use crate::term_registry::AttachOutcome;
@@ -151,8 +154,8 @@ async fn resolve_bound_session(
             _ = notified => {}
             incoming = socket.recv() => match incoming {
                 Some(Ok(Message::Binary(frame))) => {
-                    if let Some(sid) = selection_in(&frame, term_id) {
-                        if !record_selection(services, term_id, &sid) {
+                    if let Some((sid, op_id)) = selection_in(&frame, term_id) {
+                        if !record_selection(services, term_id, &sid, op_id.as_deref()) {
                             return None;
                         }
                     }
@@ -164,15 +167,16 @@ async fn resolve_bound_session(
     }
 }
 
-/// The terminal a binary frame on the term socket selects, when it is a `term.select` for this term.
+/// The terminal a binary frame on the term socket selects and the client's id for it, when it is a `term.select` for this term.
 /// The client sends it here rather than on the control socket so that it is ordered against the keys
 /// typed around it.
-fn selection_in(frame: &[u8], term_id: &str) -> Option<String> {
+fn selection_in(frame: &[u8], term_id: &str) -> Option<(String, Option<String>)> {
     match serde_json::from_slice(frame).ok()? {
         ClientMessage::TermSelect {
             term_id: target,
             cockpit_terminal_id,
-        } if target == term_id => Some(cockpit_terminal_id),
+            op_id,
+        } if target == term_id => Some((cockpit_terminal_id, op_id)),
         _ => None,
     }
 }
@@ -180,8 +184,13 @@ fn selection_in(frame: &[u8], term_id: &str) -> Option<String> {
 /// Records a select that arrived on the term socket the way the control socket's `term.select` does.
 /// False when the term is no longer registered; the bridge then lets go of the socket so the client
 /// reopens, as it does on the control socket's `unknown_term`.
-fn record_selection(services: &ControlServices, term_id: &str, sid: &str) -> bool {
-    let recorded = services.terms.lock().unwrap().rebind_session(term_id, sid);
+fn record_selection(
+    services: &ControlServices,
+    term_id: &str,
+    sid: &str,
+    op_id: Option<&str>,
+) -> bool {
+    let recorded = services.terms.lock().unwrap().select(term_id, sid, op_id);
     if recorded {
         trigger_refresh(services);
     }
@@ -284,13 +293,27 @@ impl Bound {
         sid: String,
         session: Arc<PtySession>,
     ) -> Result<(Self, bool), ()> {
+        let op_id = services.terms.lock().unwrap().take_op_id(term_id);
+        let started = Instant::now();
         apply_term_size(&session, services, term_id);
         let mut sub = session.subscribe();
         let replay = std::mem::take(&mut sub.replay);
         let formatted = session.screen_formatted();
         let current_screen = session.current_screen_marker(&sid);
-        let paused =
-            send_restore(socket, services, term_id, &sid, current_screen, replay, formatted).await?;
+        let snapshot = started.elapsed();
+        let replay_bytes = replay.len();
+        let sent =
+            send_restore(socket, services, term_id, &sid, current_screen, replay, formatted).await;
+        let line = TerminalOpenSent::new(
+            op_id,
+            &sid,
+            replay_bytes,
+            snapshot,
+            started.elapsed().saturating_sub(snapshot),
+            sent.is_ok(),
+        );
+        services.hub.logs().operation(Side::Server, Duration::ZERO, &line);
+        let paused = sent?;
         Ok((
             Self {
                 sid,
@@ -340,6 +363,8 @@ async fn follow_selection(
         return Ok(Followed::Missing);
     };
     if sid == bound.sid && Arc::ptr_eq(&next, &bound.session) {
+        // Nothing is sent for this opening, so its id must not be left for a later one.
+        services.terms.lock().unwrap().take_op_id(term_id);
         return Ok(Followed::Bound);
     }
     let (next_bound, next_paused) = Bound::attach(socket, services, term_id, sid, next).await?;
@@ -549,8 +574,8 @@ async fn run_bridge(
                 let keys = match incoming {
                     Some(Ok(Message::Binary(frame))) => {
                         alive = true;
-                        if let Some(sid) = selection_in(&frame, term_id) {
-                            if !record_selection(services, term_id, &sid) {
+                        if let Some((sid, op_id)) = selection_in(&frame, term_id) {
+                            if !record_selection(services, term_id, &sid, op_id.as_deref()) {
                                 break;
                             }
                             if follow_selection(socket, services, term_id, &mut bound, &mut paused, &mut release_at, true)
@@ -1479,6 +1504,51 @@ pub(crate) mod tests {
         ws.send(select_frame("t1", "sess-1")).await.unwrap();
         ws.send(TMsg::Text("back-to-one\n".into())).await.unwrap();
         assert_routed("back-to-one", &one, &two).await;
+    }
+
+    /// Opening a terminal is one line in operations.log, under the id the client's select carried.
+    #[tokio::test]
+    async fn a_switch_is_logged_once_under_the_clients_id() {
+        use futures_util::SinkExt;
+        use tokio_tungstenite::tungstenite::Message as TMsg;
+        let dir = tempfile::tempdir().unwrap();
+        let (logs, guards) =
+            crate::logging::open_side_logs(dir.path(), Default::default(), None, None);
+        let services = services_with_pty("t1", "sess-1", cat_cfg()).await;
+        services.sessions.create("sess-2".to_string(), cat_cfg()).await.unwrap();
+        services.hub.set_logs(logs);
+        let terms = services.terms.clone();
+        let port = serve(services).await;
+        let mut ws = connect_term(port, "t1").await;
+
+        for (session, op_id) in [("sess-2", "op-2"), ("sess-2", "op-same"), ("sess-1", "op-1")] {
+            let select = serde_json::json!({
+                "t": "term.select", "termId": "t1", "cockpitTerminalId": session, "opId": op_id,
+            });
+            ws.send(TMsg::Binary(select.to_string().into_bytes())).await.unwrap();
+        }
+        let logged = || std::fs::read_to_string(dir.path().join("operations.log")).unwrap();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !logged().contains("op-1") {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("the last switch is logged");
+        drop(guards);
+
+        let lines: Vec<serde_json::Value> =
+            logged().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+        let opened: Vec<_> = lines
+            .iter()
+            .map(|l| (l["cockpitTerminalId"].as_str().unwrap(), l["opId"].as_str()))
+            .collect();
+        assert_eq!(
+            opened,
+            [("sess-1", None), ("sess-2", Some("op-2")), ("sess-1", Some("op-1"))],
+            "a select of the terminal already attached sends nothing, so it is not logged"
+        );
+        assert!(terms.lock().unwrap().take_op_id("t1").is_none());
     }
 
     /// The select on the control socket has landed and the key is already waiting when the bridge next

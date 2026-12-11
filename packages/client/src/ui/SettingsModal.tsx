@@ -17,6 +17,7 @@ import { DashboardSettingsField } from "./DashboardSettingsField.js";
 import { FileSizeLimitsField } from "./FileSizeLimitsField.js";
 import { FooterThresholdsField } from "./FooterThresholdsField.js";
 import { LiveTerminalMemoryField } from "./LiveTerminalMemoryField.js";
+import { LogFilesField, RecordInputField } from "./LogFilesField.js";
 import { Modal } from "./Modal.js";
 import { NotificationSettingsField } from "./NotificationSettingsField.js";
 import { OrgAppearanceEditor } from "./OrgAppearanceEditor.js";
@@ -109,6 +110,10 @@ export interface SettingsModalProps {
   machineMemoryBytes?: number | null;
   /** Persist the share of memory for background terminals (Save). */
   onSaveLiveTerminalMemoryPercent?(percent: number): void;
+  /** How large one log file grows, in MB. Omit (with the handler) to hide the field. */
+  logFileMaxMb?: number;
+  /** Persist how large one log file grows (Save). */
+  onSaveLogFileMaxMb?(maxMb: number): void;
   /** Current dashboard page settings. Omit (with the handler) to hide the section. */
   dashboard?: DashboardSettings;
   /** Persist the dashboard page settings (Save). A blank address turns the feature off. */
@@ -192,6 +197,8 @@ export function SettingsModal({
   liveTerminalMemoryPercent,
   machineMemoryBytes = null,
   onSaveLiveTerminalMemoryPercent,
+  logFileMaxMb,
+  onSaveLogFileMaxMb,
   dashboard,
   onSaveDashboard,
   footerThresholds,
@@ -664,6 +671,10 @@ export function SettingsModal({
               >
                 {t("settings.openDebugPanel")}
               </button>
+            )}
+            <RecordInputField />
+            {onSaveLogFileMaxMb !== undefined && logFileMaxMb !== undefined && (
+              <LogFilesField maxMb={logFileMaxMb} onSave={onSaveLogFileMaxMb} />
             )}
           </div>
         </div>

@@ -186,6 +186,7 @@ describe("ControlClient", () => {
         dashboard: DEFAULT_DASHBOARD_SETTINGS,
         fileSizeLimits: DEFAULT_FILE_SIZE_LIMITS,
         liveTerminalMemoryPercent: DEFAULT_LIVE_TERMINAL_MEMORY_PERCENT,
+        logFileMaxMb: 10,
         machineMemoryBytes: null,
       },
     ]);
@@ -219,6 +220,7 @@ describe("ControlClient", () => {
         dashboard: DEFAULT_DASHBOARD_SETTINGS,
         fileSizeLimits: DEFAULT_FILE_SIZE_LIMITS,
         liveTerminalMemoryPercent: DEFAULT_LIVE_TERMINAL_MEMORY_PERCENT,
+        logFileMaxMb: 10,
         machineMemoryBytes: null,
       },
     ]);

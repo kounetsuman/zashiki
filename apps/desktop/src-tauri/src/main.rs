@@ -409,6 +409,7 @@ fn memo_save_report(ok: bool, too_long: Option<MemoTooLong>) -> MemoSaveReport {
 fn main() {
     // The quit sequence runs off the main thread and its trace is the only record of why a quit did
     // not happen; a panic there must not end that trace in silence.
+    quit_log::rotate();
     quit_log::install_panic_logger();
     // Paired with the clean-exit line: a start with no clean exit before it means the last run crashed.
     quit_log::log(&format!("started (pid {})", std::process::id()));

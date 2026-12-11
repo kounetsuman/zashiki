@@ -1,4 +1,5 @@
 import type { AppSession } from "../App.js";
+import type { OpeningListener } from "../lib/terminal-open-log.js";
 
 /**
  * The main window's terminal, kept off every Cockpit Terminal that is popped out into its own window.
@@ -72,6 +73,9 @@ export class PopOutAwareSession implements AppSession {
   }
   resize(cols: number, rows: number): void {
     this.inner.resize(cols, rows);
+  }
+  onOpening(listener: OpeningListener): () => void {
+    return this.inner.onOpening?.(listener) ?? (() => undefined);
   }
   reportWidthMismatch(
     ...args: Parameters<AppSession["reportWidthMismatch"]>

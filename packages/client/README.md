@@ -75,13 +75,10 @@ a human verifies the following before release.
 
 #### Recording IME input for a bug report
 
-When typed text arrives wrong only sometimes (extra or missing characters), record the input and
-capture it right after it happens. In DevTools (Settings → Open DevTools), run
-`localStorage.setItem("zk.imeInputLog", "on")`. From then on the terminal keeps the latest 500
-events of its hidden input field (keys, IME conversions, the field's contents) and what it sent,
-in memory only — nothing leaves the app, and quitting it discards the record. Once the problem
-shows up, run `copy(JSON.stringify(zkImeInputLog()))` to put the record on the clipboard.
-`localStorage.removeItem("zk.imeInputLog")` stops recording. Neither switch needs a reload.
+When typed text arrives wrong only sometimes (extra or missing characters), switch on Settings →
+Development mode → "Record typed input". From then on the events of the terminal's hidden input field
+(keys, IME conversions, the field's contents) and what it sent go to `input.log`, one JSON object
+per line, beside the other [logs](../../README.md#logs).
 
 ### Scrolling
 

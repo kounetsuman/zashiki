@@ -22,6 +22,7 @@ import {
   showsProgramWidthNotice,
 } from "../lib/program-width-notice.js";
 import type { TerminalSize } from "../lib/terminal-fit.js";
+import type { OpeningListener } from "../lib/terminal-open-log.js";
 import type { WidthMismatchReading } from "../session/terminal-session.js";
 import { ClipboardEditModal } from "./ClipboardEditModal.js";
 import { ConfirmDialog } from "./ConfirmDialog.js";
@@ -60,6 +61,8 @@ export interface TerminalViewSession {
    */
   reportWidthMismatch?(reading: WidthMismatchReading): boolean;
   onData(fn: (data: string) => void): () => void;
+  /** Told of each opening of a terminal, to log it (omitted: none is). */
+  onOpening?(listener: OpeningListener): () => void;
 }
 
 /**

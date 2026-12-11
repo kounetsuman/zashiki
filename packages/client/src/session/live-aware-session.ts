@@ -1,4 +1,5 @@
 import type { AppSession } from "../App.js";
+import { noteSwitch, type OpeningListener } from "../lib/terminal-open-log.js";
 import type { LiveTerminalPool } from "./live-terminal-pool.js";
 
 /**
@@ -29,6 +30,7 @@ export class LiveAwareSession implements AppSession {
   };
 
   select(cockpitTerminalId: string): void {
+    if (this.selected !== cockpitTerminalId) noteSwitch(cockpitTerminalId);
     this.selected = cockpitTerminalId;
     if (this.pool.isLive(cockpitTerminalId) && this.held !== cockpitTerminalId)
       return;
@@ -72,6 +74,9 @@ export class LiveAwareSession implements AppSession {
   }
   resize(cols: number, rows: number): void {
     this.inner.resize(cols, rows);
+  }
+  onOpening(listener: OpeningListener): () => void {
+    return this.inner.onOpening?.(listener) ?? (() => undefined);
   }
   reportWidthMismatch(
     ...args: Parameters<AppSession["reportWidthMismatch"]>

@@ -109,7 +109,8 @@ mouse, the Apple Event's sender and reason, the close button, or the signal and 
 Each run logs `started (pid …)` and, when it ends normally, `exited cleanly`; a `started`
 line with no `exited cleanly` before it means the previous run crashed or was killed. The
 log sits beside the server's `server.log` and uses the same UTC timestamps, so the two can be
-read side by side. `ZK_SHELL_LOG` redirects it.
+read side by side. `ZK_SHELL_LOG` redirects it. A log already over 1 MB when the shell starts is
+renamed to `shell.log.1`, replacing the one before it.
 
 The shell's other progress output goes to stderr, which is visible under `tauri dev` but
 discarded when the `.app` is launched from Finder. The canonical spec is the `quit_log` and
@@ -149,7 +150,8 @@ verifies its Developer ID signature, that it is signed by the Zashiki Team ID
 (`RELEASE_TEAM_ID` in `install.sh`), its notarization (`codesign` / `spctl`), and that the
 app inside carries the requested version, swaps the
 bundle atomically (staged copy + rename, so a failed install never leaves you without an
-app), and the helper reopens it. Steps append to `~/Library/Logs/zashiki/update.log`.
+app), and the helper reopens it. Steps append to `~/Library/Logs/zashiki/update.log`,
+which starts anew at 1 MB, keeping the one before it as `update.log.1`.
 
 Because installation resolves the release straight from GitHub (like detection), it never
 depends on the Homebrew tap being bumped. When the bundle is not writable (e.g. an

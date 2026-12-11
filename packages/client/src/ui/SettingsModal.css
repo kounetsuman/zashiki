@@ -365,6 +365,104 @@
   color: var(--modal-text-muted);
 }
 
+.log-files-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.log-files-input {
+  width: 72px;
+  background: var(--modal-control-bg);
+  border: 1px solid var(--modal-border);
+  border-radius: var(--modal-radius);
+  color: var(--modal-text);
+  font: inherit;
+  padding: 5px 8px;
+}
+
+.log-files-input:focus {
+  outline: none;
+  border-color: var(--modal-accent);
+}
+
+@media (any-pointer: coarse) {
+  .log-files-input {
+    font-size: 16px;
+  }
+}
+
+.log-files-unit {
+  font-size: 12px;
+  color: var(--modal-text-muted);
+}
+
+.log-files-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--modal-text-muted);
+}
+
+.log-files-list > div {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 12px;
+}
+
+.log-files-list dt {
+  min-width: 100px;
+  color: var(--modal-text-dim);
+}
+
+.log-files-list dd {
+  margin: 0;
+}
+
+.help-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 1px solid var(--modal-border);
+  border-radius: 50%;
+  background: none;
+  color: var(--modal-text-muted);
+  font-size: 11px;
+  line-height: 1;
+  cursor: help;
+}
+
+.help-mark:hover,
+.help-mark:focus-visible {
+  border-color: var(--modal-accent);
+  color: var(--modal-text);
+}
+
+.help-mark-tooltip {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 1;
+  width: max-content;
+  max-width: min(100%, 360px);
+  padding: 6px 10px;
+  border: 1px solid #3a3d42;
+  border-radius: 4px;
+  background: #2a2d31;
+  color: #e6e6e6;
+  font-size: 12px;
+  line-height: 1.5;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+
 .stall-rules-row {
   display: flex;
   align-items: center;

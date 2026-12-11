@@ -18,7 +18,7 @@ use crate::control::{ConfigView, ControlHub};
 use crate::protocol::{
     DashboardFrequency, DashboardSettings, DashboardShowOn, ElapsedBands, FileSizeLimits,
     FooterBand, FooterThresholds, NotificationSettings, NotifyCategories, NotifyCategoryPref, SoundPreset,
-    LiveTerminalMemoryPercent, MaxVisibleToasts, TokenBands, UsageBands, whole_number_saturating,
+    LiveTerminalMemoryPercent, LogFileMaxMb, MaxVisibleToasts, TokenBands, UsageBands, whole_number_saturating,
 };
 
 /// Polling interval for config watching.
@@ -65,6 +65,7 @@ fn parse_config(input: Option<&serde_json::Value>) -> ConfigView {
         dashboard: parse_dashboard(obj),
         file_size_limits: parse_file_size_limits(obj),
         live_terminal_memory_percent: parse_live_terminal_memory_percent(obj),
+        log_file_max_mb: parse_log_file_max_mb(obj),
     }
 }
 
@@ -79,6 +80,13 @@ fn parse_live_terminal_memory_percent(
         .unwrap_or_default()
 }
 
+/// Parse `logFileMaxMb`, as `liveTerminalMemoryPercent` is.
+fn parse_log_file_max_mb(obj: Option<&serde_json::Map<String, serde_json::Value>>) -> LogFileMaxMb {
+    obj.and_then(|o| o.get("logFileMaxMb"))
+        .and_then(whole_number_saturating)
+        .map(LogFileMaxMb::clamped)
+        .unwrap_or_default()
+}
 
 /// Parse `fileSizeLimits`. A size that is not a whole number of bytes in range falls back on its
 /// own: `maxBytes` to its default, `confirmBytes` to its default or `maxBytes` when that is smaller.
@@ -298,6 +306,10 @@ pub fn write_config_live_terminal_memory_percent(
     percent: LiveTerminalMemoryPercent,
 ) -> std::io::Result<()> {
     write_config_field(path, "liveTerminalMemoryPercent", serde_json::Value::from(percent.get()))
+}
+
+pub fn write_config_log_file_max_mb(path: &Path, max: LogFileMaxMb) -> std::io::Result<()> {
+    write_config_field(path, "logFileMaxMb", serde_json::Value::from(max.get()))
 }
 
 /// Read the live-applied settings along with whether they were read successfully.
@@ -626,6 +638,20 @@ mod tests {
         let c = read_config(&path);
         assert_eq!(c.file_size_limits, limits);
         assert_eq!(c.language, Some("en".into())); // existing fields are preserved
+    }
+
+    #[test]
+    fn log_file_max_mb_defaults_to_10_clamps_and_round_trips() {
+        let parsed = |v: serde_json::Value| parse(json!({ "logFileMaxMb": v })).log_file_max_mb.get();
+        assert_eq!(parse(json!({})).log_file_max_mb.get(), 10);
+        assert_eq!(parsed(json!(0)), 1);
+        assert_eq!(parsed(json!(500)), 100);
+        assert_eq!(parsed(json!("20")), 10);
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        write_config_log_file_max_mb(&path, LogFileMaxMb::clamped(20)).unwrap();
+        assert_eq!(read_config(&path).log_file_max_mb.get(), 20);
     }
 
     #[test]

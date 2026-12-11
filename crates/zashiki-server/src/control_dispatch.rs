@@ -206,6 +206,27 @@ pub(crate) async fn handle_client_message(
             }
             true
         }
+        // Persist the clamped log file size and broadcast config.sync, which applies it.
+        ClientMessage::ConfigSetLogFileMaxMb { log_file_max_mb } => {
+            if let Some(path) = &services.config_path {
+                let max = crate::protocol::LogFileMaxMb::clamped(log_file_max_mb);
+                if let Err(e) = crate::config::write_config_log_file_max_mb(path, max) {
+                    return report_error(
+                        socket,
+                        &services.hub,
+                        "config_write_failed",
+                        &format!("config の書き込みに失敗しました: {e}"),
+                    )
+                    .await;
+                }
+                services.hub.publish_config(crate::config::read_config(path));
+            }
+            true
+        }
+        ClientMessage::LogReport { records, dropped } => {
+            crate::log_report::write(services.hub.logs(), &records, dropped);
+            true
+        }
         // Install/remove zashiki's Claude Code integration in ~/.claude/settings.json, then broadcast
         // the fresh status to every connection.
         ClientMessage::HooksRegister => apply_hooks_change(socket, services, true).await,
@@ -308,7 +329,10 @@ pub(crate) async fn handle_client_message(
             cockpit_terminal_id,
             cols,
             rows,
-        } => handle_term_open(socket, services, term_id, cockpit_terminal_id, cols, rows).await,
+            op_id,
+        } => {
+            handle_term_open(socket, services, term_id, cockpit_terminal_id, cols, rows, op_id).await
+        }
         // Hold the finalized size and, if currently attached, propagate it to the PTY as well (no-op if not attached).
         ClientMessage::TermResize {
             term_id,
@@ -338,12 +362,12 @@ pub(crate) async fn handle_client_message(
         // Since switching the view changes the window size and visible content, re-evaluate immediately after select.
         // For owned, 1 PTY = 1 window. cockpitTerminalId is the session_id of the switch-target PTY, so
         // rebind that term's registry session_id so that subsequent resize/attach look up the new PTY.
-        ClientMessage::TermSelect { term_id, cockpit_terminal_id } => {
+        ClientMessage::TermSelect { term_id, cockpit_terminal_id, op_id } => {
             if services
                 .terms
                 .lock()
                 .unwrap()
-                .rebind_session(&term_id, &cockpit_terminal_id)
+                .select(&term_id, &cockpit_terminal_id, op_id.as_deref())
             {
                 trigger_refresh(services);
                 true

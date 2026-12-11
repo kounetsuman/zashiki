@@ -101,7 +101,8 @@ Memo に未保存の変更があるかをウィンドウに尋ね、あれば保
 シグナルとその送り主）も記録する。起動ごとに `started (pid …)` を、正常に終わった時は
 `exited cleanly` を書くので、直前に `exited cleanly` の無い `started` は、前回の実行が
 クラッシュしたか強制終了されたことを表す。サーバの `server.log` と同じ場所・同じ UTC 表記なので
-並べて読める。`ZK_SHELL_LOG` で出力先を変えられる。
+並べて読める。`ZK_SHELL_LOG` で出力先を変えられる。シェルの起動時に 1 MB を超えていたら、
+`shell.log.1` に名前を変えて新しく書き始める（前の `shell.log.1` は消える）。
 
 シェルのそれ以外の進捗出力は stderr で、`tauri dev` では見えるが Finder から `.app` を起動した
 場合は捨てられる。仕様の正本は `apps/desktop/src-tauri` の `quit_log`・終了ガードのテスト（cargo test）。
@@ -136,7 +137,8 @@ Memo に未保存の変更があるかをウィンドウに尋ね、あれば保
 実行する: 最新リリースの `.dmg` をダウンロードし、Developer ID 署名・Zashiki の Team ID
 （`install.sh` の `RELEASE_TEAM_ID`）による署名・notarization（`codesign` / `spctl`）と、
 中身のアプリが要求したバージョンであることを検証し、バンドルをアトミックに入れ替え（staging コピー＋rename。失敗しても
-アプリが消えない）、ヘルパーが再起動する。手順は `~/Library/Logs/zashiki/update.log` に追記される。
+アプリが消えない）、ヘルパーが再起動する。手順は `~/Library/Logs/zashiki/update.log` に追記される
+（1 MB を超えたら `update.log.1` に名前を変えて新しく書き始める）。
 
 インストールも検出と同じく GitHub から直接リリースを解決するため、Homebrew tap の bump に依存しない。
 バンドルが書き込み不可（権限のない admin 専有の `/Applications` 等）、またはバイナリが同梱 `.app`

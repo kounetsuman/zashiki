@@ -13,6 +13,7 @@ import {
   fileSizeLimitsSchema,
   footerThresholdsSchema,
   liveTerminalMemoryPercentSchema,
+  logFileMaxMbSchema,
   notificationSettingsSchema,
   parseConfig,
   parseStartupConfig,
@@ -310,6 +311,20 @@ describe("footerThresholdsSchema", () => {
   it("returns defaults for non-object input without throwing", () => {
     expect(parse(42)).toEqual(DEFAULT_FOOTER_THRESHOLDS);
     expect(parse("nope")).toEqual(DEFAULT_FOOTER_THRESHOLDS);
+  });
+});
+
+describe("logFileMaxMbSchema", () => {
+  const parse = (input: unknown) => logFileMaxMbSchema.parse(input);
+
+  it("is 10 for absent or malformed input", () => {
+    for (const input of [undefined, null, "20", 7.5, {}]) {
+      expect(parse(input)).toBe(10);
+    }
+  });
+
+  it("keeps whole numbers from 1 to 100 and clamps the rest into that range", () => {
+    expect([0, 1, 20, 100, 101].map(parse)).toEqual([1, 1, 20, 100, 100]);
   });
 });
 

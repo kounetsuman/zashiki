@@ -7,6 +7,7 @@ import {
   DEFAULT_FILE_SIZE_LIMITS,
   DEFAULT_FOOTER_THRESHOLDS,
   DEFAULT_LIVE_TERMINAL_MEMORY_PERCENT,
+  DEFAULT_LOG_FILE_MAX_MB,
   DEFAULT_NOTIFICATION_SETTINGS,
   type FileSizeLimits,
   type FooterThresholds,
@@ -336,6 +337,9 @@ export function App({
   );
   const [liveTerminalMemoryPercent, setLiveTerminalMemoryPercent] =
     useState<number>(DEFAULT_LIVE_TERMINAL_MEMORY_PERCENT);
+  const [logFileMaxMb, setLogFileMaxMb] = useState<number>(
+    DEFAULT_LOG_FILE_MAX_MB,
+  );
   const [machineMemoryBytes, setMachineMemoryBytes] = useState<number | null>(
     null,
   );
@@ -1217,6 +1221,7 @@ export function App({
       setDashboardSettings(m.dashboard);
       setFileSizeLimits(m.fileSizeLimits);
       setLiveTerminalMemoryPercent(m.liveTerminalMemoryPercent);
+      setLogFileMaxMb(m.logFileMaxMb);
       setMachineMemoryBytes(m.machineMemoryBytes);
       // Apply the display language if the config file has one (unset = null keeps browser detection).
       if (m.language) void i18n.changeLanguage(m.language);
@@ -1298,6 +1303,14 @@ export function App({
         t: "config.setLiveTerminalMemoryPercent",
         liveTerminalMemoryPercent: percent,
       });
+    },
+    [control],
+  );
+
+  const saveLogFileMaxMb = useCallback(
+    (maxMb: number): void => {
+      setLogFileMaxMb(maxMb);
+      control.send({ t: "config.setLogFileMaxMb", logFileMaxMb: maxMb });
     },
     [control],
   );
@@ -1880,6 +1893,8 @@ export function App({
             liveTerminalMemoryPercent={liveTerminalMemoryPercent}
             machineMemoryBytes={machineMemoryBytes}
             onSaveLiveTerminalMemoryPercent={saveLiveTerminalMemoryPercent}
+            logFileMaxMb={logFileMaxMb}
+            onSaveLogFileMaxMb={saveLogFileMaxMb}
             onSaveFooterThresholds={saveFooterThresholds}
             stallRules={stallRules}
             onSaveStallRules={saveStallRules}

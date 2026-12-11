@@ -205,6 +205,14 @@ function once(fn: () => void): () => void {
   };
 }
 
+/** Watches what a writer does to `term`, to measure it. */
+export interface ReplayObserver {
+  /** Runs `run`, which resizes it. */
+  resize?(run: () => void): void;
+  /** Runs `run`, which takes rows a repaint repeats out of the scrollback. */
+  pullBack?(run: () => void): void;
+}
+
 /**
  * Runs every one of `fns`, reporting each failure on its own microtask instead of throwing: a throw
  * from a write callback ends xterm's write loop and nothing written after it is ever parsed.
@@ -247,6 +255,7 @@ export function createReplaySizedWriter(
   onReplayEnd: (cockpitTerminalId?: string) => void = () => undefined,
   onCurrentScreen: (screen: CurrentScreenMarker) => void = () => undefined,
   onReplayStart: () => void = () => undefined,
+  observer: ReplayObserver = {},
 ): { write(chunk: string, done: () => void): void; dispose(): void } {
   const split = createReplayMarkerSplitter();
   const pending: Step[] = [];
@@ -277,7 +286,14 @@ export function createReplaySizedWriter(
     if (rows === 0) return;
     pending.unshift(
       { text: cursorForPullBack(term, rows) },
-      { run: () => pullBackScrollback(term, rows), replayed },
+      {
+        run: () => {
+          const run = (): void => pullBackScrollback(term, rows);
+          if (observer.pullBack) observer.pullBack(run);
+          else run();
+        },
+        replayed,
+      },
     );
   };
 
@@ -334,7 +350,10 @@ export function createReplaySizedWriter(
 
   const resize = (marker: Exclude<ReplayMarker, CurrentScreenMarker>): void => {
     const size = marker.kind === "end" ? ownSize() : marker.size;
-    if (size) term.resize(size.cols, size.rows);
+    if (!size) return;
+    const run = (): void => term.resize(size.cols, size.rows);
+    if (observer.resize) observer.resize(run);
+    else run();
   };
 
   const sliceSpent = (): boolean =>

@@ -23,7 +23,6 @@ use crate::control_hub::ControlHub;
 use crate::protocol::{ServerMessage, UpdateStatusState};
 
 const RELEASES_URL: &str = "https://github.com/kounetsuman/zashiki/releases/latest";
-const DEFAULT_PORT: u16 = 8790;
 
 /// Where an update ends up going, decided from the environment. Pure so the branch matrix is testable.
 #[derive(Debug, PartialEq, Eq)]
@@ -117,6 +116,9 @@ fn sh_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
+/// Over this, `update.log` is set aside as `update.log.1` before an update.
+const UPDATE_LOG_MAX_BYTES: u64 = 1024 * 1024;
+
 /// The detached helper script: SIGTERM the app, wait for it and its port to free, run `install.sh` in
 /// self-update mode (download → verify → atomic swap), then reopen the bundle. Logging is best-effort
 /// (falls back to `/dev/null`); the relaunch runs even after a failed install so a window returns, with
@@ -141,7 +143,10 @@ pub fn update_script(
         "export PATH=/usr/bin:/bin:/usr/sbin:/sbin:$PATH; \
          log={log}; \
          mkdir -p \"$(dirname \"$log\")\" 2>/dev/null; \
+         chmod 600 \"$log\" 2>/dev/null; \
+         [ \"$(wc -c 2>/dev/null < \"$log\" || echo 0)\" -gt {UPDATE_LOG_MAX_BYTES} ] && mv -f \"$log\" \"$log.1\"; \
          ( : >> \"$log\" ) 2>/dev/null || log=/dev/null; \
+         [ \"$log\" = /dev/null ] || chmod 600 \"$log\"; \
          exec >> \"$log\" 2>&1; \
          echo \"--- self-update $(/bin/date '+%Y-%m-%dT%H:%M:%S%z') ---\"; \
          echo \"terminating pid {shell_pid}\"; \
@@ -176,7 +181,7 @@ fn server_port() -> u16 {
     std::env::var("ZK_PORT")
         .ok()
         .and_then(|s| s.parse().ok())
-        .unwrap_or(DEFAULT_PORT)
+        .unwrap_or(crate::DEFAULT_PORT)
 }
 
 /// Spawn `program` in its own session so it survives the process-group teardown that follows an app
@@ -379,6 +384,27 @@ mod tests {
         assert!(s.contains("ZASHIKI_SELF_UPDATE=1"), "installer runs in self-update mode");
         assert!(s.contains("ZASHIKI_VERSION='v0.14.0'"), "the resolved tag is pinned for the installer");
         assert!(s.contains("ZASHIKI_INSTALL_DIR='/Applications'"), "install location is passed through");
+    }
+
+    #[test]
+    fn update_script_sets_a_large_log_aside_and_keeps_the_log_owner_only() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("update.log");
+        let start_logging = || {
+            let s = update_script(Path::new("/x"), &log, 1, 1, Path::new("/x"), Path::new("/x"), "v1.0.0");
+            let start = s.split("exec >>").next().unwrap().to_string();
+            assert!(std::process::Command::new("/bin/sh").args(["-c", &start]).status().unwrap().success());
+        };
+        std::fs::write(&log, vec![b'a'; UPDATE_LOG_MAX_BYTES as usize]).unwrap();
+        start_logging();
+        assert!(!dir.path().join("update.log.1").exists());
+
+        std::fs::write(&log, vec![b'a'; UPDATE_LOG_MAX_BYTES as usize + 1]).unwrap();
+        start_logging();
+        assert!(dir.path().join("update.log.1").exists());
+        let meta = std::fs::metadata(&log).unwrap();
+        assert_eq!((meta.len(), meta.permissions().mode() & 0o777), (0, 0o600));
     }
 
     #[test]

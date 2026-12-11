@@ -528,6 +528,18 @@
     "rendererDom": "DOM",
     "openDevtools": "Open DevTools",
     "openDebugPanel": "Open debug panel",
+    "logFiles": {
+      "recordInput": "Record typed input",
+      "recordInputHint": "Keeps the keys and text typed into terminals in input.log, to find out why an input went wrong. It can include passwords, so switch it off once you are done. The file stays on this Mac.",
+      "maxSize": "Maximum log file size",
+      "maxSizeHelpName": "About the maximum log file size",
+      "maxSizeHelp": "The size one log file can reach before a new one is started. A larger size keeps older records, which helps find the cause of a problem. It uses more disk space.",
+      "holds": {
+        "server": "Errors, and starts and stops",
+        "operations": "How long things took, such as opening a terminal",
+        "input": "Text typed into terminals, only while recording is on"
+      }
+    },
     "stallRules": {
       "section": "Stalled background tasks",
       "hint": "A running background task counts as stalled once any limit is passed. Per-command launch limits apply when the command contains the text.",

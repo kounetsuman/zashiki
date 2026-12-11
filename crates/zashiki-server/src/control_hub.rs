@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
 use tokio::sync::broadcast;
@@ -8,6 +8,7 @@ use tokio::sync::broadcast;
 use crate::account_status::AccountStatus;
 use crate::claude_settings::RegistrationStatus;
 use crate::control::ConfigView;
+use crate::logs::Logs;
 use crate::hooks::{notify_delivery, MacNotification, MacNotify, NotifyEvent, NotifyMode};
 use crate::protocol::{ClaudeInstall, Notification, RuntimeUpdateState, ServerMessage, CockpitTerminalInfo, UsageLimit, UsageLimits};
 use crate::status_poller::StateSnapshot;
@@ -126,6 +127,7 @@ pub struct ControlHub {
     /// Serializes notification disk writes so concurrent record_* calls neither collide on the shared
     /// temp file nor let a stale snapshot win the last write.
     notifications_persist: Mutex<()>,
+    logs: OnceLock<Logs>,
 }
 
 /// How long a relaunch mark survives without claude being seen. Generous enough for a resume of a large
@@ -284,7 +286,19 @@ impl ControlHub {
             tx,
             notifications_path: RwLock::new(None),
             notifications_persist: Mutex::new(()),
+            logs: OnceLock::new(),
         })
+    }
+
+    /// Wired at startup; until then, and in tests, [`Self::logs`] writes nowhere.
+    pub fn set_logs(&self, logs: Logs) {
+        logs.set_max(self.inner.read().unwrap().config.log_file_max_mb);
+        let _ = self.logs.set(logs);
+    }
+
+    pub fn logs(&self) -> &Logs {
+        static NOWHERE: LazyLock<Logs> = LazyLock::new(Logs::default);
+        self.logs.get().unwrap_or(&NOWHERE)
     }
 
     /// Enables disk persistence of the notification list at `path` (`<repos.conf dir>/notifications.json`).
@@ -378,6 +392,7 @@ impl ControlHub {
                 dashboard: state.config.dashboard.clone(),
                 file_size_limits: state.config.file_size_limits,
                 live_terminal_memory_percent: state.config.live_terminal_memory_percent,
+                log_file_max_mb: state.config.log_file_max_mb,
                 machine_memory_bytes: crate::machine_memory::machine_memory_bytes(),
             },
             ServerMessage::NotificationsSync {
@@ -559,8 +574,10 @@ impl ControlHub {
             dashboard: config.dashboard.clone(),
             file_size_limits: config.file_size_limits,
             live_terminal_memory_percent: config.live_terminal_memory_percent,
+            log_file_max_mb: config.log_file_max_mb,
             machine_memory_bytes: crate::machine_memory::machine_memory_bytes(),
         };
+        self.logs().set_max(config.log_file_max_mb);
         self.inner.write().unwrap().config = config;
         let _ = self.tx.send(msg);
     }
@@ -1154,6 +1171,7 @@ mod tests {
                 dashboard: Default::default(),
                 file_size_limits: Default::default(),
                 live_terminal_memory_percent: Default::default(),
+                log_file_max_mb: Default::default(),
             },
             vec![],
             snapshot_with("@1"),
@@ -1446,6 +1464,7 @@ mod tests {
             dashboard: Default::default(),
             file_size_limits: Default::default(),
             live_terminal_memory_percent: Default::default(),
+                log_file_max_mb: Default::default(),
         });
         assert!(matches!(
             rx.recv().await.unwrap(),

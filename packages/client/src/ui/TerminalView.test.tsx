@@ -10,6 +10,9 @@ import type { ILink, ILinkProvider } from "@xterm/xterm";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { BLANK_CHECK_MS } from "../lib/blank-terminal.js";
+import { clientLog } from "../lib/client-log.js";
+import type { OpeningListener } from "../lib/terminal-open-log.js";
 import { RESTORE_START } from "../lib/terminal-replay-size.js";
 import { SCROLL_RESTORE_WINDOW_MS } from "../lib/terminal-scroll-memory.js";
 import { TerminalView, type TerminalViewSession } from "./TerminalView.js";
@@ -399,6 +402,46 @@ describe("TerminalView", () => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+  });
+
+  it("logs a terminal left blank although it was written output", () => {
+    vi.useFakeTimers();
+    fitTarget = { cols: 80, rows: 24 };
+    const report = vi.spyOn(clientLog, "report");
+    const f = fakeSession();
+    render(<TerminalView session={f.session} cockpitTerminalId="@1" />);
+    act(() => f.emitData("hello"));
+    act(() => vi.advanceTimersByTime(BLANK_CHECK_MS));
+    expect(report).toHaveBeenCalledWith({
+      kind: "blank_terminal",
+      cockpitTerminalId: "@1",
+      cols: 80,
+      rows: 24,
+      writtenChars: 5,
+      replaying: false,
+    });
+  });
+
+  it("logs the session's opening of a terminal as left when another comes first", () => {
+    fitTarget = { cols: 80, rows: 24 };
+    const report = vi.spyOn(clientLog, "report");
+    const f = fakeSession();
+    let listener: OpeningListener | undefined;
+    f.session.onOpening = (fn) => {
+      listener = fn;
+      return () => undefined;
+    };
+    render(<TerminalView session={f.session} cockpitTerminalId="@1" />);
+    const opening = { opId: "op-1", cockpitTerminalId: "@1", since: 0 };
+    listener?.begun({ ...opening, cause: "first" });
+    listener?.begun({ ...opening, opId: "op-2", cause: "switch" });
+    expect(report).toHaveBeenCalledWith(
+      expect.objectContaining({
+        opId: "op-1",
+        cause: "first",
+        outcome: "left",
+      }),
+    );
   });
 
   it("loads the WebGL renderer (avoids the DOM-renderer first-paint race under WKWebView)", () => {
@@ -1434,6 +1477,24 @@ describe("TerminalView", () => {
         expect(hidden()).toBe(false);
         act(() => vi.advanceTimersByTime(200));
         expect(t.shown()).toBe(false);
+      });
+
+      it("logs the opening once the terminal is shown", async () => {
+        const report = vi.spyOn(clientLog, "report");
+        const t = await replaying();
+        expect(report).not.toHaveBeenCalled();
+        await finish(t);
+        act(() => vi.advanceTimersByTime(200));
+        expect(report.mock.calls).toEqual([
+          [
+            expect.objectContaining({
+              kind: "operation",
+              cockpitTerminalId: "a",
+              cause: "history_replaced",
+              outcome: "shown",
+            }),
+          ],
+        ]);
       });
 
       it("takes no typing once the wait is on screen", async () => {

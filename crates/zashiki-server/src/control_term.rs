@@ -2,6 +2,7 @@ use axum::extract::ws::WebSocket;
 use zashiki_core::terminal_size::clamp_terminal_size;
 
 use crate::control::{report_error, request_refresh, to_text, ControlServices};
+use crate::log_report::LogId;
 use crate::term_registry::TermEntry;
 
 /// Creates a view term and registers it in the registry. PTY connection happens via `/ws/term`.
@@ -12,6 +13,7 @@ pub(crate) async fn handle_term_open(
     cockpit_terminal_id: Option<String>,
     cols: u32,
     rows: u32,
+    op_id: Option<String>,
 ) -> bool {
     // Synchronous reservation to exclude concurrent opens (before any await). Existing/in-progress yields term_exists.
     if !services.terms.lock().unwrap().try_reserve(&term_id) {
@@ -20,7 +22,7 @@ pub(crate) async fn handle_term_open(
     }
     services.sessions.note_view_size(cols, rows);
     let (cols, rows, _) = clamp_terminal_size(cols, rows);
-    let ok = open_owned_term(socket, services, term_id, cockpit_terminal_id, cols, rows).await;
+    let ok = open_owned_term(socket, services, term_id, cockpit_terminal_id, cols, rows, op_id).await;
     let Some(()) = ok else {
         return false;
     };
@@ -43,12 +45,11 @@ async fn open_owned_term(
     cockpit_terminal_id: Option<String>,
     cols: u32,
     rows: u32,
+    op_id: Option<String>,
 ) -> Option<()> {
     let session_id = cockpit_terminal_id.unwrap_or_default();
-    services
-        .terms
-        .lock()
-        .unwrap()
-        .commit(TermEntry::new(term_id, session_id, cols, rows));
+    let mut entry = TermEntry::new(term_id, session_id, cols, rows);
+    entry.op_id = op_id.as_deref().and_then(LogId::parse);
+    services.terms.lock().unwrap().commit(entry);
     Some(())
 }

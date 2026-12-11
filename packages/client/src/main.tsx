@@ -17,6 +17,11 @@ import { createGitApi } from "./api/git.js";
 import { createReposApi } from "./api/repos.js";
 import i18n from "./i18n/index.js";
 import {
+  clientLog,
+  describeError,
+  reportUncaughtErrors,
+} from "./lib/client-log.js";
+import {
   createTauriPopOutApi,
   popOutCockpitTerminalId,
   popOutSupported,
@@ -36,7 +41,12 @@ const rootElement = document.getElementById("root");
 if (!rootElement) {
   throw new Error("#root element not found");
 }
-const root = createRoot(rootElement);
+const root = createRoot(rootElement, {
+  onCaughtError: (error, { componentStack }) => {
+    console.error(error, componentStack);
+    clientLog.error(`caught while drawing: ${describeError(error)}`);
+  },
+});
 
 const token = resolveToken(window.location.search, window.sessionStorage);
 const popOutOf = popOutCockpitTerminalId(window.location.search);
@@ -69,11 +79,16 @@ if (token === null) {
   // In development, connect from Vite (:5173) to the server on a different port
   const base = serverBase();
   const control = new ControlClient({ url: controlWsUrl(base, token) });
+  reportUncaughtErrors(window);
+  window.addEventListener("pagehide", () => clientLog.flushInput());
+  clientLog.connect(control);
   control.connect();
+  const generateOpId = () => crypto.randomUUID();
   const terminalSession = new TerminalSession({
     control,
     openTermSocket: (termId, handlers) =>
       openTermSocket(termWsUrl(base, termId, token), handlers),
+    generateOpId,
   });
   const popOut = popOutSupported()
     ? createTauriPopOutApi((id) => popOutUrl(window.location, id, token))
@@ -143,6 +158,8 @@ if (token === null) {
                   control,
                   openTermSocket: (termId, handlers) =>
                     openTermSocket(termWsUrl(base, termId, token), handlers),
+                  generateOpId,
+                  firstOpeningCause: "keep_live",
                 })
               }
             />

@@ -47,7 +47,9 @@ interface FakeTermSocket {
   };
 }
 
-function setup(opts: { ackThresholdChars?: number } = {}) {
+function setup(
+  opts: { ackThresholdChars?: number; generateOpId?(): string } = {},
+) {
   const control = new FakeControl();
   const sockets: FakeTermSocket[] = [];
   let seq = 0;
@@ -78,6 +80,7 @@ function setup(opts: { ackThresholdChars?: number } = {}) {
     },
     generateTermId: () => `term-${++seq}`,
     ackThresholdChars: opts.ackThresholdChars ?? 100,
+    ...(opts.generateOpId ? { generateOpId: opts.generateOpId } : {}),
   });
   return { control, sockets, session };
 }
@@ -91,6 +94,93 @@ function sentOfType<T extends ClientMessage["t"]>(
     { t: T }
   >[];
 }
+
+describe("TerminalSession openings", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function watched() {
+    let seq = 0;
+    const t = setup({ generateOpId: () => `op-${++seq}` });
+    const told: string[] = [];
+    const listener = {
+      begun: (o: { opId: string; cause: string }) =>
+        told.push(`${o.opId} ${o.cause}`),
+      ended: (outcome: string) => told.push(outcome),
+    };
+    t.session.onOpening(listener);
+    return { ...t, told, listener };
+  }
+
+  it("sends the id of the opening with the terminal opened and each one switched to", () => {
+    const { control, sockets, session, told } = watched();
+    session.select("@1");
+    session.start(80, 24);
+    expect(sentOfType(control, "term.open")[0]?.opId).toBe("op-1");
+    sockets[0]?.handlers.onOpen?.();
+    session.select("@2");
+    session.select("@2");
+    const selects = sockets[0]?.handle.frames.filter(
+      (f) => typeof f !== "string",
+    );
+    expect(selects?.map((m) => [m.cockpitTerminalId, m.opId])).toEqual([
+      ["@1", "op-1"],
+      ["@2", "op-2"],
+      ["@2", undefined],
+    ]);
+    expect(told).toEqual(["op-1 first", "op-2 switch"]);
+  });
+
+  it("tells a lost connection, and the reconnect after it", () => {
+    const { control, sockets, session, told } = watched();
+    session.select("@1");
+    session.start(80, 24);
+    sockets[0]?.handlers.onOpen?.();
+    sockets[0]?.handlers.onClose?.(1006);
+    vi.advanceTimersByTime(60_000);
+    expect(told).toEqual(["op-1 first", "disconnected", "op-2 reconnect"]);
+    expect(sentOfType(control, "term.open").at(-1)?.opId).toBe("op-2");
+  });
+
+  it("stays one opening while the control connection is waited for", () => {
+    const { control, session, told } = watched();
+    control.status = "closed";
+    session.select("@1");
+    session.start(80, 24);
+    control.setStatus("open");
+    expect(told).toEqual(["op-1 first"]);
+    expect(sentOfType(control, "term.open")[0]?.opId).toBe("op-1");
+  });
+
+  it("tells one begun already to a view that comes later", () => {
+    const { session, told, listener } = watched();
+    session.select("@1");
+    session.onOpening(listener);
+    expect(told).toEqual(["op-1 first", "op-1 first"]);
+  });
+
+  it("tells it was left as the session is suspended or disposed", () => {
+    const { session, told } = watched();
+    session.select("@1");
+    session.start(80, 24);
+    session.suspend();
+    session.select("@2");
+    session.resume();
+    session.dispose();
+    expect(told).toEqual(["op-1 first", "left", "op-2 reconnect", "left"]);
+  });
+
+  it("sends no id when none are made", () => {
+    const { control, session } = setup();
+    session.select("@1");
+    session.start(80, 24);
+    expect(sentOfType(control, "term.open")[0]).not.toHaveProperty("opId");
+  });
+});
 
 describe("TerminalSession", () => {
   beforeEach(() => {

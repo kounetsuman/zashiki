@@ -92,6 +92,23 @@ pnpm -F @zashiki/desktop dev         # dev 起動（Tauri シェル）
 
 - 配布 `.app` の同梱（externalBin）まわりは追跡中。
 
+## ログ
+
+アプリのログは `~/Library/Logs/zashiki/` に残る。このマシンの外には出ない。最大サイズ（設定 → 開発モード。既定は 10 MB）に達したファイルは圧縮され、新しいファイルに切り替わる。古いファイルは3つまで残る。
+
+| ファイル | 中身 |
+|--|--|
+| `server.log` | エラー、起動・終了の記録 |
+| `operations.log` | 操作にかかった時間（1行1件の JSON） |
+| `input.log` | ターミナルに入力した文字（「入力した文字を記録する」がオンの間だけ） |
+| `shell.log`・`update.log` | アプリの[終了](./apps/desktop/README.ja.md#終了ログshelllog)と[更新](./apps/desktop/README.ja.md#アプリ内アップデートdmg-直接入れ替え)。1 MB で新しいファイルに切り替わり、古いファイルは1つ残る |
+
+ターミナルを開くのが遅かった順に10件を見る:
+
+```sh
+jq -s 'map(select(.op == "terminal.open" and .side == "client")) | sort_by(-.totalMs) | .[:10]' ~/Library/Logs/zashiki/operations.log
+```
+
 ## アンインストール
 
 ```sh

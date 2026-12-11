@@ -336,6 +336,36 @@ impl Default for LiveTerminalMemoryPercent {
     }
 }
 
+/// How large one log file may get, in MB. Always within `MIN..=MAX`. Mirrors the shared
+/// `logFileMaxMbSchema`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct LogFileMaxMb(u8);
+
+impl LogFileMaxMb {
+    pub const MIN: u8 = 1;
+    pub const MAX: u8 = 100;
+    pub const DEFAULT: Self = Self(10);
+
+    pub fn clamped(mb: i64) -> Self {
+        Self(mb.clamp(i64::from(Self::MIN), i64::from(Self::MAX)) as u8)
+    }
+
+    pub fn get(self) -> u8 {
+        self.0
+    }
+
+    pub fn bytes(self) -> u64 {
+        u64::from(self.0) * 1024 * 1024
+    }
+}
+
+impl Default for LogFileMaxMb {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
 /// Session status-footer material: token totals plus the epoch-ms starting points for live elapsed.
 /// `turn` is measured from the most recent human prompt; `session` from the most recent compaction
 /// (the whole transcript when it was never compacted).
@@ -506,6 +536,9 @@ pub enum ClientMessage {
         cockpit_terminal_id: Option<String>,
         cols: u32,
         rows: u32,
+        /// The client's id for this opening, which the server's log line repeats.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        op_id: Option<String>,
     },
     #[serde(rename = "term.resize", rename_all = "camelCase")]
     TermResize {
@@ -514,7 +547,19 @@ pub enum ClientMessage {
         rows: u32,
     },
     #[serde(rename = "term.select", rename_all = "camelCase")]
-    TermSelect { term_id: String, cockpit_terminal_id: String },
+    TermSelect {
+        term_id: String,
+        cockpit_terminal_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        op_id: Option<String>,
+    },
+    /// What the client has to log. Each record is validated on its own (`crate::log_report`), so one
+    /// that is refused does not take the others with it.
+    #[serde(rename = "log.report")]
+    LogReport {
+        records: Vec<serde_json::Value>,
+        dropped: u32,
+    },
     #[serde(rename = "term.close", rename_all = "camelCase")]
     TermClose { term_id: String },
     /// Flow-control ACK. `bytes` is the amount xterm.js has finished writing (in UTF-16 code units).
@@ -589,6 +634,10 @@ pub enum ClientMessage {
     /// Clamped into range, persisted to config.json and distributed via config.sync.
     #[serde(rename = "config.setLiveTerminalMemoryPercent", rename_all = "camelCase")]
     ConfigSetLiveTerminalMemoryPercent { live_terminal_memory_percent: i64 },
+    /// How large one log file may get, from SETTINGS. Clamped into range, persisted to config.json and
+    /// distributed via config.sync.
+    #[serde(rename = "config.setLogFileMaxMb", rename_all = "camelCase")]
+    ConfigSetLogFileMaxMb { log_file_max_mb: i64 },
     /// Install zashiki's Claude Code hooks + statusLine into ~/.claude/settings.json (first-run
     /// wizard or SETTINGS). Idempotent merge; the resulting hooks.status is broadcast.
     #[serde(rename = "hooks.register")]
@@ -1116,6 +1165,7 @@ pub enum ServerMessage {
         dashboard: DashboardSettings,
         file_size_limits: FileSizeLimits,
         live_terminal_memory_percent: LiveTerminalMemoryPercent,
+        log_file_max_mb: LogFileMaxMb,
         /// This machine's physical memory in bytes; null when it cannot be read.
         machine_memory_bytes: Option<u64>,
     },
@@ -1209,6 +1259,7 @@ mod tests {
                 cockpit_terminal_id: Some("@3".into()),
                 cols: 80,
                 rows: 24,
+                op_id: None,
             }
         );
         assert_eq!(to_json(&msg), json);
@@ -1251,6 +1302,7 @@ mod tests {
                 ClientMessage::TermSelect {
                     term_id: "t1".into(),
                     cockpit_terminal_id: "@2".into(),
+                    op_id: None,
                 },
             ),
             (
@@ -1805,6 +1857,7 @@ mod tests {
                 max_bytes: 50 * 1024 * 1024,
             },
             live_terminal_memory_percent: LiveTerminalMemoryPercent::clamped(12),
+            log_file_max_mb: LogFileMaxMb::clamped(20),
             machine_memory_bytes: Some(34_359_738_368),
         };
         let json = concat!(
@@ -1815,7 +1868,7 @@ mod tests {
             r#""notifications":{"enabled":true,"categories":{"waiting":{"notify":true,"sound":true,"soundType":"descend"},"done":{"notify":true,"sound":true,"soundType":"chime"},"subagentStart":{"notify":false,"sound":false,"soundType":"ping"},"subagentEnd":{"notify":false,"sound":false,"soundType":"pong"},"shellStart":{"notify":false,"sound":false,"soundType":"tick"},"shellEnd":{"notify":false,"sound":false,"soundType":"tock"}},"maxVisibleToasts":3},"#,
             r#""dashboard":{"url":"file:///Users/me/board.html","showOn":"both","frequency":"once_per_day"},"#,
             r#""fileSizeLimits":{"confirmBytes":5242880,"maxBytes":52428800},"#,
-            r#""liveTerminalMemoryPercent":12,"machineMemoryBytes":34359738368"#,
+            r#""liveTerminalMemoryPercent":12,"logFileMaxMb":20,"machineMemoryBytes":34359738368"#,
             r#"}"#
         );
         assert_eq!(to_json(&msg), json);
@@ -1836,6 +1889,7 @@ mod tests {
             dashboard: DashboardSettings::default(),
             file_size_limits: FileSizeLimits::default(),
             live_terminal_memory_percent: LiveTerminalMemoryPercent::default(),
+            log_file_max_mb: LogFileMaxMb::default(),
             machine_memory_bytes: None,
         };
         let json = concat!(
@@ -1846,7 +1900,7 @@ mod tests {
             r#""notifications":{"enabled":true,"categories":{"waiting":{"notify":true,"sound":true,"soundType":"descend"},"done":{"notify":true,"sound":true,"soundType":"chime"},"subagentStart":{"notify":false,"sound":false,"soundType":"ping"},"subagentEnd":{"notify":false,"sound":false,"soundType":"pong"},"shellStart":{"notify":false,"sound":false,"soundType":"tick"},"shellEnd":{"notify":false,"sound":false,"soundType":"tock"}},"maxVisibleToasts":3},"#,
             r#""dashboard":{"url":"","showOn":"launch","frequency":"every_time"},"#,
             r#""fileSizeLimits":{"confirmBytes":20971520,"maxBytes":209715200},"#,
-            r#""liveTerminalMemoryPercent":5,"machineMemoryBytes":null"#,
+            r#""liveTerminalMemoryPercent":5,"logFileMaxMb":10,"machineMemoryBytes":null"#,
             r#"}"#
         );
         assert_eq!(to_json(&msg), json);
@@ -1975,6 +2029,26 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(serde_json::to_value(settings).unwrap()["maxVisibleToasts"], 5);
+    }
+
+    #[test]
+    fn log_file_max_mb_defaults_to_10_and_clamps_into_1_to_100() {
+        assert_eq!(LogFileMaxMb::default().get(), 10);
+        assert_eq!(LogFileMaxMb::clamped(0).get(), 1);
+        assert_eq!(LogFileMaxMb::clamped(i64::MAX).get(), 100);
+        assert_eq!(LogFileMaxMb::clamped(2).bytes(), 2 * 1024 * 1024);
+    }
+
+    #[test]
+    fn log_report_and_log_file_max_mb_match_the_wire() {
+        for json in [
+            r#"{"t":"config.setLogFileMaxMb","logFileMaxMb":12}"#,
+            r#"{"t":"log.report","records":[{"agoMs":1,"entry":{"kind":"error","message":"x"}}],"dropped":2}"#,
+            r#"{"t":"term.select","termId":"t1","cockpitTerminalId":"@1","opId":"op-1"}"#,
+        ] {
+            let msg: ClientMessage = serde_json::from_str(json).unwrap();
+            assert_eq!(to_json(&msg), json);
+        }
     }
 
     #[test]

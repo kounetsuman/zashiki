@@ -67,6 +67,7 @@ export const HELP_TOPIC_SOURCES: Readonly<Record<string, readonly string[]>> = {
     "ui/usePreviewFind.ts",
     "ui/useOpenedFiles.ts",
   ],
+  logs: ["ui/LogFilesField.tsx"],
 };
 
 /** Whether a map entry (a file, or a directory when it ends with `/`) covers a client-relative path. */
