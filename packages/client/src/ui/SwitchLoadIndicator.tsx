@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { SLOW_LOAD_MS } from "../lib/switch-preview.js";
+import { LONG_LOAD_MS, SLOW_LOAD_MS } from "../lib/switch-preview.js";
 import type { LoadWait } from "./useSwitchPreview.js";
 
 const TICK_MS = 100;
@@ -68,6 +68,11 @@ export function SwitchLoadIndicator({
         <div className="switch-load-elapsed">
           {(elapsedMs / 1000).toFixed(1)}s
         </div>
+        {elapsedMs >= LONG_LOAD_MS && (
+          <div className="switch-load-hint">
+            {t("terminal.switchLoad.takingLong")}
+          </div>
+        )}
       </div>
     </div>
   );

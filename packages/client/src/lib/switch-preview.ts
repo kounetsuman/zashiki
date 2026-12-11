@@ -1,5 +1,7 @@
 /** A load finishing within this is shown without any loading indicator. */
 export const SLOW_LOAD_MS = 200;
+/** A load running past this says it may take longer still. */
+export const LONG_LOAD_MS = 5000;
 
 /** What the viewer is waiting for: history above the cached screen, output below it, or the live terminal. */
 export type LoadKind = "earlier" | "newer" | "live";

@@ -283,6 +283,23 @@ describe("createReplaySizedWriter", () => {
     expect(onEnd).toHaveBeenCalledWith("sess-2");
   });
 
+  it("reports the start of a replay once per end, a replay cut off by the next one counting as the same", () => {
+    const { term } = manualTerm();
+    const onStart = vi.fn();
+    const writer = createReplaySizedWriter(
+      term,
+      () => null,
+      () => undefined,
+      () => undefined,
+      onStart,
+    );
+    writer.write(`${RESTORE}cut off`, () => undefined);
+    writer.write(`${RESTORE}again`, () => undefined);
+    expect(onStart).toHaveBeenCalledTimes(1);
+    writer.write(`${END}${RESTORE}next`, () => undefined);
+    expect(onStart).toHaveBeenCalledTimes(2);
+  });
+
   it("hands over a current screen as soon as it arrives, without writing it or waiting for the replay", () => {
     const { term, written } = manualTerm();
     const onScreen = vi.fn();

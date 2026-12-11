@@ -36,7 +36,6 @@ import {
   paintScreen,
   type ScreenSnapshot,
 } from "../lib/terminal-screen-snapshot.js";
-import { SCROLL_RESTORE_WINDOW_MS } from "../lib/terminal-scroll-memory.js";
 import { wheelDeltaToLines } from "../lib/terminal-wheel.js";
 import { buildTerminalOptions } from "./terminal-options.js";
 import type { XtermRenderer } from "./xterm-renderer.js";
@@ -60,6 +59,11 @@ export interface SwitchPreviewWiring {
   isLive(): boolean;
   /** Whether the viewer's input is dropped because the hand-over wait is on screen. */
   blocksInput(): boolean;
+  /**
+   * The live terminal of `cockpitTerminalId` is being rebuilt by a replay no switch asked for (first
+   * launch, reconnect): it is covered and waited for like one just switched to.
+   */
+  coverReplay(cockpitTerminalId: string): void;
   /** A replay began arriving behind the cached screen. */
   replayStarted(): void;
   /** The switched-to terminal's history is rebuilt behind the cached screen. */
@@ -87,9 +91,6 @@ export interface LoadWait {
   readonly kind: LoadKind;
   readonly since: number;
 }
-
-/** A replay that never comes (the terminal ended meanwhile) stops holding the live terminal back. */
-const GIVE_UP_MS = SCROLL_RESTORE_WINDOW_MS;
 
 const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock"]);
 
@@ -212,19 +213,13 @@ export function useSwitchPreview({
     const now = Date.now();
     const slow = slowLoad(state, now);
     reportSlow(slow?.cockpitTerminalId ?? null);
-    if (!waiting) return;
-    if (now - waiting.since >= GIVE_UP_MS) {
-      stateRef.current = replayReady(state);
-      revealRef.current();
-      return;
-    }
-    const next = slow
-      ? waiting.since + GIVE_UP_MS
-      : waiting.since + SLOW_LOAD_MS;
-    slowTimerRef.current = setTimeout(publish, next - now);
+    if (!waiting || slow) return;
+    slowTimerRef.current = setTimeout(
+      publish,
+      waiting.since + SLOW_LOAD_MS - now,
+    );
   }, [reportSlow]);
 
-  const revealRef = useRef<() => void>(() => undefined);
   const reveal = useCallback((): void => {
     stateRef.current = LIVE;
     const lines = pendingLinesRef.current;
@@ -232,7 +227,6 @@ export function useSwitchPreview({
     if (lines !== 0) termRef.current?.scrollLines(lines);
     publish();
   }, [publish, termRef]);
-  revealRef.current = reveal;
 
   const advance = useCallback(
     (next: SwitchPreview): void => {
@@ -300,6 +294,27 @@ export function useSwitchPreview({
     [publish],
   );
 
+  const coverWith = useCallback(
+    (snapshot: ScreenSnapshot | undefined): void => {
+      pendingLinesRef.current = 0;
+      echoRef.current = "";
+      const scrolledBack = snapshot !== undefined && snapshot.cursor === null;
+      scrolledBackRef.current = scrolledBack;
+      const term = termRef.current;
+      const preview = ensurePreview();
+      if (!preview || !term) return;
+      preview.options.fontSize = fontSizeRef.current;
+      paintPreview(
+        preview,
+        snapshot?.cols ?? term.cols,
+        snapshot?.rows.length || term.rows,
+        paintScreen(snapshot ?? { cols: term.cols, rows: [], cursor: null }),
+        () => setScrolledBack(scrolledBack),
+      );
+    },
+    [ensurePreview, paintPreview, termRef],
+  );
+
   const wiring = useMemo<SwitchPreviewWiring>(
     () => ({
       switched(left, target, captureLeft, holdsTarget) {
@@ -310,29 +325,18 @@ export function useSwitchPreview({
             captureScreen(term.buffer.active, term.cols, term.rows),
           );
         }
-        pendingLinesRef.current = 0;
-        echoRef.current = "";
         const snapshot = snapshotsRef.current.get(target);
-        const scrolledBack = snapshot !== undefined && snapshot.cursor === null;
-        scrolledBackRef.current = scrolledBack;
-        const preview = ensurePreview();
-        if (preview && term) {
-          preview.options.fontSize = fontSizeRef.current;
-          paintPreview(
-            preview,
-            snapshot?.cols ?? term.cols,
-            snapshot?.rows.length || term.rows,
-            paintScreen(
-              snapshot ?? { cols: term.cols, rows: [], cursor: null },
-            ),
-            () => setScrolledBack(scrolledBack),
-          );
-        }
+        coverWith(snapshot);
         const next = switched(target, snapshot !== undefined, Date.now());
         advance(holdsTarget ? replayReady(next) : next);
       },
       isLive: () => stateRef.current.phase === "live",
       blocksInput: inputBlocked,
+      coverReplay(cockpitTerminalId) {
+        if (stateRef.current.phase !== "live") return;
+        coverWith(undefined);
+        advance(switched(cockpitTerminalId, false, Date.now()));
+      },
       replayStarted() {
         stateRef.current = replayStarted(stateRef.current);
       },
@@ -371,7 +375,7 @@ export function useSwitchPreview({
         advance(currentScreenShown(state, cockpitTerminalId));
       },
     }),
-    [advance, ensurePreview, inputBlocked, interact, paintPreview, termRef],
+    [advance, coverWith, inputBlocked, interact, paintPreview, termRef],
   );
 
   useEffect(() => {

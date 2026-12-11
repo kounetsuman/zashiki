@@ -110,7 +110,8 @@
       "newer": "Loading newer output…",
       "live": "Connecting…",
       "blockedUntilLoaded": "This screen can't be used until loading finishes",
-      "blockedUntilConnected": "This screen can't be used until it connects"
+      "blockedUntilConnected": "This screen can't be used until it connects",
+      "takingLong": "This is taking a while. Please wait a little longer"
     },
     "contextMenu": {
       "copy": "Copy",
