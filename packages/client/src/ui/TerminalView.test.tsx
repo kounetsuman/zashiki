@@ -1515,6 +1515,71 @@ describe("TerminalView", () => {
         expect(t.shown()).toBe(false);
       });
 
+      it("stays hidden past the end of one when another is already arriving", async () => {
+        const t = await replaying();
+        await act(async () => {
+          t.f.emitData(`${end("a")}${currentScreen("a", "a$ later")}history`);
+        });
+        for (let i = 0; i < 4; i++) {
+          await act(async () => {
+            t.term.flushWrites();
+          });
+        }
+        act(() => vi.advanceTimersByTime(1000));
+        expect(hidden()).toBe(true);
+        expect(t.shown()).toBe(true);
+        await finish(t);
+        act(() => vi.advanceTimersByTime(200));
+        expect(t.shown()).toBe(false);
+      });
+
+      it("keeps the size it is replayed at when the same terminal is selected again", async () => {
+        const f = fakeSession();
+        fitTarget = { cols: 80, rows: 24 };
+        const view = (nonce: number) => (
+          <TerminalView
+            session={f.session}
+            cockpitTerminalId="a"
+            resizeNonce={nonce}
+          />
+        );
+        const { rerender } = render(view(0));
+        await act(async () => {
+          f.emitData(`${currentScreen("a", "a$")}\x1b]7790;size;60;20\x07old`);
+        });
+        const term = MockTerminal.instances[0];
+        expect([term?.cols, term?.rows]).toEqual([60, 20]);
+        rerender(view(1));
+        expect([term?.cols, term?.rows]).toEqual([60, 20]);
+      });
+
+      it("covers it when the terminal comes into view meanwhile, timing the wait from then", async () => {
+        const f = fakeSession();
+        fitTarget = { cols: 80, rows: 24 };
+        const view = (active: boolean) => (
+          <TerminalView
+            session={f.session}
+            cockpitTerminalId="a"
+            active={active}
+          />
+        );
+        const { rerender } = render(view(false));
+        vi.useFakeTimers();
+        await act(async () => {
+          f.emitData(`${currentScreen("a", "a$")}history`);
+        });
+        expect(screen.queryByRole("status")).toBeNull();
+        rerender(view(true));
+        act(() => vi.advanceTimersByTime(300));
+        expect(screen.getByRole("status").textContent).toContain("接続中…");
+
+        rerender(view(false));
+        act(() => vi.advanceTimersByTime(600_000));
+        rerender(view(true));
+        act(() => vi.advanceTimersByTime(300));
+        expect(screen.getByRole("status").textContent).toContain("0.3s");
+      });
+
       it("covers a terminal on screen that is replayed again, as after a reconnect", async () => {
         const t = renderSwitching();
         await t.replay("a", ["a$ ls"]);

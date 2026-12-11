@@ -1634,7 +1634,8 @@ export function App({
                     }
                     active={
                       shownKept === undefined &&
-                      selectedCockpitTerminalId !== null
+                      selectedCockpitTerminalId !== null &&
+                      !poppedOut.ids.has(selectedCockpitTerminalId)
                     }
                     onSize={setTerminalSize}
                     historyApi={cockpitTerminalsApi}

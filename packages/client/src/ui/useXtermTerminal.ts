@@ -434,11 +434,10 @@ export function useXtermTerminal({
       const size = measure();
       if (!size) return false;
       reportSize(size);
-      if (
-        holdsSize() &&
-        shouldSendResize({ cols: lastCols, rows: lastRows }, size)
-      ) {
-        oweSize();
+      if (holdsSize()) {
+        if (shouldSendResize({ cols: lastCols, rows: lastRows }, size))
+          oweSize();
+        else session.resize(size.cols, size.rows);
         return false;
       }
       lastCols = size.cols;
@@ -521,6 +520,9 @@ export function useXtermTerminal({
     };
     // Opened hidden, xterm measures its cells only once it is shown and draws, so fit after that.
     activateRef.current = (): void => {
+      const shown = shownCockpitTerminalId.current;
+      if (replayHidden && shown !== null) switchPreview.coverReplay(shown);
+      switchPreview.returned();
       const fitOnDraw = term.onRender(() => {
         fitOnDraw.dispose();
         applySize();
@@ -643,6 +645,7 @@ export function useXtermTerminal({
       if (replayedId !== undefined) {
         replayedCockpitTerminalId.current = replayedId;
       }
+      if (replaysInFlight.current > 0) return;
       if (
         replayedId !== undefined &&
         replayedId !== shownCockpitTerminalId.current

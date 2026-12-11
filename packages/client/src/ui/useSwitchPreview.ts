@@ -18,6 +18,7 @@ import {
   type LoadKind,
   replayReady,
   replayStarted,
+  returned,
   SLOW_LOAD_MS,
   type SwitchPreview,
   shouldReveal,
@@ -64,6 +65,8 @@ export interface SwitchPreviewWiring {
    * launch, reconnect): it is covered and waited for like one just switched to.
    */
   coverReplay(cockpitTerminalId: string): void;
+  /** The main area came back into view, as from a pop-out window: a wait still on is timed anew. */
+  returned(): void;
   /** A replay began arriving behind the cached screen. */
   replayStarted(): void;
   /** The switched-to terminal's history is rebuilt behind the cached screen. */
@@ -336,6 +339,10 @@ export function useSwitchPreview({
         if (stateRef.current.phase !== "live") return;
         coverWith(undefined);
         advance(switched(cockpitTerminalId, false, Date.now()));
+      },
+      returned() {
+        if (stateRef.current.phase !== "live")
+          advance(returned(stateRef.current, Date.now()));
       },
       replayStarted() {
         stateRef.current = replayStarted(stateRef.current);

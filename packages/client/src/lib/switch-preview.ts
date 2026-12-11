@@ -55,6 +55,12 @@ export function interacted(
   return { ...state, request: { kind, since: state.request?.since ?? now } };
 }
 
+/** The terminal came back into view: the viewer waits from now on. */
+export function returned(state: SwitchPreview, now: number): SwitchPreview {
+  if (state.phase === "live" || state.request === null) return state;
+  return { ...state, request: { ...state.request, since: now } };
+}
+
 export function replayReady(state: SwitchPreview): SwitchPreview {
   return state.phase === "live" ? state : { ...state, ready: true };
 }
