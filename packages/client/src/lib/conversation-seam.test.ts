@@ -107,15 +107,35 @@ describe("the seam of a terminal resumed in the middle of a run of tool calls", 
     expect(older).toContain("I looked into it. **Both links can be fixed**: …");
   });
 
-  it("takes a short reply for one that says the same and no more", () => {
+  it("takes in a message too short to tell apart only right before the seam", () => {
     const rows = [BANNER, "❯ /clear", "● Done, all set now."];
     expect(seamNeedles(rows)).toEqual(["/clear", "Done,allsetnow."]);
     const items = [
-      prompt("/clear the cache"),
+      prompt("/clear"),
+      reply("Older reply."),
       prompt("/clear"),
       reply("Done, all set now."),
     ];
-    expect(findSeam(items, seamNeedles(rows))?.index).toBe(1);
+    expect(findSeam(items, seamNeedles(rows))?.index).toBe(2);
+  });
+
+  it("does not skip to an older short reply when the one drawn goes on below a blank row", () => {
+    const rows = [
+      BANNER,
+      "● Done.",
+      "",
+      "  The tests pass and it is pushed.",
+      "",
+      "❯ now open a pull request",
+    ];
+    const items = [
+      prompt("start on the parser"),
+      reply("Done."),
+      prompt("and the lexer"),
+      reply("Done.\n\nThe tests pass and it is pushed."),
+      prompt("now open a pull request"),
+    ];
+    expect(findSeam(items, seamNeedles(rows))?.index).toBe(3);
   });
 });
 
@@ -127,16 +147,22 @@ describe("normalizeForSeam", () => {
 
 describe("findSeam", () => {
   const items = [
-    prompt("hello"),
+    prompt("hello there"),
     reply("Sure, **done**."),
-    tool("ls"),
-    prompt("again"),
+    tool("ls -la /tmp"),
+    prompt("again please"),
     reply("Sure, done."),
   ];
 
   it("is the newest prompt or reply a needle starts, when nothing else tells them apart", () => {
-    expect(findSeam(items, ["Sure,done"])).toEqual({ index: 4, matched: 1 });
-    expect(findSeam(items, ["hello"])).toEqual({ index: 0, matched: 1 });
+    expect(findSeam(items, ["Sure,done"])).toEqual({
+      index: 4,
+      complete: true,
+    });
+    expect(findSeam(items, ["hellothere"])).toEqual({
+      index: 0,
+      complete: true,
+    });
   });
 
   it("is the older of two alike when the messages after it are the ones the terminal shows", () => {
@@ -152,19 +178,19 @@ describe("findSeam", () => {
   });
 
   it("passes over needles no message starts like", () => {
-    expect(findSeam(items, ["notdrawn", "again"])?.index).toBe(3);
-    expect(findSeam(items, ["hello", "notdrawn", "again"])).toEqual({
+    expect(findSeam(items, ["notdrawn", "againplease"])?.index).toBe(3);
+    expect(findSeam(items, ["hellothere", "notdrawn", "againplease"])).toEqual({
       index: 0,
-      matched: 2,
+      complete: false,
     });
   });
 
   it("does not match tool calls", () => {
-    expect(findSeam(items, ["ls"])).toBeNull();
+    expect(findSeam(items, ["ls-la/tmp"])).toBeNull();
   });
 
   it("is null when nothing matches", () => {
     expect(findSeam(items, [])).toBeNull();
-    expect(findSeam(items, ["missing"])).toBeNull();
+    expect(findSeam(items, ["missingone"])).toBeNull();
   });
 });

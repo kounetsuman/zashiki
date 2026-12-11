@@ -54,7 +54,7 @@ export async function openConversation(
   let nextBefore = newest.nextBefore;
   let seam = findSeam(items, needles);
   // A partial match may be an exchange that went the same later on, so the search goes on.
-  while ((seam?.matched ?? 0) < needles.length && nextBefore !== null) {
+  while (needles.length > 0 && !seam?.complete && nextBefore !== null) {
     const older = await fetchPage({
       before: nextBefore,
       limit: SEAM_SEARCH_PAGE_ITEMS,
