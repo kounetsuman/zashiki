@@ -1,7 +1,10 @@
 import { Terminal } from "@xterm/xterm";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { splitRepaints } from "./terminal-repaint.js";
-import { createReplaySizedWriter } from "./terminal-replay-size.js";
+import {
+  createReplaySizedWriter,
+  RESTORE_START,
+} from "./terminal-replay-size.js";
 
 const ROWS = 10;
 const ERASE = `\x1b[H${"\x1b[2K\x1b[1B".repeat(ROWS)}\x1b[H`;
@@ -95,12 +98,78 @@ describe("a whole-screen repaint", () => {
     expect(lines(term)).toEqual(same);
   });
 
-  it("leaves a reader scrolled up on the line they were reading", async () => {
+  it("keeps a row of history that only happens to match the repaint's first row", async () => {
+    const { term, write } = terminal();
+    await write([...rows(1, 14), "}", ...rows(16, 25)].join("\r\n"));
+    await write(repaint(["}", ...rows(51, 59)]));
+    expect(lines(term)).toEqual([...rows(1, 14), "}", "}", ...rows(51, 59)]);
+  });
+
+  it("keeps identical rows of history when one more arrives", async () => {
+    const { term, write } = terminal();
+    const ui = (n: number): string[] => ["spinner", ...rows(1, n)];
+    const before = [...rows(1, 5), ...Array<string>(5).fill("ok"), ...ui(5)];
+    await write(before.join("\r\n"));
+    await write(repaint([...Array<string>(5).fill("ok"), ...ui(4)]));
+    expect(lines(term).filter((l) => l === "ok")).toHaveLength(6);
+  });
+
+  it("keeps what it does not erase, painted for a shorter view", async () => {
     const { term, write } = terminal();
     await write(SHRUNK);
-    term.scrollToLine(3);
+    term.resize(40, ROWS + 2);
+    await write("\x1b[12;1Hbottom");
     await write(repaint(rows(12, 21)));
-    expect(term.buffer.active.viewportY).toBe(3);
+    expect(lines(term).at(-1)).toBe("bottom");
+  });
+
+  it("leaves the view and the selection alone while the history is being read", async () => {
+    const reading = terminal();
+    await reading.write(SHRUNK);
+    reading.term.scrollToLine(3);
+    await reading.write(repaint(rows(12, 21)));
+    expect(reading.term.buffer.active.viewportY).toBe(3);
+
+    const selecting = terminal();
+    await selecting.write(SHRUNK);
+    vi.spyOn(selecting.term, "hasSelection").mockReturnValue(true);
+    await selecting.write(repaint(rows(12, 21)));
+    expect(lines(selecting.term)).toHaveLength(25);
+  });
+
+  it("shows its rows once in a replay, wherever the view was left scrolled", async () => {
+    const { term, write } = terminal();
+    await write(rows(1, 25).join("\r\n"));
+    term.scrollToLine(0);
+    await write(
+      `${RESTORE_START}${SHRUNK}${repaint(rows(12, 21))}\x1b]7790;end\x07`,
+    );
+    expect(lines(term)).toEqual(rows(1, 21));
+  });
+
+  it("is replayed without a timer of its own when it repeats nothing", async () => {
+    const { write } = terminal();
+    const start = performance.now();
+    await write(rows(1, 25).join("\r\n") + repaint(rows(16, 25)).repeat(300));
+    expect(performance.now() - start).toBeLessThan(600);
+  });
+
+  it("runs the done of a chunk held back before the end of the replay it is in", async () => {
+    const term = new Terminal({ cols: 40, rows: ROWS, allowProposedApi: true });
+    const order: string[] = [];
+    const writer = createReplaySizedWriter(
+      term,
+      () => null,
+      () => order.push("replay end"),
+    );
+    await new Promise<void>((resolve) => {
+      writer.write(`${RESTORE_START}${ERASE}row`, () => order.push("held"));
+      writer.write("\x1b]7790;end\x07", () => {
+        order.push("last");
+        resolve();
+      });
+    });
+    expect(order).toEqual(["held", "replay end", "last"]);
   });
 
   it("is written after a short wait when the rest of it never comes", async () => {

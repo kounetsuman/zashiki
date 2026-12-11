@@ -1,5 +1,4 @@
 import type { Terminal } from "@xterm/xterm";
-import { scrollInstantly } from "./terminal-scroll.js";
 
 /** How Claude Code repaints its whole screen: from the top, erase each row in place, then go back. */
 // biome-ignore lint/suspicious/noControlCharactersInRegex: terminal escape sequences
@@ -16,11 +15,15 @@ const ESCAPES_AND_SPACE =
   // biome-ignore lint/suspicious/noControlCharactersInRegex: terminal escape sequences
   /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e]|\x1b.|[\x00-\x1f\x7f]|\s/g;
 
+/** As many different rows in a run as are no coincidence. */
+const ENOUGH_ROWS = 3;
+
 /** Output opening with a whole-screen repaint. */
 export interface Repaint {
   text: string;
   /** The rows it writes from the top of the screen, as {@link rowInk} reads them. */
   rows: string[];
+  erasedRows: number;
 }
 
 /** A row's characters without spacing, which a program may write as cursor moves instead. */
@@ -55,6 +58,7 @@ export function splitRepaints(
     parts.push({
       text,
       rows: painted.slice(0, -1).slice(0, screenRows).map(rowInk),
+      erasedRows: screenRows,
     });
   }
   if (plain) parts.unshift(plain);
@@ -72,35 +76,51 @@ export function splitRepaints(
 
 /**
  * How many rows at the end of the scrollback a repaint is about to write again: the repaint is lined
- * up with the scrollback and the screen below it where the most rows in a run are the same.
+ * up with the scrollback and the screen below it where the most rows in a run are the same. A run
+ * of only a few rows has to reach into the screen, and rows that line up without the scrollback too
+ * are no repeat.
  */
 export function repeatedScrollbackRows(
   term: Pick<Terminal, "buffer" | "rows">,
   repaint: Repaint,
 ): number {
   const buffer = term.buffer.active;
-  if (buffer.type !== "normal") return 0;
-  const rowAt = (y: number): string =>
-    rowInk(buffer.getLine(y)?.translateToString(true) ?? "");
+  if (buffer.type !== "normal" || repaint.erasedRows < term.rows) return 0;
   const most = Math.min(buffer.baseY, term.rows - 1, repaint.rows.length);
   const around = Array.from({ length: most + term.rows }, (_, i) =>
-    rowAt(buffer.baseY - most + i),
+    rowInk(
+      buffer.getLine(buffer.baseY - most + i)?.translateToString(true) ?? "",
+    ),
   );
+  const runFrom = (k: number): number => {
+    const differs = repaint.rows.findIndex(
+      (row, i) => around[most - k + i] !== row,
+    );
+    return differs === -1 ? repaint.rows.length : differs;
+  };
+  const inkedRows = (from: number, to: number): number =>
+    new Set(repaint.rows.slice(from, to).filter((row) => row !== "")).size;
+  const unshifted = runFrom(0);
   let repeated = 0;
-  let longestRun = 0;
-  for (let k = 0; k <= most; k++) {
-    let run = 0;
-    let inked = false;
-    for (const row of repaint.rows) {
-      if (around[most - k + run] !== row) break;
-      if (run < k && row) inked = true;
-      run++;
-    }
-    if (run <= longestRun || run < k || (k > 0 && !inked)) continue;
-    longestRun = run;
+  let longest = unshifted;
+  for (let k = unshifted + 1; k <= most; k++) {
+    const run = runFrom(k);
+    if (run <= longest || run < k) continue;
+    const inked = inkedRows(0, k);
+    if (inked === 0 || (inked < ENOUGH_ROWS && inkedRows(k, run) === 0))
+      continue;
+    longest = run;
     repeated = k;
   }
   return repeated;
+}
+
+/** Whether the viewer is reading or selecting what taking rows off the scrollback would disturb. */
+export function isBeingRead(
+  term: Pick<Terminal, "buffer" | "hasSelection">,
+): boolean {
+  const { baseY, viewportY } = term.buffer.active;
+  return viewportY < baseY || term.hasSelection();
 }
 
 /** Moves the cursor to where {@link pullBackScrollback} needs it. */
@@ -117,16 +137,10 @@ export function cursorForPullBack(
  * when made taller with none below it.
  */
 export function pullBackScrollback(
-  term: Pick<
-    Terminal,
-    "buffer" | "cols" | "options" | "resize" | "rows" | "scrollToLine"
-  >,
+  term: Pick<Terminal, "cols" | "resize" | "rows">,
   rows: number,
 ): void {
-  const { baseY, viewportY } = term.buffer.active;
   const { cols, rows: screenRows } = term;
   term.resize(cols, screenRows - rows);
   term.resize(cols, screenRows);
-  if (viewportY < baseY)
-    scrollInstantly(term, () => term.scrollToLine(viewportY));
 }
