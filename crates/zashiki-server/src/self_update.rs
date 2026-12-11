@@ -144,7 +144,7 @@ pub fn update_script(
          log={log}; \
          mkdir -p \"$(dirname \"$log\")\" 2>/dev/null; \
          chmod 600 \"$log\" 2>/dev/null; \
-         [ \"$(/usr/bin/stat -f%z \"$log\" 2>/dev/null || echo 0)\" -gt {UPDATE_LOG_MAX_BYTES} ] && mv -f \"$log\" \"$log.1\"; \
+         [ \"$(wc -c 2>/dev/null < \"$log\" || echo 0)\" -gt {UPDATE_LOG_MAX_BYTES} ] && mv -f \"$log\" \"$log.1\"; \
          ( : >> \"$log\" ) 2>/dev/null || log=/dev/null; \
          [ \"$log\" = /dev/null ] || chmod 600 \"$log\"; \
          exec >> \"$log\" 2>&1; \
