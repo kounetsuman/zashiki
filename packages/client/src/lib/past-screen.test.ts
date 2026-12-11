@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   hasHistoryAbove,
-  scrolledToTop,
   showsPastScreen,
+  showsTop,
   wheelsPastTop,
 } from "./past-screen.js";
 
@@ -53,13 +53,13 @@ describe("hasHistoryAbove", () => {
   });
 });
 
-describe("scrolledToTop", () => {
-  it("is true only at the top of a history", () => {
+describe("showsTop", () => {
+  it("is true at the top of a history and with none yet, but not for a full-screen program", () => {
     const top = { type: "normal", viewportY: 0, baseY: 400 } as const;
-    expect(scrolledToTop(top)).toBe(true);
-    expect(scrolledToTop({ ...top, viewportY: 1 })).toBe(false);
-    expect(scrolledToTop({ ...top, baseY: 0 })).toBe(false);
-    expect(scrolledToTop({ ...top, type: "alternate" })).toBe(false);
+    expect(showsTop(top)).toBe(true);
+    expect(showsTop({ ...top, baseY: 0 })).toBe(true);
+    expect(showsTop({ ...top, viewportY: 1 })).toBe(false);
+    expect(showsTop({ ...top, type: "alternate" })).toBe(false);
   });
 });
 

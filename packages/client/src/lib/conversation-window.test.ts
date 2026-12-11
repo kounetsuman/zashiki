@@ -64,6 +64,24 @@ describe("openConversation", () => {
     }
   });
 
+  it("is null when an exchange the terminal starts with went the same again later", async () => {
+    const items: ConversationItem[] = Array.from({ length: 500 }, (_, i) => ({
+      kind: "prompt",
+      text: `item ${i % 400 < 2 ? i % 400 : i}.`,
+    }));
+    const fetchPage: FetchConversationPage = async ({ before, limit }) => {
+      const end = before ?? items.length;
+      const start = Math.max(0, end - limit);
+      return {
+        items: items.slice(start, end),
+        nextBefore: start > 0 ? start : null,
+      };
+    };
+    expect(
+      await openConversation(fetchPage, ["item0.", "item1.", "item2."]),
+    ).toBeNull();
+  });
+
   it("is null when the terminal already starts at the first prompt", async () => {
     const { fetchPage } = serving(30);
     expect(await openConversation(fetchPage, ["item0."])).toBeNull();

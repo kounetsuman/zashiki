@@ -53,9 +53,8 @@ export async function openConversation(
   let items = newest.items;
   let nextBefore = newest.nextBefore;
   let seam = findSeam(items, needles);
-  // One match alone may be an older message starting the same, so the search goes on for the rest.
-  const sure = Math.min(2, needles.length);
-  while ((seam?.matched ?? 0) < sure && nextBefore !== null) {
+  // A partial match may be an exchange that went the same later on, so the search goes on.
+  while ((seam?.matched ?? 0) < needles.length && nextBefore !== null) {
     const older = await fetchPage({
       before: nextBefore,
       limit: SEAM_SEARCH_PAGE_ITEMS,

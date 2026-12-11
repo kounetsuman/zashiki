@@ -573,6 +573,20 @@ describe("TerminalView", () => {
       expect(openButton()).toBeNull();
     });
 
+    it("drops the offer of a terminal with no history once output scrolls it, or a full-screen program opens", async () => {
+      const { term } = renderWithHistory(["earlier prompt", "latest prompt"]);
+      await act(async () => {
+        term.emitWheel(-3);
+      });
+      expect(openButton()).not.toBeNull();
+      term.buffer.active.type = "alternate";
+      await act(async () => term.emitScroll());
+      expect(openButton()).toBeNull();
+      term.buffer.active.type = "normal";
+      await act(async () => term.emitScroll());
+      expect(openButton()).toBeNull();
+    });
+
     it("offers nothing when the terminal already starts at the first prompt", async () => {
       const { term, history } = renderWithHistory(["latest prompt"]);
       await act(async () => {

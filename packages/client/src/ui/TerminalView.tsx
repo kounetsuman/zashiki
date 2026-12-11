@@ -185,11 +185,14 @@ export function TerminalView({
   );
 
   const { lookForOlder, forget } = history;
-  const atTop = active && liveTerminalShown && pastScreen.atTop;
+  const topInView = active && liveTerminalShown && pastScreen.topInView;
+  const scrolledToTop = topInView && pastScreen.past;
   useEffect(() => {
-    if (atTop) lookForOlder();
-    else forget();
-  }, [atTop, lookForOlder, forget]);
+    if (scrolledToTop) lookForOlder();
+  }, [scrolledToTop, lookForOlder]);
+  useEffect(() => {
+    if (!topInView && !history.shown) forget();
+  }, [topInView, history.shown, forget]);
 
   const [contextMenu, setContextMenu] = useState<TerminalMenuTarget | null>(
     null,
@@ -337,21 +340,18 @@ export function TerminalView({
           }}
           onWheel={pastScreen.scrollByWheel}
         />
-        {history.conversation !== null &&
-          !history.shown &&
-          liveTerminalShown &&
-          !pastScreen.historyAbove && (
-            <div className="earlier-conversation">
-              <button
-                type="button"
-                className="earlier-conversation-open"
-                onClick={history.open}
-                onWheel={(e) => pastScreen.scrollByWheel(e.nativeEvent)}
-              >
-                <span aria-hidden="true">↑</span> {t("terminal.history.open")}
-              </button>
-            </div>
-          )}
+        {history.conversation !== null && !history.shown && topInView && (
+          <div className="earlier-conversation">
+            <button
+              type="button"
+              className="earlier-conversation-open"
+              onClick={history.open}
+              onWheel={(e) => pastScreen.scrollByWheel(e.nativeEvent)}
+            >
+              <span aria-hidden="true">↑</span> {t("terminal.history.open")}
+            </button>
+          </div>
+        )}
         {history.conversation !== null && history.shown && (
           <HistoryView
             items={historyItems}

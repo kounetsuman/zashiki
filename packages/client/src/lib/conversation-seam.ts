@@ -8,9 +8,11 @@ const TOOL_HEADER = /^[\w.:-]+\(/;
 const FOLDED_TOOLS = /\(ctrl\+o to expand\)\s*$/;
 const MARKDOWN_MARKS = /[\s*`#_~]/g;
 const NEEDLE_CHARS = 40;
-/** Shorter starts (`OK.`) could match an older message, which would leave a gap. */
+/** Shorter messages (`OK.`) match only one that says the same and no more. */
 const MIN_NEEDLE_CHARS = 8;
 const MAX_NEEDLES = 5;
+/** Enough of a message to hold a needle once its spaces and marks are dropped. */
+const COMPARED_CHARS = 400;
 
 export function normalizeForSeam(text: string): string {
   return text.replace(MARKDOWN_MARKS, "");
@@ -50,9 +52,15 @@ export function seamNeedles(rows: readonly string[]): string[] {
       text += rows[j];
     }
     const needle = normalizeForSeam(text).slice(0, NEEDLE_CHARS);
-    if (needle.length >= MIN_NEEDLE_CHARS) needles.push(needle);
+    if (needle !== "") needles.push(needle);
   }
   return needles;
+}
+
+function startsLike(message: string, needle: string): boolean {
+  return needle.length < MIN_NEEDLE_CHARS
+    ? message === needle
+    : message.startsWith(needle);
 }
 
 /** Where the conversation meets the terminal, and how many of its messages follow there in order. */
@@ -71,18 +79,18 @@ export function findSeam(
 ): Seam | null {
   const messages = items.flatMap((item, index) =>
     item.kind === "prompt" || item.kind === "assistant_text"
-      ? [{ index, text: normalizeForSeam(item.text) }]
+      ? [{ index, text: normalizeForSeam(item.text.slice(0, COMPARED_CHARS)) }]
       : [],
   );
   let best: Seam | null = null;
   for (let first = 0; first < needles.length; first++) {
     for (let at = messages.length - 1; at >= 0; at--) {
-      if (!messages[at]?.text.startsWith(needles[first] ?? "")) continue;
+      if (!startsLike(messages[at]?.text ?? "", needles[first] ?? "")) continue;
       let matched = 0;
       let next = at;
       for (const needle of needles.slice(first)) {
         const found = messages.findIndex(
-          (m, i) => i >= next && m.text.startsWith(needle),
+          (m, i) => i >= next && startsLike(m.text, needle),
         );
         if (found === -1) continue;
         matched++;

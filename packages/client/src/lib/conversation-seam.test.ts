@@ -107,10 +107,15 @@ describe("the seam of a terminal resumed in the middle of a run of tool calls", 
     expect(older).toContain("I looked into it. **Both links can be fixed**: …");
   });
 
-  it("does not take a reply too short to tell apart as the seam", () => {
-    expect(seamNeedles([BANNER, "● OK.", "● Done, all set now."])).toEqual([
-      "Done,allsetnow.",
-    ]);
+  it("takes a short reply for one that says the same and no more", () => {
+    const rows = [BANNER, "❯ /clear", "● Done, all set now."];
+    expect(seamNeedles(rows)).toEqual(["/clear", "Done,allsetnow."]);
+    const items = [
+      prompt("/clear the cache"),
+      prompt("/clear"),
+      reply("Done, all set now."),
+    ];
+    expect(findSeam(items, seamNeedles(rows))?.index).toBe(1);
   });
 });
 
