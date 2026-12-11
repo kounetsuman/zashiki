@@ -57,6 +57,10 @@ export class LiveTerminalPool {
     return this.entries.get(cockpitTerminalId)?.terminal.live ?? false;
   }
 
+  isKept(cockpitTerminalId: string): boolean {
+    return this.entries.has(cockpitTerminalId);
+  }
+
   /** `cockpitTerminalId` is shown: it is kept from now on, attaching it if it is not yet. */
   show(cockpitTerminalId: string): void {
     this.shown = cockpitTerminalId;
