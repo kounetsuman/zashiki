@@ -161,6 +161,7 @@ import { useCopyToast } from "./ui/useCopyToast.js";
 import { useCrashReport } from "./ui/useCrashReport.js";
 import { useDashboard } from "./ui/useDashboard.js";
 import { useDiff } from "./ui/useDiff.js";
+import { useDrawnTerminal } from "./ui/useDrawnTerminal.js";
 import { useEditMenuHistory } from "./ui/useEditMenuHistory.js";
 import { type FileDropError, useFileDrop } from "./ui/useFileDrop.js";
 import { useIdleCockpitTerminals } from "./ui/useIdleCockpitTerminals.js";
@@ -545,6 +546,10 @@ export function App({
     store.selectCockpitTerminal(cockpitTerminalId);
     store.focusTerminal();
   });
+  const { drawnId: mainDrawn, noteReplayed: noteMainReplayed } =
+    useDrawnTerminal(
+      mainHeld !== null && poppedOut.ids.has(mainHeld) ? null : mainHeld,
+    );
   useEffect(() => {
     if (poppedOut.listed) session.setPoppedOut?.(poppedOut.ids);
   }, [session, poppedOut.listed, poppedOut.ids]);
@@ -577,7 +582,10 @@ export function App({
     live.pool.keepOnly(keep);
     if (
       selectedCockpitTerminalId !== null &&
-      keep.has(selectedCockpitTerminalId)
+      keep.has(selectedCockpitTerminalId) &&
+      // Attached any sooner, its replay would hold up the one the viewer is waiting for.
+      (live.pool.isKept(selectedCockpitTerminalId) ||
+        mainDrawn === selectedCockpitTerminalId)
     )
       live.pool.show(selectedCockpitTerminalId);
   }, [
@@ -586,6 +594,7 @@ export function App({
     cockpitTerminals,
     poppedOut.ids,
     selectedCockpitTerminalId,
+    mainDrawn,
   ]);
   const shownKept =
     selectedCockpitTerminalId !== null && mainHeld !== selectedCockpitTerminalId
@@ -1638,6 +1647,7 @@ export function App({
                       !poppedOut.ids.has(selectedCockpitTerminalId)
                     }
                     onSize={setTerminalSize}
+                    onLive={noteMainReplayed}
                     historyApi={cockpitTerminalsApi}
                   />
                 </ErrorBoundary>

@@ -1,5 +1,6 @@
 import type { Terminal } from "@xterm/xterm";
 import { isUsableTerminalSize, type TerminalSize } from "@zashiki/shared";
+import { flushWrites } from "./terminal-flush.js";
 import {
   cursorForPullBack,
   isBeingRead,
@@ -21,6 +22,11 @@ const SCREEN_MARKER_START = `${MARKER_START}screen;`;
 const MAX_SCREEN_MARKER_LENGTH = 8_000_000;
 /** How long to wait for the rest of a repaint cut across chunks. */
 const REPAINT_WAIT_MS = 50;
+/**
+ * How long a replay runs before the rest of the app gets a turn. Below `REPAINT_WAIT_MS`, so it does
+ * not outlast another terminal's wait for a repaint.
+ */
+const REPLAY_SLICE_MS = 30;
 const MAX_REPLAY_COLS = 2000;
 export const MAX_REPLAY_ROWS = 1000;
 
@@ -178,11 +184,13 @@ type Write = { text: string; done?: () => void };
 /**
  * Waits for every write before it to call back, then runs `run` (if any) and `done`. A `run` that
  * leaves xterm's size alone is `prompt`: it runs inside that callback, so xterm goes on with what is
- * written next without waiting for another timer.
+ * written next without waiting for another timer. A `replayed` one has xterm parse the writes before
+ * it at once.
  */
 type Barrier = {
   run?: () => void;
   prompt?: boolean;
+  replayed?: boolean;
   done?: () => void;
   released?: boolean;
 };
@@ -246,6 +254,9 @@ export function createReplaySizedWriter(
   let lastWrite: Write | null = null;
   let waiting: Barrier | null = null;
   let disposed = false;
+  let callbacksRunning = 0;
+  let flushing = false;
+  let sliceStart = Number.NEGATIVE_INFINITY;
   let replaying = false;
   let endAwaited = false;
   let held = "";
@@ -266,7 +277,7 @@ export function createReplaySizedWriter(
     if (rows === 0) return;
     pending.unshift(
       { text: cursorForPullBack(term, rows) },
-      { run: () => pullBackScrollback(term, rows) },
+      { run: () => pullBackScrollback(term, rows), replayed },
     );
   };
 
@@ -287,7 +298,11 @@ export function createReplaySizedWriter(
       typeof part === "string"
         ? [{ text: part }]
         : [
-            { run: () => takeBackRepeatedRows(part, replayed), prompt: true },
+            {
+              run: () => takeBackRepeatedRows(part, replayed),
+              prompt: true,
+              replayed,
+            },
             { text: part.text },
           ],
     );
@@ -322,6 +337,9 @@ export function createReplaySizedWriter(
     if (size) term.resize(size.cols, size.rows);
   };
 
+  const sliceSpent = (): boolean =>
+    performance.now() - sliceStart >= REPLAY_SLICE_MS;
+
   const release = (barrier: Barrier): void => {
     if (barrier.released) return;
     barrier.released = true;
@@ -336,11 +354,26 @@ export function createReplaySizedWriter(
         },
       );
     };
-    if (barrier.prompt) settle();
+    if (flushing && sliceSpent()) {
+      setTimeout(() => {
+        sliceStart = performance.now();
+        settle();
+      });
+    } else if (barrier.prompt) settle();
     else queueMicrotask(settle);
   };
 
+  const flush = (): void => {
+    flushing = true;
+    try {
+      flushWrites(term);
+    } finally {
+      flushing = false;
+    }
+  };
+
   const run = (): void => {
+    const xtermIdle = unwritten === 0 && callbacksRunning === 0;
     while (!waiting && pending.length > 0) {
       const step = pending.shift() as Step;
       if ("text" in step) {
@@ -350,10 +383,13 @@ export function createReplaySizedWriter(
           step.text,
           once(() => {
             unwritten--;
+            if (!flushing) sliceStart = performance.now();
+            callbacksRunning++;
             runAll(
               () => step.done?.(),
               () => unwritten === 0 && waiting && release(waiting),
             );
+            callbacksRunning--;
           }),
         );
         continue;
@@ -371,6 +407,8 @@ export function createReplaySizedWriter(
       waiting = step;
       if (unwritten === 0) release(step);
     }
+    if (xtermIdle && unwritten > 0 && waiting?.replayed && !sliceSpent())
+      flush();
   };
 
   return {
@@ -391,7 +429,7 @@ export function createReplaySizedWriter(
             replaying = false;
             endAwaited = false;
           }
-          steps.push({ run: () => applyMarker(part) });
+          steps.push({ run: () => applyMarker(part), replayed: true });
         }
       }
       enqueue(steps, done);
