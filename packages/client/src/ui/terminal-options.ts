@@ -55,3 +55,15 @@ export function buildTerminalOptions(
     scrollSensitivity: 3,
   };
 }
+
+/**
+ * The switch preview's options: the main terminal's look, with a font name of its own (no such font
+ * exists) that keeps xterm from sharing one glyph atlas between the two. WebKit restarting its GPU
+ * process empties the atlas, and xterm rebuilds only an atlas that a single terminal uses.
+ */
+export function buildPreviewTerminalOptions(
+  fontSize: number,
+): ITerminalOptions {
+  const options = buildTerminalOptions(fontSize);
+  return { ...options, fontFamily: `${options.fontFamily}, zashiki-preview` };
+}
