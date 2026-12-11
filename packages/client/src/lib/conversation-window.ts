@@ -3,7 +3,7 @@ import type {
   ConversationItem,
 } from "@zashiki/shared";
 
-import { seamIndex } from "./conversation-seam.js";
+import { findSeam } from "./conversation-seam.js";
 
 export const CONVERSATION_PAGE_ITEMS = 50;
 const SEAM_SEARCH_PAGE_ITEMS = 200;
@@ -52,21 +52,23 @@ export async function openConversation(
   const newest = await fetchPage({ limit: SEAM_SEARCH_PAGE_ITEMS });
   let items = newest.items;
   let nextBefore = newest.nextBefore;
-  let end = needles.length === 0 ? items.length : seamIndex(items, needles);
-  while (end === null && nextBefore !== null) {
+  let seam = findSeam(items, needles);
+  // A partial match may be an exchange that went the same later on, so the search goes on.
+  while (needles.length > 0 && !seam?.complete && nextBefore !== null) {
     const older = await fetchPage({
       before: nextBefore,
       limit: SEAM_SEARCH_PAGE_ITEMS,
     });
     items = [...older.items, ...items];
     nextBefore = older.nextBefore;
-    end = seamIndex(items, needles);
+    seam = findSeam(items, needles);
   }
+  const end = seam?.index ?? items.length;
   const window: ConversationWindow = {
     items,
     nextBefore,
-    end: end ?? items.length,
-    from: Math.max(0, (end ?? items.length) - CONVERSATION_PAGE_ITEMS),
+    end,
+    from: Math.max(0, end - CONVERSATION_PAGE_ITEMS),
   };
   if (window.end > 0) return window;
   if (window.nextBefore === null) return null;

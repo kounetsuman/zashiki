@@ -85,9 +85,10 @@
       "noMatches": "No matches"
     },
     "history": {
+      "open": "Show the earlier conversation",
       "title": "Earlier conversation",
       "back": "Back to the terminal",
-      "backHint": "Return to the terminal (Esc, or scroll down past the end)",
+      "backHint": "Return to the terminal (Esc)",
       "start": "Start of the conversation",
       "loading": "Loading earlier messages…",
       "compacted": "Conversation compacted",

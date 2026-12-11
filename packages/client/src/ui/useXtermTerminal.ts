@@ -62,11 +62,7 @@ import { wheelDeltaToLines } from "../lib/terminal-wheel.js";
 import { showsProgramWiderThanView } from "../lib/terminal-wrap-mismatch.js";
 import type { TerminalViewSession } from "./TerminalView.js";
 import { handleTerminalKey } from "./terminal-key-handler.js";
-import {
-  BACKGROUND_SCROLLBACK_LINES,
-  buildTerminalOptions,
-  TERMINAL_SCROLLBACK_LINES,
-} from "./terminal-options.js";
+import { buildTerminalOptions } from "./terminal-options.js";
 import type { PastePreviewWiring } from "./usePastePreview.js";
 import type { PastScreenWiring } from "./usePastScreen.js";
 import type { SwitchPreviewWiring } from "./useSwitchPreview.js";
@@ -134,11 +130,6 @@ export interface XtermTerminalDeps {
   onCells?(cells: number): void;
   /** The size it measured to. */
   onSize?(size: TerminalSize): void;
-  /**
-   * Re-attaches to have the server replay the full history. Given, the terminal holds a shorter
-   * history while in the background and calls this once scrolled up to the top of it.
-   */
-  loadFullHistory?(): void;
   /** Whether the program still draws wider than this view after everything to recover from it was tried. */
   onProgramWiderThanView?(unfixed: boolean): void;
   /** The wheel turned up with the whole history already in view: the reader wants what came before it. */
@@ -183,7 +174,6 @@ export function useXtermTerminal({
   onLive,
   onCells,
   onSize,
-  loadFullHistory,
   onProgramWiderThanView,
   onScrollPastTop,
 }: XtermTerminalDeps): {
@@ -193,9 +183,6 @@ export function useXtermTerminal({
 } {
   const activeRef = useRef(active);
   activeRef.current = active;
-  const loadFullHistoryRef = useRef(loadFullHistory);
-  loadFullHistoryRef.current = loadFullHistory;
-  const historyCapRef = useRef<() => void>(() => undefined);
   const reassertSizeRef = useRef<() => void>(() => undefined);
   const activateRef = useRef<() => void>(() => undefined);
   const applySizeRef = useRef<() => void>(() => undefined);
@@ -549,51 +536,6 @@ export function useXtermTerminal({
       cellsReportedAt = Date.now();
       onCellsRef.current?.(term.buffer.normal.length * term.cols);
     };
-    let historyTrimmed = false;
-    let reload: { linesFromBottom: number } | null = null;
-    let reloadedLine: number | null = null;
-    const holdsShortHistory = (): boolean =>
-      !activeRef.current && loadFullHistoryRef.current !== undefined;
-    const applyHistoryCap = (): void => {
-      const cap = holdsShortHistory()
-        ? BACKGROUND_SCROLLBACK_LINES
-        : TERMINAL_SCROLLBACK_LINES;
-      if (term.options.scrollback === cap) return;
-      const before = term.buffer.normal.length;
-      term.options.scrollback = cap;
-      if (term.buffer.normal.length < before) historyTrimmed = true;
-      reportCells();
-    };
-    historyCapRef.current = applyHistoryCap;
-    applyHistoryCap();
-    const noteTrimmedHistory = (): void => {
-      if (
-        holdsShortHistory() &&
-        term.buffer.normal.length >= term.rows + BACKGROUND_SCROLLBACK_LINES
-      )
-        historyTrimmed = true;
-    };
-    disposables.push(term.onResize(noteTrimmedHistory));
-    // The cover keeps the screen being read up while the full history is written behind it.
-    const loadEarlierHistory = (): void => {
-      const load = loadFullHistoryRef.current;
-      const buffer = term.buffer.active;
-      if (!load || !activeRef.current || !historyTrimmed || reload !== null)
-        return;
-      if (buffer.type !== "normal" || buffer.viewportY !== 0) return;
-      reload = { linesFromBottom: buffer.length - buffer.viewportY };
-      historyTrimmed = false;
-      const id = shownCockpitTerminalId.current;
-      if (id !== null) switchPreview.switched(id, id, true, false);
-      load();
-    };
-    disposables.push(term.onScroll(loadEarlierHistory));
-    // A trimmed history is reloaded first; only then is the conversation before it asked for.
-    const scrollsPastTop = (e: WheelEvent): boolean =>
-      activeRef.current &&
-      wheelsPastTop(e, term.buffer.active) &&
-      !(loadFullHistoryRef.current !== undefined && historyTrimmed) &&
-      reload === null;
     // In the packaged Tauri app the webview is WKWebView, whose user agent has no "Safari" token, so
     // xterm's user-agent-based wheel path is skipped and the wheel does not scroll the scrollback
     // (issue #195). Only there do we take over: on the normal buffer, translate the wheel to a line
@@ -602,7 +544,8 @@ export function useXtermTerminal({
     // alternate buffer we defer to xterm so a full-screen app still receives the wheel as input.
     term.attachCustomWheelEventHandler((e) => {
       if (term.buffer.active.type === "alternate") return true;
-      if (scrollsPastTop(e)) onScrollPastTopRef.current?.();
+      if (activeRef.current && wheelsPastTop(e, term.buffer.active))
+        onScrollPastTopRef.current?.();
       if (!isTauri()) return true;
       const el = term.element;
       const cellHeightPx =
@@ -626,13 +569,6 @@ export function useXtermTerminal({
       // The line left at had nothing below it yet: there is no newer output to hold the view above.
       if (restore && term.buffer.active.baseY <= restore.line) {
         restoreRef.current = null;
-      }
-      if (reload !== null) {
-        reloadedLine = Math.max(
-          0,
-          term.buffer.normal.length - reload.linesFromBottom,
-        );
-        reload = null;
       }
       onLiveRef.current?.();
       reportCells();
@@ -659,8 +595,6 @@ export function useXtermTerminal({
       writeOutput.write(chunk, () => {
         session.notifyWritten(chunk.length);
         scheduleWidthCheck();
-        if (rebuilt) historyTrimmed = false;
-        noteTrimmedHistory();
         if (Date.now() - cellsReportedAt >= CELLS_REPORT_INTERVAL_MS)
           reportCells();
         if (redraw === "awaited") settleRedraw();
@@ -672,13 +606,6 @@ export function useXtermTerminal({
           const armed = restoreRef.current;
           if (armed !== null)
             restoreRef.current = { ...armed, replaying: true };
-        }
-        if (reloadedLine !== null) {
-          const line = reloadedLine;
-          reloadedLine = null;
-          scrollInstantly(term, () => term.scrollToLine(line));
-          followLatest = false;
-          return;
         }
         if (term.buffer.active.type === "alternate") return;
         const restore = restoreRef.current;
@@ -758,7 +685,6 @@ export function useXtermTerminal({
       reassertSizeRef.current = () => undefined;
       activateRef.current = () => undefined;
       applySizeRef.current = () => undefined;
-      historyCapRef.current = () => undefined;
       fixProgramWidthRef.current = () => undefined;
       selectionToCopyRef.current = () => "";
     };
@@ -861,7 +787,6 @@ export function useXtermTerminal({
   useEffect(() => {
     if (active === wasActive.current) return;
     wasActive.current = active;
-    historyCapRef.current();
     if (active) activateRef.current();
   }, [active]);
 

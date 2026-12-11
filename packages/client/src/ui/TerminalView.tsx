@@ -94,7 +94,6 @@ export function TerminalView({
   onLive,
   onCells,
   onSize,
-  loadFullHistory,
   historyApi,
 }: {
   session: TerminalViewSession;
@@ -147,13 +146,8 @@ export function TerminalView({
   /** The size it measured to. */
   onSize?(size: TerminalSize): void;
   /**
-   * Re-attaches to have the full history replayed. Given, the terminal holds a shorter history while
-   * in the background and loads the rest once scrolled up to the top of it.
-   */
-  loadFullHistory?(): void;
-  /**
-   * Reads the earlier conversation of its Claude Session, shown above the terminal once it is scrolled
-   * up past its top (omitted: nothing is shown there).
+   * Reads the earlier conversation of its Claude Session, offered at the top of the terminal when there
+   * is any (omitted: none is).
    */
   historyApi?: Pick<CockpitTerminalsApi, "history">;
 }) {
@@ -195,6 +189,16 @@ export function TerminalView({
       history.conversation === null ? [] : shownItems(history.conversation),
     [history.conversation],
   );
+
+  const { lookForOlder, forget } = history;
+  const topInView = active && liveTerminalShown && pastScreen.topInView;
+  const scrolledToTop = topInView && pastScreen.past;
+  useEffect(() => {
+    if (scrolledToTop) lookForOlder();
+  }, [scrolledToTop, lookForOlder]);
+  useEffect(() => {
+    if (!topInView && !history.shown) forget();
+  }, [topInView, history.shown, forget]);
 
   const [contextMenu, setContextMenu] = useState<TerminalMenuTarget | null>(
     null,
@@ -289,9 +293,8 @@ export function TerminalView({
     onLive,
     onCells,
     onSize,
-    loadFullHistory,
     onProgramWiderThanView,
-    onScrollPastTop: liveTerminalShown ? history.open : undefined,
+    onScrollPastTop: liveTerminalShown ? lookForOlder : undefined,
   });
 
   return (
@@ -344,7 +347,19 @@ export function TerminalView({
           }}
           onWheel={pastScreen.scrollByWheel}
         />
-        {history.conversation !== null && (
+        {history.conversation !== null && !history.shown && topInView && (
+          <div className="earlier-conversation">
+            <button
+              type="button"
+              className="earlier-conversation-open"
+              onClick={history.open}
+              onWheel={(e) => pastScreen.scrollByWheel(e.nativeEvent)}
+            >
+              <span aria-hidden="true">↑</span> {t("terminal.history.open")}
+            </button>
+          </div>
+        )}
+        {history.conversation !== null && history.shown && (
           <HistoryView
             items={historyItems}
             reachesFirst={reachesFirstItem(history.conversation)}

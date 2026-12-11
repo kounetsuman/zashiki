@@ -11,6 +11,8 @@ const NEEDLE_CHARS = 40;
 /** Shorter starts (`OK.`) could match an older message, which would leave a gap. */
 const MIN_NEEDLE_CHARS = 8;
 const MAX_NEEDLES = 5;
+/** Enough of a message to hold a needle once its spaces and marks are dropped. */
+const COMPARED_CHARS = 400;
 
 export function normalizeForSeam(text: string): string {
   return text.replace(MARKDOWN_MARKS, "");
@@ -32,7 +34,7 @@ function messageStart(row: string): string | null {
 
 /**
  * The starts of the messages Claude Code drew below its banner nearest the top, first drawn first,
- * normalised for `seamIndex`. A message continues on the indented rows below its first one.
+ * normalised for `findSeam`. A message continues on the indented rows below its first one.
  */
 export function seamNeedles(rows: readonly string[]): string[] {
   const banner = rows.findIndex((row) => BANNER.test(row));
@@ -50,25 +52,64 @@ export function seamNeedles(rows: readonly string[]): string[] {
       text += rows[j];
     }
     const needle = normalizeForSeam(text).slice(0, NEEDLE_CHARS);
-    if (needle.length >= MIN_NEEDLE_CHARS) needles.push(needle);
+    if (needle !== "") needles.push(needle);
   }
   return needles;
 }
 
+const isTelling = (needle: string): boolean =>
+  needle.length >= MIN_NEEDLE_CHARS;
+
+/** Where the conversation meets the terminal. */
+export interface Seam {
+  index: number;
+  /** Every needle long enough to tell messages apart follows there in order. */
+  complete: boolean;
+}
+
 /**
- * Where the conversation meets the terminal: the newest prompt or reply that starts like the first
- * needle any item matches, or null when none does.
+ * The place in `items` that the most of `needles` follow in order from, the newest of equals: a
+ * message alone can start like an older one (a prompt sent again, a URL). Needles too short to tell
+ * messages apart only take in the messages right before it. Null when none matches.
  */
-export function seamIndex(
+export function findSeam(
   items: readonly ConversationItem[],
   needles: readonly string[],
-): number | null {
-  for (const needle of needles) {
-    for (let i = items.length - 1; i >= 0; i--) {
-      const item = items[i];
-      if (item?.kind !== "prompt" && item?.kind !== "assistant_text") continue;
-      if (normalizeForSeam(item.text).startsWith(needle)) return i;
+): Seam | null {
+  const messages = items.flatMap((item, index) =>
+    item.kind === "prompt" || item.kind === "assistant_text"
+      ? [{ index, text: normalizeForSeam(item.text.slice(0, COMPARED_CHARS)) }]
+      : [],
+  );
+  let best: { first: number; at: number; matched: number } | null = null;
+  for (let first = 0; first < needles.length; first++) {
+    const start = needles[first] ?? "";
+    if (!isTelling(start)) continue;
+    for (let at = messages.length - 1; at >= 0; at--) {
+      if (!messages[at]?.text.startsWith(start)) continue;
+      let matched = 0;
+      let next = at;
+      for (const needle of needles.slice(first).filter(isTelling)) {
+        const found = messages.findIndex(
+          (m, i) => i >= next && m.text.startsWith(needle),
+        );
+        if (found === -1) continue;
+        matched++;
+        next = found + 1;
+      }
+      if (best === null || matched > best.matched)
+        best = { first, at, matched };
     }
   }
-  return null;
+  if (best === null) return null;
+  let at = best.at;
+  for (let i = best.first - 1; i >= 0; i--) {
+    const needle = needles[i] ?? "";
+    if (isTelling(needle) || !messages[at - 1]?.text.startsWith(needle)) break;
+    at--;
+  }
+  return {
+    index: messages[at]?.index ?? 0,
+    complete: best.matched === needles.filter(isTelling).length,
+  };
 }

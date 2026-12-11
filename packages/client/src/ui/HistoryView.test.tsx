@@ -1,21 +1,12 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ConversationItem } from "@zashiki/shared";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { NumberedItem } from "../lib/conversation-window.js";
-import { GESTURE_PAUSE_MS } from "../lib/opening-gesture.js";
 import { HistoryView } from "./HistoryView.js";
 
-beforeEach(() => vi.useFakeTimers({ toFake: ["performance"] }));
-afterEach(() => {
-  cleanup();
-  vi.useRealTimers();
-});
-
-const pauseTheWheel = (): void => {
-  vi.advanceTimersByTime(GESTURE_PAUSE_MS);
-};
+afterEach(cleanup);
 
 const numbered = (...items: ConversationItem[]): NumberedItem[] =>
   items.map((item, number) => ({ number, item }));
@@ -69,7 +60,6 @@ describe("HistoryView", () => {
       ".conversation-history-scroll",
     ) as HTMLElement;
     expect(onLoadOlder).not.toHaveBeenCalled();
-    pauseTheWheel();
     fireEvent.wheel(scroll, { deltaY: 40 });
     expect(onLoadOlder).not.toHaveBeenCalled();
     fireEvent.wheel(scroll, { deltaY: -40 });
@@ -86,51 +76,17 @@ describe("HistoryView", () => {
     expect(screen.getByText("会話の始まり")).toBeTruthy();
   });
 
-  it("returns to the terminal on Escape, the button, or a wheel down past the newest end", () => {
-    const onClose = vi.fn();
-    const { container } = renderView(numbered({ kind: "prompt", text: "a" }), {
-      onClose,
-    });
-    const scroll = container.querySelector(
-      ".conversation-history-scroll",
-    ) as HTMLElement;
-    fireEvent.keyDown(scroll, { key: "Escape" });
-    fireEvent.click(screen.getByText("ターミナルに戻る"));
-    pauseTheWheel();
-    fireEvent.wheel(scroll, { deltaY: -40 });
-    expect(onClose).toHaveBeenCalledTimes(2);
-    Object.defineProperty(scroll, "scrollTop", {
-      value: -200,
-      configurable: true,
-    });
-    fireEvent.wheel(scroll, { deltaY: 40 });
-    expect(onClose).toHaveBeenCalledTimes(2);
-    Object.defineProperty(scroll, "scrollTop", {
-      value: 0,
-      configurable: true,
-    });
-    fireEvent.wheel(scroll, { deltaY: 40 });
-    expect(onClose).toHaveBeenCalledTimes(3);
-  });
-
-  it("lets the wheel gesture that opened it run out without scrolling it or loading older entries", () => {
-    const onClose = vi.fn();
-    const { container, onLoadOlder } = renderView(
+  it("returns to the terminal on Escape or the button, and not by scrolling", () => {
+    const { container, onClose } = renderView(
       numbered({ kind: "prompt", text: "a" }),
-      { onClose },
     );
     const scroll = container.querySelector(
       ".conversation-history-scroll",
     ) as HTMLElement;
-    for (let i = 0; i < 60; i++) {
-      vi.advanceTimersByTime(16);
-      const swallowed = !fireEvent.wheel(scroll, { deltaY: -2000 });
-      expect(swallowed).toBe(true);
-    }
-    expect(onLoadOlder).not.toHaveBeenCalled();
-    pauseTheWheel();
-    expect(fireEvent.wheel(scroll, { deltaY: -40 })).toBe(true);
-    expect(onLoadOlder).toHaveBeenCalledTimes(1);
+    fireEvent.wheel(scroll, { deltaY: 40 });
     expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(scroll, { key: "Escape" });
+    fireEvent.click(screen.getByText("ターミナルに戻る"));
+    expect(onClose).toHaveBeenCalledTimes(2);
   });
 });

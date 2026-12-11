@@ -47,7 +47,7 @@ function apiServing(items: ConversationItem[]) {
 const RESUMED = ["Claude Code v2.1.0", "", "> third prompt", "", "⏺ ok"];
 
 describe("useConversationHistory", () => {
-  it("asks nothing of the server until opened, then shows what is older than the terminal", async () => {
+  it("asks nothing of the server until told to look, then finds what is older than the terminal", async () => {
     const api = apiServing(
       prompts("first prompt", "second prompt", "third prompt"),
     );
@@ -55,7 +55,7 @@ describe("useConversationHistory", () => {
       useConversationHistory(api, "t1", terminalShowing(RESUMED)),
     );
     expect(api.history).not.toHaveBeenCalled();
-    await act(async () => result.current.open());
+    await act(async () => result.current.lookForOlder());
     expect(api.history).toHaveBeenCalledWith("t1", { limit: 200 });
     expect(result.current.conversation?.items.map((i) => i.text)).toEqual([
       "first prompt",
@@ -70,27 +70,44 @@ describe("useConversationHistory", () => {
     const { result } = renderHook(() =>
       useConversationHistory(api, "t1", terminalShowing(RESUMED)),
     );
-    await act(async () => result.current.open());
-    await act(async () => result.current.open());
+    await act(async () => result.current.lookForOlder());
+    await act(async () => result.current.lookForOlder());
     expect(result.current.conversation).toBeNull();
     expect(api.history).toHaveBeenCalledTimes(1);
   });
 
-  it("closes, and drops the conversation when another terminal is shown", async () => {
+  it("opens and closes, and drops the conversation when another terminal is shown", async () => {
     const api = apiServing(prompts("first prompt", "third prompt"));
     const term = terminalShowing(RESUMED);
     const { result, rerender } = renderHook(
       ({ id }) => useConversationHistory(api, id, term),
       { initialProps: { id: "t1" } },
     );
-    await act(async () => result.current.open());
+    await act(async () => result.current.lookForOlder());
+    expect(result.current.shown).toBe(false);
+    act(() => result.current.open());
+    expect(result.current.shown).toBe(true);
     act(() => result.current.close());
-    expect(result.current.conversation).toBeNull();
+    expect(result.current.shown).toBe(false);
     expect(term.current.focus).toHaveBeenCalled();
 
-    await act(async () => result.current.open());
-    expect(result.current.conversation).not.toBeNull();
+    act(() => result.current.open());
     rerender({ id: "t2" });
+    expect(result.current.shown).toBe(false);
+    expect(result.current.conversation).toBeNull();
+  });
+
+  it("forgets what it found, unless it is shown", async () => {
+    const api = apiServing(prompts("first prompt", "third prompt"));
+    const { result } = renderHook(() =>
+      useConversationHistory(api, "t1", terminalShowing(RESUMED)),
+    );
+    await act(async () => result.current.lookForOlder());
+    act(() => result.current.open());
+    act(() => result.current.forget());
+    expect(result.current.conversation).not.toBeNull();
+    act(() => result.current.close());
+    act(() => result.current.forget());
     expect(result.current.conversation).toBeNull();
   });
 });
