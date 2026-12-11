@@ -34,6 +34,7 @@ import {
   NO_PROGRAM_WIDTH_RECOVERY,
   type ProgramWidthRecovery,
   type ProgramWidthVerdict,
+  recoveryEnded,
 } from "../lib/program-width-recovery.js";
 import {
   isValidSize,
@@ -385,19 +386,18 @@ export function useXtermTerminal({
 
     let widthCheckTimer: ReturnType<typeof setTimeout> | null = null;
     let redrawKeyTimer: ReturnType<typeof setTimeout> | null = null;
-    const reportWidth = (
-      { next, report }: ProgramWidthVerdict,
-      before: ProgramWidthRecovery,
-    ): void => {
-      if (report === null) return;
+    /** False when the server cannot be reached, and so neither can a resize. */
+    const reportWidth = ({ report }: ProgramWidthVerdict): boolean => {
+      if (report === null) return true;
       const fits = measure();
-      session.reportWidthMismatch?.({
-        stage: report,
-        tried: report === "unfixed" ? next.tried : before.tried,
-        viewCols: term.cols,
-        viewRows: term.rows,
-        ...(fits ? { fitCols: fits.cols } : {}),
-      });
+      return (
+        session.reportWidthMismatch?.({
+          ...report,
+          viewCols: term.cols,
+          viewRows: term.rows,
+          ...(fits ? { fitCols: fits.cols } : {}),
+        }) ?? true
+      );
     };
     const lookAtProgramWidth = (): void => {
       widthCheckTimer = null;
@@ -406,18 +406,28 @@ export function useXtermTerminal({
       // Right after a switch the screen can still be the terminal's that was left.
       const drawn = replayedCockpitTerminalId.current;
       if (drawn !== null && drawn !== shown) return;
-      const claudeRunning =
-        shown !== null && claudeTerminalIdRef.current === shown;
-      const before =
-        widthRecoveries.current.get(shown) ?? NO_PROGRAM_WIDTH_RECOVERY;
-      const verdict = checkProgramWidth(before, {
-        mismatch: showsProgramWiderThanView(term),
-        claudeRunning: claudeRunning && !switchPreview.blocksInput(),
-        now: Date.now(),
-      });
+      const mismatch = showsProgramWiderThanView(term);
+      const verdict = checkProgramWidth(
+        widthRecoveries.current.get(shown) ?? NO_PROGRAM_WIDTH_RECOVERY,
+        {
+          mismatch,
+          claudeRunning:
+            shown !== null && claudeTerminalIdRef.current === shown,
+          now: Date.now(),
+        },
+      );
+      // Reported ahead of the resize, so the server records the sizes as they were.
+      if (
+        mismatch &&
+        (switchPreview.blocksInput() ||
+          measure() === null ||
+          !reportWidth(verdict))
+      ) {
+        scheduleWidthCheck();
+        return;
+      }
+      if (!mismatch) reportWidth(verdict);
       widthRecoveries.current.set(shown, verdict.next);
-      // Sent ahead of the resize, so the server records the sizes as they were.
-      reportWidth(verdict, before);
       onProgramWiderThanViewRef.current?.(verdict.next.unfixed);
       if (verdict.act === "none") return;
       if (verdict.act === "resize") reassertSize();
@@ -787,6 +797,9 @@ export function useXtermTerminal({
     const left = shownCockpitTerminalId.current;
     if (cockpitTerminalId === null || cockpitTerminalId === left) return;
     shownCockpitTerminalId.current = cockpitTerminalId;
+    const recovery = widthRecoveries.current.get(cockpitTerminalId);
+    if (recovery && recoveryEnded(recovery, Date.now()))
+      widthRecoveries.current.delete(cockpitTerminalId);
     const lines = scrolledBackLinesRef.current;
     const term = termRef.current;
     const restore = restoreRef.current;

@@ -2728,7 +2728,7 @@ describe("TerminalView", () => {
       vi.useFakeTimers();
       programWidth.wider = true;
       const f = fakeSession();
-      const report = vi.fn();
+      const report = vi.fn(() => true);
       f.session.reportWidthMismatch = report;
       const resize = vi.spyOn(f.session, "resize");
       const input = vi.spyOn(f.session, "input");
@@ -2809,6 +2809,19 @@ describe("TerminalView", () => {
       expect(report).toHaveBeenLastCalledWith(
         expect.objectContaining({ stage: "recovered", tried: "resize" }),
       );
+    });
+
+    it("waits to try anything while the server cannot be reached", () => {
+      const { settle, resize, input, report } = renderWider({ claude: true });
+      report.mockReturnValue(false);
+      settle();
+      act(() => vi.advanceTimersByTime(5000));
+      expect(input).not.toHaveBeenCalled();
+      expect(notice()).toBeNull();
+      resize.mockClear();
+      report.mockReturnValue(true);
+      act(() => vi.advanceTimersByTime(500));
+      expect(resize).toHaveBeenCalledWith(80, 24);
     });
 
     it("leaves a screen still showing the terminal switched away from alone", async () => {

@@ -303,7 +303,7 @@ export const termSizeStepSchema = z.enum(["opened", "sent", "held", "dropped"]);
  * sizes it knows, to find out where the two parted.
  */
 export const termWidthMismatchSchema = z.object({
-  t: z.literal("term.widthMismatch"),
+  t: z.literal("term.reportWidthMismatch"),
   termId: termIdSchema,
   stage: z.enum(["detected", "recovered", "unfixed"]),
   tried: z.enum(["none", "resize", "redraw"]),

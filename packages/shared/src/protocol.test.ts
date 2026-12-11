@@ -687,7 +687,7 @@ describe("focus request/response (POST /api/focus)", () => {
 
 describe("termWidthMismatchSchema", () => {
   const message = {
-    t: "term.widthMismatch",
+    t: "term.reportWidthMismatch",
     termId: "t1",
     stage: "detected",
     tried: "none",

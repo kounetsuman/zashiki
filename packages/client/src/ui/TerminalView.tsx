@@ -54,8 +54,11 @@ export interface TerminalViewSession {
   input(data: string): void;
   resize(cols: number, rows: number): void;
   notifyWritten(chars: number): void;
-  /** Has a screen its program draws wider than recorded, to find out why (omitted: it is not). */
-  reportWidthMismatch?(reading: WidthMismatchReading): void;
+  /**
+   * Has a screen its program draws wider than recorded, to find out why (omitted: it is not). False
+   * when the server cannot be reached.
+   */
+  reportWidthMismatch?(reading: WidthMismatchReading): boolean;
   onData(fn: (data: string) => void): () => void;
 }
 

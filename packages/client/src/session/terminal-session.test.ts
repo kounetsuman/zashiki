@@ -159,9 +159,9 @@ describe("TerminalSession", () => {
       viewRows: 50,
     } as const;
     session.reportWidthMismatch(reading);
-    expect(sentOfType(control, "term.widthMismatch")).toEqual([
+    expect(sentOfType(control, "term.reportWidthMismatch")).toEqual([
       {
-        t: "term.widthMismatch",
+        t: "term.reportWidthMismatch",
         termId: "term-1",
         ...reading,
         sizes: [

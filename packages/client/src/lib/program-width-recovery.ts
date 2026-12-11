@@ -1,12 +1,12 @@
 export type ProgramWidthStep = "none" | "resize" | "redraw";
 
 export interface ProgramWidthRecovery {
-  /** What was last tried on the mismatch now on screen. */
-  tried: ProgramWidthStep;
-  /** Nothing is left to try on the mismatch now on screen; the viewer is asked instead. */
+  broken: boolean;
+  /** Both steps failed on the mismatch now on screen; the viewer is asked instead. */
   unfixed: boolean;
-  /** When a recovery last started, null before the first. */
-  startedAt: number | null;
+  /** The last step tried since `startedAt`. */
+  tried: ProgramWidthStep;
+  startedAt: number;
 }
 
 export interface ProgramWidthCheck {
@@ -18,56 +18,60 @@ export interface ProgramWidthCheck {
 export interface ProgramWidthVerdict {
   next: ProgramWidthRecovery;
   act: ProgramWidthStep;
-  report: "detected" | "recovered" | "unfixed" | null;
+  report: {
+    stage: "detected" | "recovered" | "unfixed";
+    tried: ProgramWidthStep;
+  } | null;
 }
 
 export const NO_PROGRAM_WIDTH_RECOVERY: ProgramWidthRecovery = {
-  tried: "none",
+  broken: false,
   unfixed: false,
-  startedAt: null,
+  tried: "none",
+  startedAt: Number.NEGATIVE_INFINITY,
 };
 
-/** A mismatch back sooner than this is one the recovery does not hold against, so it is not retried. */
-export const RECOVERY_COOLDOWN_MS = 30_000;
+/** Each step is tried once in this long, so a mismatch that keeps coming back ends in the notice. */
+export const RECOVERY_WINDOW_MS = 30_000;
 
-/** Decides what one look at the screen leads to. Each step is tried once per mismatch. */
+export function recoveryEnded(
+  recovery: ProgramWidthRecovery,
+  now: number,
+): boolean {
+  return now - recovery.startedAt >= RECOVERY_WINDOW_MS;
+}
+
+/** Decides what one look at the screen leads to. */
 export function checkProgramWidth(
   recovery: ProgramWidthRecovery,
   { mismatch, claudeRunning, now }: ProgramWidthCheck,
 ): ProgramWidthVerdict {
-  const { tried, unfixed, startedAt } = recovery;
+  const { broken, unfixed, tried } = recovery;
   if (!mismatch) {
     return {
-      next: { ...NO_PROGRAM_WIDTH_RECOVERY, startedAt },
+      next: { ...recovery, broken: false, unfixed: false },
       act: "none",
-      report: tried === "none" ? null : "recovered",
+      report: broken ? { stage: "recovered", tried } : null,
     };
   }
   if (unfixed) return { next: recovery, act: "none", report: null };
-  if (tried === "none") {
-    if (startedAt !== null && now - startedAt < RECOVERY_COOLDOWN_MS) {
-      return {
-        next: { ...recovery, unfixed: true },
-        act: "none",
-        report: null,
-      };
-    }
+  if (recoveryEnded(recovery, now)) {
     return {
-      next: { tried: "resize", unfixed: false, startedAt: now },
+      next: { broken: true, unfixed: false, tried: "resize", startedAt: now },
       act: "resize",
-      report: "detected",
+      report: { stage: "detected", tried: "none" },
     };
   }
   if (tried === "resize" && claudeRunning) {
     return {
-      next: { ...recovery, tried: "redraw" },
+      next: { ...recovery, broken: true, tried: "redraw" },
       act: "redraw",
-      report: null,
+      report: broken ? null : { stage: "detected", tried },
     };
   }
   return {
-    next: { ...recovery, unfixed: true },
+    next: { ...recovery, broken: true, unfixed: true },
     act: "none",
-    report: "unfixed",
+    report: { stage: "unfixed", tried },
   };
 }

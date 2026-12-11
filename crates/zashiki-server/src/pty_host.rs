@@ -109,6 +109,8 @@ struct Resize {
     rows: u16,
     failed: bool,
     at: Instant,
+    /// What last asked for the same size again, and when.
+    repeated: Option<(String, Instant)>,
 }
 
 const RESIZES_KEPT: usize = 16;
@@ -145,18 +147,20 @@ const RESTORED_OUTPUT_END: &[u8] = b"\x18\x1b[0m\r\x1b[J";
 const LEAVE_ALTERNATE_SCREEN: &[u8] = b"\x1b[?1049l";
 
 impl Inner {
+    /// A size the PTY already has is counted, not kept as a change, so that re-sends (every terminal
+    /// switch makes some) do not push the changes out.
     fn note_resize(&mut self, by: &str, cols: u16, rows: u16, failed: bool) {
         let at = Instant::now();
         if let Some(last) = self.resizes.back_mut() {
-            if last.by == by && (last.cols, last.rows, last.failed) == (cols, rows, failed) {
-                last.at = at;
+            if (last.cols, last.rows, last.failed) == (cols, rows, failed) {
+                last.repeated = Some((by.to_string(), at));
                 return;
             }
         }
         if self.resizes.len() == RESIZES_KEPT {
             self.resizes.pop_front();
         }
-        self.resizes.push_back(Resize { by: by.to_string(), cols, rows, failed, at });
+        self.resizes.push_back(Resize { by: by.to_string(), cols, rows, failed, at, repeated: None });
     }
 
     fn save(&self, bytes: Arc<[u8]>) {
@@ -379,6 +383,7 @@ impl PtySession {
                 rows: config.rows,
                 failed: false,
                 at: Instant::now(),
+                repeated: None,
             }]),
             restoring,
             history_replaced: watch::Sender::new(0),
@@ -504,7 +509,10 @@ impl PtySession {
             .map(|r| {
                 let failed = if r.failed { " failed" } else { "" };
                 let ago = r.at.elapsed().as_millis();
-                format!("{} {}x{}{failed} {ago}ms ago", r.by, r.cols, r.rows)
+                let repeated = r.repeated.as_ref().map_or_else(String::new, |(by, at)| {
+                    format!(" (again: {by} {}ms ago)", at.elapsed().as_millis())
+                });
+                format!("{} {}x{}{failed} {ago}ms ago{repeated}", r.by, r.cols, r.rows)
             })
             .collect()
     }

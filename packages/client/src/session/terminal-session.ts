@@ -208,11 +208,11 @@ export class TerminalSession {
     }
   }
 
-  reportWidthMismatch(reading: WidthMismatchReading): void {
-    if (this.termId === null) return;
+  reportWidthMismatch(reading: WidthMismatchReading): boolean {
+    if (this.termId === null || this.status !== "attached") return false;
     const now = Date.now();
-    this.options.control.send({
-      t: "term.widthMismatch",
+    return this.options.control.send({
+      t: "term.reportWidthMismatch",
       termId: this.termId,
       ...reading,
       sizes: this.sizes.map(({ at, ...size }) => ({

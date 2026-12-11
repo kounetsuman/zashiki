@@ -177,6 +177,7 @@ function fakeAppSession() {
       start: () => undefined,
       input: () => undefined,
       resize: () => undefined,
+      reportWidthMismatch: () => true,
       notifyWritten: () => undefined,
       select: (cockpitTerminalId: string) =>
         void selected.push(cockpitTerminalId),

@@ -76,6 +76,7 @@ mod tests {
             .unwrap()
             .commit(TermEntry::new("t2".into(), "sess-1".into(), 189, 50));
         resize_owned_term(&services, "t2", 189, 50).await;
+        resize_owned_term(&services, "t1", 189, 50).await;
 
         let reading = read(&services, "t1").await;
 
@@ -88,6 +89,7 @@ mod tests {
         assert_eq!(reading.pty_resizes.len(), 2, "{:?}", reading.pty_resizes);
         assert!(reading.pty_resizes[0].starts_with("spawn 80x24"));
         assert!(reading.pty_resizes[1].starts_with("resize t2 189x50"));
+        assert!(reading.pty_resizes[1].contains("again: resize t1"));
     }
 
     #[tokio::test]

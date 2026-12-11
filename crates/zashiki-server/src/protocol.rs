@@ -521,7 +521,7 @@ pub enum ClientMessage {
     #[serde(rename = "term.ack", rename_all = "camelCase")]
     TermAck { term_id: String, bytes: u64 },
     /// A terminal's program draws wider than its view, or has stopped doing so. Logged to find out why.
-    #[serde(rename = "term.widthMismatch", rename_all = "camelCase")]
+    #[serde(rename = "term.reportWidthMismatch", rename_all = "camelCase")]
     TermWidthMismatch {
         term_id: String,
         stage: WidthMismatchStage,
@@ -1254,7 +1254,7 @@ mod tests {
                 },
             ),
             (
-                r#"{"t":"term.widthMismatch","termId":"t1","stage":"detected","tried":"none","viewCols":181,"viewRows":50,"fitCols":181,"sizes":[{"step":"sent","cols":181,"rows":50,"agoMs":1200}]}"#,
+                r#"{"t":"term.reportWidthMismatch","termId":"t1","stage":"detected","tried":"none","viewCols":181,"viewRows":50,"fitCols":181,"sizes":[{"step":"sent","cols":181,"rows":50,"agoMs":1200}]}"#,
                 ClientMessage::TermWidthMismatch {
                     term_id: "t1".into(),
                     stage: WidthMismatchStage::Detected,

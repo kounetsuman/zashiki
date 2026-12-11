@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { AppSession } from "../App.js";
+import { LiveAwareSession } from "./live-aware-session.js";
 import { PopOutAwareSession } from "./pop-out-aware-session.js";
 
 function fakeSession(): { session: AppSession; calls: string[] } {
@@ -8,6 +9,7 @@ function fakeSession(): { session: AppSession; calls: string[] } {
     start: () => calls.push("start"),
     input: () => {},
     resize: () => {},
+    reportWidthMismatch: () => true,
     notifyWritten: () => {},
     onData: () => () => {},
     getStatus: () => "attached",
@@ -37,6 +39,24 @@ describe("PopOutAwareSession", () => {
     main.select("a");
     main.select("b");
     expect(calls).toEqual(["select a", "select b"]);
+  });
+
+  it("passes a width mismatch report on, and whether it was sent", () => {
+    const { session } = fakeSession();
+    const report = vi.fn(() => false);
+    session.reportWidthMismatch = report;
+    const reading = {
+      stage: "detected",
+      tried: "none",
+      viewCols: 80,
+      viewRows: 24,
+    } as const;
+    const live = new LiveAwareSession(new PopOutAwareSession(session), {
+      isLive: () => false,
+      subscribe: () => () => {},
+    });
+    expect(live.reportWidthMismatch(reading)).toBe(false);
+    expect(report).toHaveBeenCalledWith(reading);
   });
 
   it("parks the main terminal when the terminal it shows is popped out", () => {
