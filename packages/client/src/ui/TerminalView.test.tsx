@@ -503,7 +503,7 @@ describe("TerminalView", () => {
     expect(notify).toHaveBeenCalledWith(5);
   });
 
-  describe("scrolled up past the top of a resumed Claude Session", () => {
+  describe("scrolled up to the top of a resumed Claude Session", () => {
     function renderWithHistory(texts: string[]) {
       const history = vi.fn(async () => ({
         items: texts.map((text) => ({ kind: "prompt" as const, text })),
@@ -524,7 +524,7 @@ describe("TerminalView", () => {
       return { term, history };
     }
 
-    it("asks for nothing until the wheel turns up at the top", async () => {
+    it("asks for nothing until scrolled up to the top", async () => {
       const { term, history } = renderWithHistory([
         "earlier prompt",
         "latest prompt",
@@ -542,17 +542,44 @@ describe("TerminalView", () => {
       expect(document.querySelector(".conversation-history")).toBeNull();
     });
 
-    it("shows the earlier conversation above the terminal, and returns to it", async () => {
+    const openButton = () => screen.queryByText(/これより前の会話を見る/);
+
+    it("stays in the terminal, offering the earlier conversation, which opens only on a click", async () => {
       const { term } = renderWithHistory(["earlier prompt", "latest prompt"]);
       await act(async () => {
         term.emitWheel(-3);
+        term.emitWheel(-3);
+      });
+      expect(document.querySelector(".conversation-history")).toBeNull();
+      act(() => {
+        fireEvent.click(openButton() as HTMLElement);
       });
       expect(screen.getByText("earlier prompt")).toBeTruthy();
       expect(screen.queryByText("latest prompt")).toBeNull();
+      expect(openButton()).toBeNull();
       act(() => {
         fireEvent.click(screen.getByText("ターミナルに戻る"));
       });
       expect(document.querySelector(".conversation-history")).toBeNull();
+    });
+
+    it("offers it without a wheel too, only while at the top", async () => {
+      const { term } = renderWithHistory(["earlier prompt", "latest prompt"]);
+      term.buffer.active.baseY = 100;
+      await act(async () => term.emitScroll());
+      expect(openButton()).not.toBeNull();
+      term.buffer.active.viewportY = 5;
+      await act(async () => term.emitScroll());
+      expect(openButton()).toBeNull();
+    });
+
+    it("offers nothing when the terminal already starts at the first prompt", async () => {
+      const { term, history } = renderWithHistory(["latest prompt"]);
+      await act(async () => {
+        term.emitWheel(-3);
+      });
+      expect(history).toHaveBeenCalled();
+      expect(openButton()).toBeNull();
     });
   });
 

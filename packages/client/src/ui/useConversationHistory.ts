@@ -35,7 +35,8 @@ function terminalRows(term: Terminal): string[] {
 
 /**
  * The conversation of the Claude Session in a Cockpit Terminal that lies above what the terminal
- * holds. Nothing is asked of the server until `open` is called.
+ * holds. Nothing is asked of the server until `lookForOlder` is called; what it finds is shown once
+ * `open` is.
  */
 export function useConversationHistory(
   api: Pick<CockpitTerminalsApi, "history"> | undefined,
@@ -43,7 +44,11 @@ export function useConversationHistory(
   termRef: RefObject<Terminal | null>,
 ): {
   conversation: ConversationWindow | null;
+  shown: boolean;
   loadingOlder: boolean;
+  lookForOlder(): void;
+  /** Drops what `lookForOlder` found, unless it is shown. */
+  forget(): void;
   open(): void;
   loadOlder(): void;
   close(): void;
@@ -51,6 +56,9 @@ export function useConversationHistory(
   const [conversation, setConversation] = useState<ConversationWindow | null>(
     null,
   );
+  const [shown, setShown] = useState(false);
+  const shownRef = useRef(shown);
+  shownRef.current = shown;
   const [loadingOlder, setLoadingOlder] = useState(false);
   const conversationRef = useRef(conversation);
   conversationRef.current = conversation;
@@ -63,6 +71,7 @@ export function useConversationHistory(
     generationRef.current++;
     busyRef.current = false;
     setConversation(null);
+    setShown(false);
     setLoadingOlder(false);
   }, [cockpitTerminalId]);
 
@@ -101,7 +110,7 @@ export function useConversationHistory(
     [],
   );
 
-  const open = useCallback((): void => {
+  const lookForOlder = useCallback((): void => {
     const term = termRef.current;
     const id = cockpitTerminalId;
     if (api === undefined || id === null || term === null) return;
@@ -117,24 +126,39 @@ export function useConversationHistory(
   }, [api, cockpitTerminalId, termRef, fetchPage, run]);
 
   const loadOlder = useCallback((): void => {
-    const shown = conversationRef.current;
+    const loaded = conversationRef.current;
     const id = cockpitTerminalId;
-    if (shown === null || id === null || busyRef.current) return;
-    if (shown.from === 0 && shown.nextBefore === null) return;
-    if (shown.from === 0) setLoadingOlder(true);
+    if (loaded === null || id === null || busyRef.current) return;
+    if (loaded.from === 0 && loaded.nextBefore === null) return;
+    if (loaded.from === 0) setLoadingOlder(true);
     run(
-      () => olderConversation(shown, fetchPage(id)),
+      () => olderConversation(loaded, fetchPage(id)),
       () => undefined,
     );
   }, [cockpitTerminalId, fetchPage, run]);
 
-  const close = useCallback((): void => {
+  const forget = useCallback((): void => {
+    if (shownRef.current) return;
     generationRef.current++;
     busyRef.current = false;
-    setLoadingOlder(false);
     setConversation(null);
+  }, []);
+
+  const open = useCallback((): void => setShown(true), []);
+
+  const close = useCallback((): void => {
+    setShown(false);
     termRef.current?.focus();
   }, [termRef]);
 
-  return { conversation, loadingOlder, open, loadOlder, close };
+  return {
+    conversation,
+    shown,
+    loadingOlder,
+    lookForOlder,
+    forget,
+    open,
+    loadOlder,
+    close,
+  };
 }

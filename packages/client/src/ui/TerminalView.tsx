@@ -140,8 +140,8 @@ export function TerminalView({
   /** The size it measured to. */
   onSize?(size: TerminalSize): void;
   /**
-   * Reads the earlier conversation of its Claude Session, shown above the terminal once it is scrolled
-   * up past its top (omitted: nothing is shown there).
+   * Reads the earlier conversation of its Claude Session, offered at the top of the terminal when there
+   * is any (omitted: none is).
    */
   historyApi?: Pick<CockpitTerminalsApi, "history">;
 }) {
@@ -183,6 +183,13 @@ export function TerminalView({
       history.conversation === null ? [] : shownItems(history.conversation),
     [history.conversation],
   );
+
+  const { lookForOlder, forget } = history;
+  const atTop = active && liveTerminalShown && pastScreen.atTop;
+  useEffect(() => {
+    if (atTop) lookForOlder();
+    else forget();
+  }, [atTop, lookForOlder, forget]);
 
   const [contextMenu, setContextMenu] = useState<TerminalMenuTarget | null>(
     null,
@@ -277,7 +284,7 @@ export function TerminalView({
     onCells,
     onSize,
     onProgramWiderThanView,
-    onScrollPastTop: liveTerminalShown ? history.open : undefined,
+    onScrollPastTop: liveTerminalShown ? lookForOlder : undefined,
   });
 
   return (
@@ -330,7 +337,22 @@ export function TerminalView({
           }}
           onWheel={pastScreen.scrollByWheel}
         />
-        {history.conversation !== null && (
+        {history.conversation !== null &&
+          !history.shown &&
+          liveTerminalShown &&
+          !pastScreen.historyAbove && (
+            <div className="earlier-conversation">
+              <button
+                type="button"
+                className="earlier-conversation-open"
+                onClick={history.open}
+                onWheel={(e) => pastScreen.scrollByWheel(e.nativeEvent)}
+              >
+                <span aria-hidden="true">↑</span> {t("terminal.history.open")}
+              </button>
+            </div>
+          )}
+        {history.conversation !== null && history.shown && (
           <HistoryView
             items={historyItems}
             reachesFirst={reachesFirstItem(history.conversation)}

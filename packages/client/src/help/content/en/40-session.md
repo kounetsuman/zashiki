@@ -6,7 +6,7 @@ The main area shows the terminal (Claude's output) and conversation header for t
 
 - Dragging to select text without a modifier key copies it automatically. Right-click selects a word and copies it.
 - `Alt+drag` is passed through to the application's mouse operations (e.g. selection inside a TUI).
-- Scrolling with the wheel moves through the terminal's own scrollback (kept large enough to reach the first prompt).
+- Scrolling with the wheel moves through the terminal's own scrollback (kept large enough to reach the first prompt). If the session started before what the terminal holds, **Show the earlier conversation** appears at the top.
 - `Shift+Enter` sends a newline (a plain Enter is sent to Claude).
 
 ## Conversation header

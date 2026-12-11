@@ -1,6 +1,10 @@
 import type { Terminal } from "@xterm/xterm";
 import { useCallback, useMemo, useRef, useState } from "react";
-import { hasHistoryAbove, showsPastScreen } from "../lib/past-screen.js";
+import {
+  hasHistoryAbove,
+  scrolledToTop,
+  showsPastScreen,
+} from "../lib/past-screen.js";
 import { wheelDeltaToLines } from "../lib/terminal-wheel.js";
 import { scrollInstantly } from "./useXtermTerminal.js";
 
@@ -13,12 +17,14 @@ export interface PastScreenWiring {
 export function usePastScreen(): {
   past: boolean;
   historyAbove: boolean;
+  atTop: boolean;
   jumpToLatest(): void;
   scrollByWheel(event: Pick<WheelEvent, "deltaY" | "deltaMode">): void;
   wiring: PastScreenWiring;
 } {
   const [past, setPast] = useState(false);
   const [historyAbove, setHistoryAbove] = useState(false);
+  const [atTop, setAtTop] = useState(false);
   const termRef = useRef<Terminal | null>(null);
   const onJumpRef = useRef<(() => void) | undefined>(undefined);
 
@@ -29,6 +35,7 @@ export function usePastScreen(): {
       const update = (): void => {
         setPast(showsPastScreen(term.buffer.active));
         setHistoryAbove(hasHistoryAbove(term.buffer.active));
+        setAtTop(scrolledToTop(term.buffer.active));
       };
       update();
       const subscriptions = [
@@ -42,6 +49,7 @@ export function usePastScreen(): {
         if (termRef.current === term) termRef.current = null;
         setPast(false);
         setHistoryAbove(false);
+        setAtTop(false);
       };
     },
     [],
@@ -69,5 +77,5 @@ export function usePastScreen(): {
   );
 
   const wiring = useMemo(() => ({ attach }), [attach]);
-  return { past, historyAbove, jumpToLatest, scrollByWheel, wiring };
+  return { past, historyAbove, atTop, jumpToLatest, scrollByWheel, wiring };
 }

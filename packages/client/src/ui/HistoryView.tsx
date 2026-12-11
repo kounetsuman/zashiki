@@ -1,11 +1,14 @@
 import type { ConversationItem } from "@zashiki/shared";
-import { memo, type UIEvent, useLayoutEffect, useMemo, useRef } from "react";
+import {
+  memo,
+  type UIEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type WheelEvent,
+} from "react";
 import { useTranslation } from "react-i18next";
 import type { NumberedItem } from "../lib/conversation-window.js";
-import {
-  type OpeningGesture,
-  wheelAfterOpening,
-} from "../lib/opening-gesture.js";
 import { renderMarkdown } from "../viewer/markdown.js";
 
 /** How close to the top scrolling brings in the next older page. */
@@ -67,8 +70,7 @@ function distanceFromOldest(el: HTMLElement): number {
 
 /**
  * The earlier conversation of a Claude Session, read-only and laid over its terminal. Opens at its
- * newest end; scrolling down past it returns to the terminal, scrolling up to the top loads the next
- * older page. The wheel gesture that opened it, trackpad momentum included, runs out without moving it.
+ * newest end; scrolling up to the top loads the next older page.
  *
  * The scroller is laid out from its bottom (`column-reverse`), so it opens at the newest end and stays
  * on the same lines when older pages are prepended, without moving the scroll position by hand. Entries
@@ -90,28 +92,18 @@ export function HistoryView({
   const { t } = useTranslation();
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
-  const openingGesture = useRef<OpeningGesture>(performance.now());
-  const latest = useRef({ onLoadOlder, onClose });
-  latest.current = { onLoadOlder, onClose };
-
   useLayoutEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    el.focus({ preventScroll: true });
-    const onWheel = (e: WheelEvent): void => {
-      openingGesture.current = wheelAfterOpening(
-        openingGesture.current,
-        performance.now(),
-      );
-      if (openingGesture.current !== null) e.preventDefault();
-      else if (e.deltaY > 0 && distanceFromNewest(el) < 1)
-        latest.current.onClose();
-      else if (e.deltaY < 0 && distanceFromOldest(el) < LOAD_OLDER_WITHIN_PX)
-        latest.current.onLoadOlder();
-    };
-    el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
+    scrollRef.current?.focus({ preventScroll: true });
   }, []);
+
+  // A first page shorter than the view cannot scroll, so the wheel asks for more as well.
+  const onWheel = (e: WheelEvent<HTMLDivElement>): void => {
+    if (
+      e.deltaY < 0 &&
+      distanceFromOldest(e.currentTarget) < LOAD_OLDER_WITHIN_PX
+    )
+      onLoadOlder();
+  };
 
   const onScroll = (e: UIEvent<HTMLDivElement>): void => {
     if (distanceFromOldest(e.currentTarget) < LOAD_OLDER_WITHIN_PX)
@@ -140,6 +132,7 @@ export function HistoryView({
         className="conversation-history-scroll"
         tabIndex={-1}
         onScroll={onScroll}
+        onWheel={onWheel}
         onKeyDown={(e) => {
           if (e.key === "Escape") onClose();
         }}
