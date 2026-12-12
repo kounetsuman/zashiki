@@ -4,9 +4,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
-  clampSelection,
+  choiceAt,
+  locateChoice,
   moveGroup,
   moveRow,
+  type PickerChoice,
   type PickerGroup,
   type PickerSelection,
   pickerGroups,
@@ -50,12 +52,11 @@ export function PhotoPickerModal({
     () => pickerGroups(cockpitTerminals, orgs, delivery.recommended),
     [cockpitTerminals, orgs, delivery.recommended],
   );
-  const [rawSelection, setSelection] = useState<PickerSelection>({
-    group: 0,
-    row: 0,
-  });
-  const selection = clampSelection(groups, rawSelection);
+  const [choice, setChoice] = useState<PickerChoice | null>(null);
+  const selection = locateChoice(groups, choice);
   const target = selectedTerminal(groups, selection);
+  const setSelection = (next: PickerSelection): void =>
+    setChoice(choiceAt(groups, next));
 
   const listRef = useRef<HTMLDivElement>(null);
   // After the Modal frame has focused its own box, so arrow keys reach the list.

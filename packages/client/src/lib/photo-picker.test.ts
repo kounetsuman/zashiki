@@ -2,7 +2,9 @@ import type { CockpitTerminalInfo } from "@zashiki/shared";
 import { describe, expect, it } from "vitest";
 
 import {
+  choiceAt,
   clampSelection,
+  locateChoice,
   moveGroup,
   moveRow,
   type PickerGroup,
@@ -114,5 +116,63 @@ describe("moving the selection", () => {
       group: 0,
       row: 0,
     });
+  });
+});
+
+describe("keeping the choice when the columns change", () => {
+  const before = pickerGroups(
+    [
+      terminal("a1", "acme"),
+      terminal("b1", "beta"),
+      terminal("c1", "gamma"),
+      terminal("c2", "gamma"),
+    ],
+    ["acme", "beta", "gamma"],
+    [],
+  );
+
+  it("follows the chosen terminal when a column before it goes away", () => {
+    const choice = choiceAt(before, { group: 2, row: 1 });
+    const after = pickerGroups(
+      [
+        terminal("a1", "acme"),
+        terminal("c1", "gamma"),
+        terminal("c2", "gamma"),
+      ],
+      ["acme", "beta", "gamma"],
+      [],
+    );
+    expect(
+      selectedTerminal(after, locateChoice(after, choice))?.cockpitTerminalId,
+    ).toBe("c2");
+  });
+
+  it("follows the chosen terminal when a row before it goes away", () => {
+    const choice = choiceAt(before, { group: 2, row: 1 });
+    const after = pickerGroups(
+      [terminal("a1", "acme"), terminal("b1", "beta"), terminal("c2", "gamma")],
+      ["acme", "beta", "gamma"],
+      [],
+    );
+    expect(
+      selectedTerminal(after, locateChoice(after, choice))?.cockpitTerminalId,
+    ).toBe("c2");
+  });
+
+  it("falls back to the top of the column when the chosen terminal is gone, and to the first column when its column is", () => {
+    const choice = choiceAt(before, { group: 2, row: 1 });
+    const withoutC2 = pickerGroups(
+      [terminal("a1", "acme"), terminal("c1", "gamma")],
+      ["acme", "gamma"],
+      [],
+    );
+    expect(locateChoice(withoutC2, choice)).toEqual({ group: 1, row: 0 });
+    const withoutGamma = pickerGroups([terminal("a1", "acme")], ["acme"], []);
+    expect(locateChoice(withoutGamma, choice)).toEqual({ group: 0, row: 0 });
+  });
+
+  it("starts at the first terminal before anything is chosen", () => {
+    expect(locateChoice(before, null)).toEqual({ group: 0, row: 0 });
+    expect(choiceAt([], { group: 0, row: 0 })).toBeNull();
   });
 });

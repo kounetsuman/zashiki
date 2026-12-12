@@ -40,23 +40,32 @@ function delivery(overrides: Partial<PhotoDelivery> = {}): PhotoDelivery {
   };
 }
 
-function open(overrides: Partial<PhotoDelivery> = {}) {
+function open(
+  overrides: Partial<PhotoDelivery> = {},
+  terminals: CockpitTerminalInfo[] = TERMINALS,
+) {
   const onPaste = vi.fn();
   const onDiscard = vi.fn();
-  render(
+  const picker = (cockpitTerminals: CockpitTerminalInfo[]) => (
     <PhotoPickerModal
       delivery={delivery(overrides)}
       imageUrl={(i) => `/img/${i}`}
-      cockpitTerminals={TERMINALS}
+      cockpitTerminals={cockpitTerminals}
       orgs={["acme", "beta"]}
       orgColors={{ acme: "#f00" }}
       orgAliases={{ beta: "Beta Inc" }}
       titleOf={(t) => t.title ?? t.name}
       onPaste={onPaste}
       onDiscard={onDiscard}
-    />,
+    />
   );
-  return { onPaste, onDiscard, list: screen.getByRole("listbox") };
+  const { rerender } = render(picker(terminals));
+  return {
+    onPaste,
+    onDiscard,
+    list: screen.getByRole("listbox"),
+    update: (next: CockpitTerminalInfo[]) => rerender(picker(next)),
+  };
 }
 
 const thumbnails = () => [
@@ -104,6 +113,22 @@ describe("PhotoPickerModal", () => {
     expect(optionTitles()).toEqual(["title b1"]);
     fireEvent.doubleClick(screen.getByRole("option", { name: "title b1" }));
     expect(onPaste).toHaveBeenCalledWith("b1");
+  });
+
+  it("keeps the chosen terminal when a column before it closes while choosing", () => {
+    const withGamma = [
+      ...TERMINALS,
+      terminal("c1", "gamma"),
+      terminal("c2", "gamma"),
+      terminal("d1", "delta"),
+    ];
+    const { onPaste, list, update } = open({ recommended: [] }, withGamma);
+    fireEvent.keyDown(list, { key: "ArrowRight" });
+    fireEvent.keyDown(list, { key: "ArrowRight" });
+    fireEvent.keyDown(list, { key: "ArrowDown" });
+    update(withGamma.filter((t) => t.org !== "beta"));
+    fireEvent.keyDown(list, { key: "Enter" });
+    expect(onPaste).toHaveBeenCalledWith("c2");
   });
 
   it("shows at most six thumbnails and counts the rest", () => {

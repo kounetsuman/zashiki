@@ -35,6 +35,48 @@ export function pickerGroups(
     : groups;
 }
 
+/** What the user has chosen, by identity, so it stays put when columns or rows come and go. */
+export interface PickerChoice {
+  groupKey: string;
+  cockpitTerminalId: string;
+}
+
+export function groupKey(group: PickerGroup): string {
+  return group.kind === "org" ? `org:${group.org}` : group.kind;
+}
+
+/** The choice at a position, or null when the position has no terminal. */
+export function choiceAt(
+  groups: readonly PickerGroup[],
+  selection: PickerSelection,
+): PickerChoice | null {
+  const group = groups[selection.group];
+  const terminal = group?.terminals[selection.row];
+  return group === undefined || terminal === undefined
+    ? null
+    : {
+        groupKey: groupKey(group),
+        cockpitTerminalId: terminal.cockpitTerminalId,
+      };
+}
+
+/**
+ * Where a choice is now. A column that has gone falls back to the first column, and a terminal that has
+ * gone falls back to the top of its column; nothing else moves the selection.
+ */
+export function locateChoice(
+  groups: readonly PickerGroup[],
+  choice: PickerChoice | null,
+): PickerSelection {
+  if (choice === null) return clampSelection(groups, { group: 0, row: 0 });
+  const group = groups.findIndex((g) => groupKey(g) === choice.groupKey);
+  if (group === -1) return clampSelection(groups, { group: 0, row: 0 });
+  const row = groups[group]?.terminals.findIndex(
+    (t) => t.cockpitTerminalId === choice.cockpitTerminalId,
+  );
+  return { group, row: row === undefined || row === -1 ? 0 : row };
+}
+
 /** Keeps a selection inside the columns after they change under it. */
 export function clampSelection(
   groups: readonly PickerGroup[],
