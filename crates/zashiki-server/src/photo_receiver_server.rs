@@ -1,0 +1,452 @@
+//! The listener for photos sent from a phone: open only on the Mac's Tailscale address while the
+//! `photoReceiver` setting is on, check the token, save the images, and paste them into a Cockpit
+//! Terminal. What is accepted and what gets written is decided in [`crate::photo_receiver`].
+
+use std::net::{Ipv4Addr, SocketAddr};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
+
+use axum::{
+    body::Bytes,
+    extract::{ConnectInfo, DefaultBodyLimit, FromRequest, Multipart, Request, State},
+    http::{header, StatusCode},
+    response::{IntoResponse, Response},
+    routing::post,
+    Json, Router,
+};
+use secrecy::{ExposeSecret, SecretString};
+
+use crate::control_hub::ControlHub;
+use crate::photo_receiver::{self as rules, Rejection};
+use crate::session_registry::SessionRegistry;
+
+const CHECK_EVERY: Duration = Duration::from_secs(5);
+
+#[derive(Clone)]
+struct ReceiverState {
+    token: Arc<SecretString>,
+    sessions: Arc<SessionRegistry>,
+    saved_dir: Arc<PathBuf>,
+}
+
+fn router(state: ReceiverState) -> Router {
+    Router::new()
+        .route("/api/photos", post(receive_photos))
+        .layer(DefaultBodyLimit::max(rules::MAX_IMAGES * rules::MAX_IMAGE_BYTES + 1024 * 1024))
+        .with_state(state)
+}
+
+fn refuse(status: StatusCode, message: &str) -> Response {
+    (status, Json(serde_json::json!({ "error": message }))).into_response()
+}
+
+/// `POST /api/photos`: one raw image body, or a multipart form whose file parts are the images.
+async fn receive_photos(
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    State(state): State<ReceiverState>,
+    request: Request,
+) -> Response {
+    if !rules::is_tailscale_peer(peer.ip()) {
+        return refuse(StatusCode::FORBIDDEN, "not from the tailnet");
+    }
+    let authorized = request
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(rules::bearer_token)
+        .is_some_and(|t| rules::tokens_match(t, state.token.expose_secret()));
+    if !authorized {
+        return refuse(StatusCode::UNAUTHORIZED, "wrong token");
+    }
+    let images = match read_images(request).await {
+        Ok(images) => images,
+        Err(response) => return response,
+    };
+    let kinds = match rules::check_batch(&images) {
+        Ok(kinds) => kinds,
+        Err(Rejection::NoImages) => return refuse(StatusCode::BAD_REQUEST, "no images"),
+        Err(Rejection::TooMany) => return refuse(StatusCode::PAYLOAD_TOO_LARGE, "too many images"),
+        Err(Rejection::TooLarge) => return refuse(StatusCode::PAYLOAD_TOO_LARGE, "image too large"),
+        Err(Rejection::NotAnImage) => {
+            return refuse(StatusCode::UNSUPPORTED_MEDIA_TYPE, "only JPEG, PNG, GIF and WebP")
+        }
+    };
+
+    let entries = state.sessions.entries().await;
+    let target = rules::pick_target(
+        entries
+            .iter()
+            .map(|(id, s, _)| (id.as_str(), s.last_keystroke_ms(), s.spawned_at_ms())),
+    )
+    .and_then(|id| entries.iter().find(|(eid, ..)| eid == id));
+    let Some((target_id, session, _)) = target else {
+        return refuse(StatusCode::CONFLICT, "no Cockpit Terminal is open");
+    };
+
+    let paths = match save_images(&state.saved_dir, &images, &kinds) {
+        Ok(paths) => paths,
+        Err(e) => {
+            tracing::error!("photo receiver: 画像を保存できませんでした: {e}");
+            return refuse(StatusCode::INTERNAL_SERVER_ERROR, "could not save the images");
+        }
+    };
+    if let Err(e) = session.write_input(&rules::paste_input(&paths, session.bracketed_paste())) {
+        tracing::error!("photo receiver: {target_id} に貼れませんでした: {e}");
+        for path in &paths {
+            let _ = std::fs::remove_file(path);
+        }
+        return refuse(StatusCode::INTERNAL_SERVER_ERROR, "could not paste into the terminal");
+    }
+    tracing::info!("photo receiver: {} 枚を {target_id} に貼りました", paths.len());
+    Json(serde_json::json!({ "pasted": paths.len() })).into_response()
+}
+
+async fn read_images(request: Request) -> Result<Vec<Vec<u8>>, Response> {
+    let is_multipart = request
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.starts_with("multipart/form-data"));
+    let too_large = || refuse(StatusCode::PAYLOAD_TOO_LARGE, "request too large");
+    if !is_multipart {
+        let body = Bytes::from_request(request, &()).await.map_err(|_| too_large())?;
+        return Ok(vec![body.to_vec()]);
+    }
+    let mut form = Multipart::from_request(request, &())
+        .await
+        .map_err(|_| refuse(StatusCode::BAD_REQUEST, "unreadable form"))?;
+    let mut images = Vec::new();
+    while let Some(field) = form
+        .next_field()
+        .await
+        .map_err(|_| refuse(StatusCode::BAD_REQUEST, "unreadable form"))?
+    {
+        if field.file_name().is_none() {
+            continue;
+        }
+        images.push(field.bytes().await.map_err(|_| too_large())?.to_vec());
+        if images.len() > rules::MAX_IMAGES {
+            break;
+        }
+    }
+    Ok(images)
+}
+
+fn save_images(
+    dir: &Path,
+    images: &[Vec<u8>],
+    kinds: &[rules::ImageKind],
+) -> std::io::Result<Vec<PathBuf>> {
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
+    for stale in rules::stale_images(dir, SystemTime::now()) {
+        let _ = std::fs::remove_file(stale);
+    }
+    let mut saved = Vec::with_capacity(images.len());
+    for (bytes, kind) in images.iter().zip(kinds) {
+        let path = dir.join(format!("{}.{}", uuid::Uuid::new_v4(), kind.extension()));
+        let written = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)
+            .and_then(|mut f| std::io::Write::write_all(&mut f, bytes));
+        if let Err(e) = written {
+            for path in &saved {
+                let _ = std::fs::remove_file(path);
+            }
+            return Err(e);
+        }
+        saved.push(path);
+    }
+    Ok(saved)
+}
+
+/// The IPv4 addresses on this machine's interfaces, by interface name.
+fn interface_ipv4s() -> Vec<(String, Ipv4Addr)> {
+    let mut found = Vec::new();
+    let mut head: *mut libc::ifaddrs = std::ptr::null_mut();
+    // SAFETY: getifaddrs fills `head` with a list we only read and then free with freeifaddrs.
+    unsafe {
+        if libc::getifaddrs(&mut head) != 0 {
+            return found;
+        }
+        let mut cursor = head;
+        while !cursor.is_null() {
+            let entry = &*cursor;
+            if !entry.ifa_addr.is_null() && i32::from((*entry.ifa_addr).sa_family) == libc::AF_INET {
+                let addr = &*(entry.ifa_addr as *const libc::sockaddr_in);
+                let name = std::ffi::CStr::from_ptr(entry.ifa_name).to_string_lossy().into_owned();
+                found.push((name, Ipv4Addr::from(u32::from_be(addr.sin_addr.s_addr))));
+            }
+            cursor = entry.ifa_next;
+        }
+        libc::freeifaddrs(head);
+    }
+    found
+}
+
+/// The receiver's token, made on first use and kept with mode 0600 so the phone's Shortcut keeps
+/// working across restarts. Separate from the app token, which opens the whole API.
+fn receiver_token(path: &Path) -> std::io::Result<String> {
+    if let Ok(existing) = std::fs::read_to_string(path) {
+        let existing = existing.trim();
+        if !existing.is_empty() {
+            return Ok(existing.to_string());
+        }
+    }
+    let token = crate::token::generate_token()?;
+    crate::token::write_token_file(path, &token)?;
+    Ok(token)
+}
+
+struct Running {
+    address: Ipv4Addr,
+    token: String,
+    task: tokio::task::JoinHandle<()>,
+}
+
+/// Keeps the receiver open exactly while `photoReceiver` is on and the Mac has a Tailscale address,
+/// listening on that address only, and reopens it when the address or the token changes.
+pub fn spawn_photo_receiver(
+    hub: Arc<ControlHub>,
+    sessions: Arc<SessionRegistry>,
+    token_path: PathBuf,
+    port: u16,
+) -> tokio::task::JoinHandle<()> {
+    let saved_dir = Arc::new(std::env::temp_dir().join("zashiki-photos"));
+    tokio::spawn(async move {
+        let mut running: Option<Running> = None;
+        let mut last_problem: Option<String> = None;
+        loop {
+            let wanted = if hub.photo_receiver_enabled() {
+                match rules::tailscale_address(interface_ipv4s().iter().map(|(n, ip)| (n.as_str(), *ip))) {
+                    Some(address) => match receiver_token(&token_path) {
+                        Ok(token) => Ok(Some((address, token))),
+                        Err(e) => Err(format!("合言葉を用意できませんでした（{}）: {e}", token_path.display())),
+                    },
+                    None => Err("Tailscale のアドレスが見つからないので受け取りを止めています".to_string()),
+                }
+            } else {
+                Ok(None)
+            };
+            let wanted = match wanted {
+                Ok(w) => w,
+                Err(problem) => {
+                    if last_problem.as_deref() != Some(&problem) {
+                        tracing::info!("photo receiver: {problem}");
+                        last_problem = Some(problem);
+                    }
+                    None
+                }
+            };
+            let unchanged = match (&running, &wanted) {
+                (Some(r), Some((address, token))) => r.address == *address && r.token == *token && !r.task.is_finished(),
+                (None, None) => true,
+                _ => false,
+            };
+            if !unchanged {
+                if let Some(r) = running.take() {
+                    r.task.abort();
+                    tracing::info!("photo receiver: {}:{port} を閉じました", r.address);
+                }
+                if let Some((address, token)) = wanted {
+                    match tokio::net::TcpListener::bind((address, port)).await {
+                        Ok(listener) => {
+                            let app = router(ReceiverState {
+                                token: Arc::new(SecretString::new(token.clone())),
+                                sessions: sessions.clone(),
+                                saved_dir: saved_dir.clone(),
+                            });
+                            let task = tokio::spawn(async move {
+                                let _ = axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).await;
+                            });
+                            tracing::info!("photo receiver: {address}:{port} で受け取りを始めました");
+                            last_problem = None;
+                            running = Some(Running { address, token, task });
+                        }
+                        Err(e) => {
+                            let problem = format!("{address}:{port} を開けませんでした: {e}");
+                            if last_problem.as_deref() != Some(&problem) {
+                                tracing::warn!("photo receiver: {problem}");
+                                last_problem = Some(problem);
+                            }
+                        }
+                    }
+                }
+            }
+            tokio::time::sleep(CHECK_EVERY).await;
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::Body;
+    use axum::http::Request as HttpRequest;
+    use tower::ServiceExt;
+
+    const TOKEN: &str = "secret-token";
+    const JPEG: &[u8] = &[0xff, 0xd8, 0xff, 0xe0, 1, 2, 3];
+
+    fn state(dir: &Path) -> ReceiverState {
+        ReceiverState {
+            token: Arc::new(SecretString::new(TOKEN.to_string())),
+            sessions: Arc::new(SessionRegistry::new()),
+            saved_dir: Arc::new(dir.to_path_buf()),
+        }
+    }
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("zk-photo-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    async fn send(state: ReceiverState, peer: &str, auth: Option<&str>, body: &[u8]) -> StatusCode {
+        let mut req = HttpRequest::post("/api/photos").header(header::CONTENT_TYPE, "image/jpeg");
+        if let Some(auth) = auth {
+            req = req.header(header::AUTHORIZATION, auth);
+        }
+        let mut req = req.body(Body::from(body.to_vec())).unwrap();
+        req.extensions_mut().insert(ConnectInfo(peer.parse::<SocketAddr>().unwrap()));
+        router(state).oneshot(req).await.unwrap().status()
+    }
+
+    #[tokio::test]
+    async fn refuses_a_peer_outside_the_tailnet_even_with_the_token() {
+        let dir = temp_dir("peer");
+        let status = send(state(&dir), "192.168.1.20:5000", Some("Bearer secret-token"), JPEG).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert!(!dir.exists());
+    }
+
+    #[tokio::test]
+    async fn refuses_a_missing_or_wrong_token_and_saves_nothing() {
+        let dir = temp_dir("token");
+        assert_eq!(send(state(&dir), "100.101.5.12:5000", None, JPEG).await, StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            send(state(&dir), "100.101.5.12:5000", Some("Bearer wrong"), JPEG).await,
+            StatusCode::UNAUTHORIZED
+        );
+        assert!(!dir.exists());
+    }
+
+    #[tokio::test]
+    async fn refuses_anything_but_an_image() {
+        let dir = temp_dir("kind");
+        let status = send(state(&dir), "100.101.5.12:5000", Some("Bearer secret-token"), b"#!/bin/sh").await;
+        assert_eq!(status, StatusCode::UNSUPPORTED_MEDIA_TYPE);
+        assert!(!dir.exists());
+    }
+
+    #[tokio::test]
+    async fn refuses_when_no_cockpit_terminal_is_open() {
+        let dir = temp_dir("none");
+        let status = send(state(&dir), "100.101.5.12:5000", Some("Bearer secret-token"), JPEG).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert!(!dir.exists());
+    }
+
+    fn cat_terminal() -> crate::pty_host::PtyConfig {
+        let mut cmd = portable_pty::CommandBuilder::new("cat");
+        cmd.env("TERM", "xterm-256color");
+        crate::pty_host::PtyConfig::new(cmd)
+    }
+
+    async fn screen_shows(session: &crate::pty_host::PtySession, needle: &str) -> bool {
+        for _ in 0..60 {
+            if session.screen_contents().contains(needle) {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        false
+    }
+
+    #[tokio::test]
+    async fn pastes_the_saved_paths_into_the_terminal_typed_into_last() {
+        let dir = temp_dir("paste");
+        let state = state(&dir);
+        let quiet = state.sessions.create("@quiet", cat_terminal()).await.unwrap();
+        let typed = state.sessions.create("@typed", cat_terminal()).await.unwrap();
+        typed.write_input(b"x").unwrap();
+
+        let status = send(state.clone(), "100.101.5.12:5000", Some("Bearer secret-token"), JPEG).await;
+        assert_eq!(status, StatusCode::OK);
+
+        let saved: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).collect();
+        assert_eq!(saved.len(), 1);
+        let name = saved[0].file_name().unwrap().to_string_lossy().into_owned();
+        assert!(name.ends_with(".jpg"));
+        assert!(screen_shows(&typed, &name).await);
+        assert!(!quiet.screen_contents().contains(&name));
+
+        state.sessions.shutdown_all().await;
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_multipart_form_pastes_every_file_part_in_one_paste() {
+        let dir = temp_dir("form");
+        let state = state(&dir);
+        let terminal = state.sessions.create("@t", cat_terminal()).await.unwrap();
+        let png: &[u8] = b"\x89PNG\r\n\x1a\nxx";
+        let mut body = Vec::new();
+        for (name, bytes) in [("a.jpg", JPEG), ("b.png", png)] {
+            body.extend_from_slice(
+                format!("--B\r\nContent-Disposition: form-data; name=\"photo\"; filename=\"{name}\"\r\n\r\n").as_bytes(),
+            );
+            body.extend_from_slice(bytes);
+            body.extend_from_slice(b"\r\n");
+        }
+        body.extend_from_slice(b"--B\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\nhi\r\n--B--\r\n");
+        let mut req = HttpRequest::post("/api/photos")
+            .header(header::CONTENT_TYPE, "multipart/form-data; boundary=B")
+            .header(header::AUTHORIZATION, "Bearer secret-token")
+            .body(Body::from(body))
+            .unwrap();
+        req.extensions_mut().insert(ConnectInfo("100.101.5.12:5000".parse::<SocketAddr>().unwrap()));
+        let res = router(state.clone()).oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+        assert!(screen_shows(&terminal, ".png").await);
+        assert!(terminal.screen_contents().contains(".jpg"));
+
+        state.sessions.shutdown_all().await;
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn saves_each_image_with_its_extension_and_mode_0600() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = temp_dir("save");
+        let png = b"\x89PNG\r\n\x1a\nxx".to_vec();
+        let paths = save_images(
+            &dir,
+            &[JPEG.to_vec(), png],
+            &[rules::ImageKind::Jpeg, rules::ImageKind::Png],
+        )
+        .unwrap();
+        assert_eq!(paths.len(), 2);
+        assert!(paths[0].extension().unwrap() == "jpg" && paths[1].extension().unwrap() == "png");
+        assert_eq!(std::fs::read(&paths[0]).unwrap(), JPEG);
+        let mode = std::fs::metadata(&paths[0]).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        assert_eq!(std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o700);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_receiver_token_is_made_once_and_kept() {
+        let dir = temp_dir("rtoken");
+        let path = dir.join("photo-receiver.token");
+        let first = receiver_token(&path).unwrap();
+        assert_eq!(first.len(), 48);
+        assert_eq!(receiver_token(&path).unwrap(), first);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

@@ -454,6 +454,12 @@ impl PtySession {
         Some(self.last_keystroke_ms.load(Ordering::Relaxed)).filter(|ms| *ms != 0)
     }
 
+    /// Whether the program in the terminal has turned bracketed paste on, so a paste is told apart
+    /// from typing.
+    pub fn bracketed_paste(&self) -> bool {
+        lock_recover(&self.inner).parser.screen().bracketed_paste()
+    }
+
     /// Aggregates input from all views and writes to the PTY (the sole writer owner).
     pub fn write_input(&self, data: &[u8]) -> std::io::Result<()> {
         if crate::user_activity::is_user_keystroke(data) {

@@ -66,6 +66,7 @@ fn parse_config(input: Option<&serde_json::Value>) -> ConfigView {
         file_size_limits: parse_file_size_limits(obj),
         live_terminal_memory_percent: parse_live_terminal_memory_percent(obj),
         log_file_max_mb: parse_log_file_max_mb(obj),
+        photo_receiver: field("photoReceiver", false),
     }
 }
 
@@ -739,6 +740,13 @@ mod tests {
         assert!(!parse(json!({})).memo_enabled);
         assert!(parse(json!({"memoEnabled": true})).memo_enabled);
         assert!(!parse(json!({"memoEnabled": "yes"})).memo_enabled);
+    }
+
+    #[test]
+    fn parse_config_photo_receiver_defaults_off_and_reads_bool() {
+        assert!(!parse(json!({})).photo_receiver);
+        assert!(parse(json!({"photoReceiver": true})).photo_receiver);
+        assert!(!parse(json!({"photoReceiver": "yes"})).photo_receiver);
     }
 
     #[test]

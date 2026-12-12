@@ -49,6 +49,8 @@ pub mod page_details;
 pub mod page_fetch;
 pub mod page_meta;
 pub mod page_policy;
+pub mod photo_receiver;
+pub mod photo_receiver_server;
 pub mod repos;
 pub mod repos_watch;
 pub mod runtime;

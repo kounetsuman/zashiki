@@ -233,6 +233,14 @@ async fn main() {
         zashiki_server::scrollback_monitor::MONITOR_INTERVAL,
     );
 
+    // Receives photos sent from a phone over Tailscale while `photoReceiver` is on.
+    zashiki_server::photo_receiver_server::spawn_photo_receiver(
+        control.hub.clone(),
+        registry.clone(),
+        token_file.with_file_name("photo-receiver.token"),
+        port.saturating_add(zashiki_server::photo_receiver::PORT_OFFSET),
+    );
+
     let app = zashiki_server::build_router(zashiki_server::ServerConfig {
         expected_token: Some(token),
         client_dist,

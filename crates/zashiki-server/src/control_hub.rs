@@ -594,6 +594,11 @@ impl ControlHub {
         self.inner.read().unwrap().config.account_usage
     }
 
+    /// Whether photos sent from a phone are received (the live `photoReceiver` config flag).
+    pub fn photo_receiver_enabled(&self) -> bool {
+        self.inner.read().unwrap().config.photo_receiver
+    }
+
     /// Records that `cockpit_terminal_id` has just been relaunched, so [`Self::reported_state`] stops
     /// answering with a state the relaunch has already invalidated. The mark lasts until a poll settles
     /// the relaunch — claude up, or the startup grace waited out with none — or until
@@ -1172,6 +1177,7 @@ mod tests {
                 file_size_limits: Default::default(),
                 live_terminal_memory_percent: Default::default(),
                 log_file_max_mb: Default::default(),
+                photo_receiver: false,
             },
             vec![],
             snapshot_with("@1"),
@@ -1465,6 +1471,7 @@ mod tests {
             file_size_limits: Default::default(),
             live_terminal_memory_percent: Default::default(),
                 log_file_max_mb: Default::default(),
+                photo_receiver: false,
         });
         assert!(matches!(
             rx.recv().await.unwrap(),

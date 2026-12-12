@@ -7,7 +7,7 @@ license = "MIT"
 description = "デスクトップアプリのバックエンドとなる独立 Rust server"
 
 [dependencies]
-axum = { version = "0.7", features = ["ws"] }
+axum = { version = "0.7", features = ["ws", "multipart"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "process", "sync", "time", "signal", "fs", "io-util"] }
 serde = { version = "1", features = ["derive"] }
 # rg --json（JSONL）のパース。transcript(jsonl) のイベント読みにも使う。
