@@ -683,6 +683,9 @@ pub enum ClientMessage {
         delivery_id: String,
         cockpit_terminal_id: String,
     },
+    /// Open a new Cockpit Terminal in an org and paste the photos of a delivery once Claude Code is ready.
+    #[serde(rename = "photos.pasteNew", rename_all = "camelCase")]
+    PhotosPasteNew { delivery_id: String, org: String },
     /// Throw the photos of a delivery away without pasting them.
     #[serde(rename = "photos.discard", rename_all = "camelCase")]
     PhotosDiscard { delivery_id: String },
@@ -2347,6 +2350,11 @@ mod tests {
         assert_eq!(
             serde_json::from_str::<ClientMessage>(discard).unwrap(),
             ClientMessage::PhotosDiscard { delivery_id: "d1".to_string() }
+        );
+        let paste_new = r#"{"t":"photos.pasteNew","deliveryId":"d1","org":"acme"}"#;
+        assert_eq!(
+            serde_json::from_str::<ClientMessage>(paste_new).unwrap(),
+            ClientMessage::PhotosPasteNew { delivery_id: "d1".to_string(), org: "acme".to_string() }
         );
     }
 }

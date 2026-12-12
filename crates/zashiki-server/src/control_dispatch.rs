@@ -47,6 +47,32 @@ pub(crate) async fn handle_client_message(
                 }
             }
         }
+        ClientMessage::PhotosPasteNew { delivery_id, org } => {
+            use crate::control_session::{open_cockpit_terminal, NewTerminalFailure};
+            use crate::photo_receiver_server::{paste_when_ready, NEW_TERMINAL_READY_WITHIN};
+            let Some(pending) = services.hub.take_photos(&delivery_id) else {
+                return true;
+            };
+            match open_cockpit_terminal(services, &org, None).await {
+                Ok(cockpit_terminal_id) => {
+                    let (hub, sessions) = (services.hub.clone(), services.sessions.clone());
+                    tokio::spawn(async move {
+                        paste_when_ready(&hub, &sessions, pending, &cockpit_terminal_id, NEW_TERMINAL_READY_WITHIN)
+                            .await
+                    });
+                    true
+                }
+                Err(failure) => {
+                    services.hub.return_photos(pending);
+                    match failure {
+                        NewTerminalFailure::UnknownOrg => {
+                            reply_refusal(socket, "photos_unknown_org", "the org is not in repos.conf").await
+                        }
+                        NewTerminalFailure::Create(err) => fail_session_create(socket, services, &err).await,
+                    }
+                }
+            }
+        }
         ClientMessage::PhotosDiscard { delivery_id } => {
             crate::photo_receiver_server::discard_photos(&services.hub, &delivery_id);
             true
