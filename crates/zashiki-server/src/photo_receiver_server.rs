@@ -23,9 +23,13 @@ use crate::session_registry::SessionRegistry;
 
 const CHECK_EVERY: Duration = Duration::from_secs(5);
 
+/// The token requests must carry, or None while the receiver is closed. Shared with connections the
+/// listener already accepted, so closing the receiver or replacing the token also stops those.
+type Accepting = Arc<std::sync::RwLock<Option<SecretString>>>;
+
 #[derive(Clone)]
 struct ReceiverState {
-    token: Arc<SecretString>,
+    accepting: Accepting,
     sessions: Arc<SessionRegistry>,
     saved_dir: Arc<PathBuf>,
 }
@@ -50,12 +54,19 @@ async fn receive_photos(
     if !rules::is_tailscale_peer(peer.ip()) {
         return refuse(StatusCode::FORBIDDEN, "not from the tailnet");
     }
-    let authorized = request
+    let presented = request
         .headers()
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
         .and_then(rules::bearer_token)
-        .is_some_and(|t| rules::tokens_match(t, state.token.expose_secret()));
+        .map(str::to_string);
+    let authorized = {
+        let accepting = state.accepting.read().unwrap_or_else(|e| e.into_inner());
+        let Some(expected) = accepting.as_ref() else {
+            return refuse(StatusCode::SERVICE_UNAVAILABLE, "the receiver is off");
+        };
+        presented.is_some_and(|t| rules::tokens_match(&t, expected.expose_secret()))
+    };
     if !authorized {
         return refuse(StatusCode::UNAUTHORIZED, "wrong token");
     }
@@ -216,6 +227,7 @@ pub fn spawn_photo_receiver(
     port: u16,
 ) -> tokio::task::JoinHandle<()> {
     let saved_dir = Arc::new(std::env::temp_dir().join("zashiki-photos"));
+    let accepting: Accepting = Arc::default();
     tokio::spawn(async move {
         let mut running: Option<Running> = None;
         let mut last_problem: Option<String> = None;
@@ -247,6 +259,7 @@ pub fn spawn_photo_receiver(
                 _ => false,
             };
             if !unchanged {
+                *accepting.write().unwrap_or_else(|e| e.into_inner()) = None;
                 if let Some(r) = running.take() {
                     r.task.abort();
                     tracing::info!("photo receiver: {}:{port} を閉じました", r.address);
@@ -254,8 +267,10 @@ pub fn spawn_photo_receiver(
                 if let Some((address, token)) = wanted {
                     match tokio::net::TcpListener::bind((address, port)).await {
                         Ok(listener) => {
+                            *accepting.write().unwrap_or_else(|e| e.into_inner()) =
+                                Some(SecretString::new(token.clone()));
                             let app = router(ReceiverState {
-                                token: Arc::new(SecretString::new(token.clone())),
+                                accepting: accepting.clone(),
                                 sessions: sessions.clone(),
                                 saved_dir: saved_dir.clone(),
                             });
@@ -293,7 +308,7 @@ mod tests {
 
     fn state(dir: &Path) -> ReceiverState {
         ReceiverState {
-            token: Arc::new(SecretString::new(TOKEN.to_string())),
+            accepting: Arc::new(std::sync::RwLock::new(Some(SecretString::new(TOKEN.to_string())))),
             sessions: Arc::new(SessionRegistry::new()),
             saved_dir: Arc::new(dir.to_path_buf()),
         }
@@ -331,6 +346,26 @@ mod tests {
             send(state(&dir), "100.101.5.12:5000", Some("Bearer wrong"), JPEG).await,
             StatusCode::UNAUTHORIZED
         );
+        assert!(!dir.exists());
+    }
+
+    #[tokio::test]
+    async fn a_closed_receiver_refuses_requests_on_connections_it_already_accepted() {
+        let dir = temp_dir("closed");
+        let state = state(&dir);
+        *state.accepting.write().unwrap() = None;
+        let status = send(state, "100.101.5.12:5000", Some("Bearer secret-token"), JPEG).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert!(!dir.exists());
+    }
+
+    #[tokio::test]
+    async fn a_replaced_token_refuses_the_old_one() {
+        let dir = temp_dir("replaced");
+        let state = state(&dir);
+        *state.accepting.write().unwrap() = Some(SecretString::new("new-token".to_string()));
+        let status = send(state, "100.101.5.12:5000", Some("Bearer secret-token"), JPEG).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
         assert!(!dir.exists());
     }
 
