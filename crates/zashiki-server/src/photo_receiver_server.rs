@@ -8,7 +8,6 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use axum::{
-    body::Bytes,
     extract::{ConnectInfo, DefaultBodyLimit, FromRequest, Multipart, Request, State},
     http::{header, StatusCode},
     response::{IntoResponse, Response},
@@ -119,16 +118,18 @@ async fn read_images(request: Request) -> Result<Vec<Vec<u8>>, Response> {
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
         .is_some_and(|v| v.starts_with("multipart/form-data"));
-    let too_large = || refuse(StatusCode::PAYLOAD_TOO_LARGE, "request too large");
+    let too_large = || refuse(StatusCode::PAYLOAD_TOO_LARGE, "image too large");
     if !is_multipart {
-        let body = Bytes::from_request(request, &()).await.map_err(|_| too_large())?;
+        let body = axum::body::to_bytes(request.into_body(), rules::MAX_IMAGE_BYTES)
+            .await
+            .map_err(|_| too_large())?;
         return Ok(vec![body.to_vec()]);
     }
     let mut form = Multipart::from_request(request, &())
         .await
         .map_err(|_| refuse(StatusCode::BAD_REQUEST, "unreadable form"))?;
     let mut images = Vec::new();
-    while let Some(field) = form
+    while let Some(mut field) = form
         .next_field()
         .await
         .map_err(|_| refuse(StatusCode::BAD_REQUEST, "unreadable form"))?
@@ -136,7 +137,14 @@ async fn read_images(request: Request) -> Result<Vec<Vec<u8>>, Response> {
         if field.file_name().is_none() {
             continue;
         }
-        images.push(field.bytes().await.map_err(|_| too_large())?.to_vec());
+        let mut image = Vec::new();
+        while let Some(chunk) = field.chunk().await.map_err(|_| too_large())? {
+            if image.len() + chunk.len() > rules::MAX_IMAGE_BYTES {
+                return Err(too_large());
+            }
+            image.extend_from_slice(&chunk);
+        }
+        images.push(image);
         if images.len() > rules::MAX_IMAGES {
             break;
         }
@@ -366,6 +374,16 @@ mod tests {
         *state.accepting.write().unwrap() = Some(SecretString::new("new-token".to_string()));
         let status = send(state, "100.101.5.12:5000", Some("Bearer secret-token"), JPEG).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
+        assert!(!dir.exists());
+    }
+
+    #[tokio::test]
+    async fn a_raw_body_over_the_image_limit_is_refused() {
+        let dir = temp_dir("big");
+        let mut big = JPEG.to_vec();
+        big.resize(rules::MAX_IMAGE_BYTES + 1, 0);
+        let status = send(state(&dir), "100.101.5.12:5000", Some("Bearer secret-token"), &big).await;
+        assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
         assert!(!dir.exists());
     }
 
