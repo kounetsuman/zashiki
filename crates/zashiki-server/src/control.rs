@@ -374,6 +374,28 @@ mod tests {
             }
         }
 
+        #[tokio::test]
+        async fn photos_paste_into_a_closed_terminal_is_answered_only_to_the_requester() {
+            let services = owned_services_with_pty("@open").await;
+            let hub = services.hub.clone();
+            let sessions = services.sessions.clone();
+            let delivery = hub.add_photos(vec!["/tmp/zk-photo-never-written.jpg".into()], vec![], 1);
+            let port = serve(services).await;
+            let mut ws = connect(port).await;
+
+            let paste = serde_json::json!({ "t": "photos.paste", "deliveryId": delivery, "cockpitTerminalId": "@closed" });
+            send(&mut ws, paste).await;
+            let msg = next_json(&mut ws).await.expect("an answer to the paste");
+            assert_eq!(msg["t"], "error");
+            assert_eq!(msg["code"], "photos_terminal_gone");
+            let [_, ServerMessage::NotificationsSync { items }, ..] = hub.connect_messages() else {
+                unreachable!()
+            };
+            assert!(items.is_empty());
+            assert!(hub.photo_paths(&delivery).is_some());
+            sessions.shutdown_all().await;
+        }
+
         /// hooks.register writes the integration into settings.json and broadcasts hooks.status;
         /// hooks.unregister reverses it. The pure merge is covered in `claude_settings`; here we pin
         /// the WS round-trip and the file effect.

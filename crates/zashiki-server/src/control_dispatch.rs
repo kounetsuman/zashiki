@@ -40,10 +40,10 @@ pub(crate) async fn handle_client_message(
             match paste_photos(&services.hub, &services.sessions, &delivery_id, &cockpit_terminal_id).await {
                 Ok(_) | Err(PasteFailure::Settled) => true,
                 Err(PasteFailure::TerminalGone) => {
-                    report_error(socket, &services.hub, "photos_terminal_gone", "the Cockpit Terminal is closed").await
+                    reply_refusal(socket, "photos_terminal_gone", "the Cockpit Terminal is closed").await
                 }
                 Err(PasteFailure::WriteFailed) => {
-                    report_error(socket, &services.hub, "photos_paste_failed", "could not paste the photos").await
+                    reply_refusal(socket, "photos_paste_failed", "could not paste the photos").await
                 }
             }
         }
