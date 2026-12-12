@@ -793,6 +793,27 @@ impl ControlHub {
         Some(paths)
     }
 
+    /// Whether any org is set up, so a new Cockpit Terminal can be opened.
+    pub fn has_orgs(&self) -> bool {
+        !self.inner.read().unwrap().snapshot.orgs.is_empty()
+    }
+
+    /// Takes a waiting delivery out while it is pasted into a terminal still starting up; every
+    /// window stops showing it, as if it were pasted.
+    pub fn take_photos(&self, delivery_id: &str) -> Option<crate::photo_inbox::Pending> {
+        let mut state = self.inner.write().unwrap();
+        let pending = state.photos.take(delivery_id)?;
+        let _ = self.tx.send(ServerMessage::PhotosSync { deliveries: state.photos.deliveries() });
+        Some(pending)
+    }
+
+    /// Puts a taken delivery back to wait for the user again.
+    pub fn return_photos(&self, pending: crate::photo_inbox::Pending) {
+        let mut state = self.inner.write().unwrap();
+        state.photos.put_back(pending);
+        let _ = self.tx.send(ServerMessage::PhotosSync { deliveries: state.photos.deliveries() });
+    }
+
     /// The currently held memo (for the watch to diff against without a redundant re-broadcast).
     pub fn memo(&self) -> String {
         self.inner.read().unwrap().memo.clone()

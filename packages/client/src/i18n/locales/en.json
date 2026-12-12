@@ -793,12 +793,14 @@
     "recommended": "Recommended",
     "orgs": "Where to paste",
     "terminals": "Cockpit Terminals",
-    "noTerminal": "No Cockpit Terminal is open.",
+    "newTerminal": "+ New Cockpit Terminal in",
+    "newTerminalOrg": "Org for the new Cockpit Terminal",
     "moreImages": "+{{count}}",
     "hint": "↑↓ choose · ←→ switch column · Enter paste",
     "discard": "Discard",
     "paste": "Paste",
     "terminalGone": "That Cockpit Terminal has closed. Pick another one.",
-    "pasteFailed": "The photos could not be pasted. Send them from the phone again."
+    "pasteFailed": "The photos could not be pasted. Send them from the phone again.",
+    "unknownOrg": "That org is no longer set up. Pick another one."
   }
 }

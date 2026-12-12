@@ -107,11 +107,28 @@
   white-space: nowrap;
 }
 
-.photo-picker-empty {
-  flex: 1;
-  margin: 0;
-  padding: 24px 14px;
+.photo-picker-new {
   color: var(--modal-text-dim);
+}
+
+.photo-picker-new-label {
+  flex: 1;
+}
+
+.photo-picker-org-select {
+  max-width: 50%;
+  padding: 2px 4px;
+  background: var(--modal-control-bg);
+  border: 1px solid var(--modal-border);
+  border-radius: 4px;
+  color: inherit;
+  font: inherit;
+}
+
+@media (any-pointer: coarse) {
+  .photo-picker-org-select {
+    font-size: 16px;
+  }
 }
 
 .photo-picker-refusal {

@@ -6,9 +6,16 @@ use std::path::{Path, PathBuf};
 use crate::photo_receiver::KEEP_SAVED_FOR;
 use crate::protocol::PhotoDelivery;
 
-struct Pending {
+/// A delivery taken out of the inbox while it is pasted, so it can be put back if the paste fails.
+pub struct Pending {
     delivery: PhotoDelivery,
     paths: Vec<PathBuf>,
+}
+
+impl Pending {
+    pub fn paths(&self) -> &[PathBuf] {
+        &self.paths
+    }
 }
 
 #[derive(Default)]
@@ -49,8 +56,22 @@ impl PhotoInbox {
     }
 
     pub fn remove(&mut self, delivery_id: &str) -> Option<Vec<PathBuf>> {
+        self.take(delivery_id).map(|p| p.paths)
+    }
+
+    pub fn take(&mut self, delivery_id: &str) -> Option<Pending> {
         let at = self.pending.iter().position(|p| p.delivery.delivery_id == delivery_id)?;
-        Some(self.pending.remove(at).paths)
+        Some(self.pending.remove(at))
+    }
+
+    /// Puts a taken delivery back in its place by arrival, under the same id.
+    pub fn put_back(&mut self, pending: Pending) {
+        let at = self
+            .pending
+            .iter()
+            .position(|p| p.delivery.received_at_ms > pending.delivery.received_at_ms)
+            .unwrap_or(self.pending.len());
+        self.pending.insert(at, pending);
     }
 
     fn find(&self, delivery_id: &str) -> Option<&Pending> {
@@ -115,5 +136,22 @@ mod tests {
         inbox.add(paths(&["/b.jpg"]), vec![], later);
         assert!(inbox.paths(&old).is_none());
         assert_eq!(inbox.deliveries().len(), 1);
+    }
+
+    #[test]
+    fn a_taken_delivery_goes_back_in_its_place_under_the_same_id() {
+        let mut inbox = PhotoInbox::default();
+        let first = inbox.add(paths(&["/a.jpg"]), vec!["w1".into()], NOW);
+        let second = inbox.add(paths(&["/b.jpg"]), vec![], NOW + 1);
+        let taken = inbox.take(&first).unwrap();
+        assert_eq!(taken.paths(), paths(&["/a.jpg"]));
+        assert!(inbox.paths(&first).is_none());
+
+        inbox.put_back(taken);
+        let listed = inbox.deliveries();
+        let ids: Vec<_> = listed.iter().map(|d| d.delivery_id.clone()).collect();
+        assert_eq!(ids, [first.clone(), second]);
+        assert_eq!(listed[0].recommended, ["w1"]);
+        assert_eq!(inbox.paths(&first), Some(paths(&["/a.jpg"]).as_slice()));
     }
 }

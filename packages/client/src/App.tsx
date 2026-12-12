@@ -2019,6 +2019,15 @@ export function App({
               });
               openCockpitTerminal(cockpitTerminalId);
             }}
+            onPasteNew={(org) => {
+              store.clearPhotoRefusal();
+              store.markNewRequested();
+              control.send({
+                t: "photos.pasteNew",
+                deliveryId: waitingPhotos.deliveryId,
+                org,
+              });
+            }}
             onDiscard={() =>
               control.send({
                 t: "photos.discard",

@@ -17,6 +17,7 @@ use axum::{
 use secrecy::{ExposeSecret, SecretString};
 
 use crate::control_hub::ControlHub;
+use crate::photo_inbox::Pending;
 use crate::photo_receiver::{self as rules, Rejection};
 use crate::session_registry::SessionRegistry;
 use crate::terminal_usage::recommend;
@@ -90,8 +91,8 @@ async fn receive_photos(
         .into_iter()
         .filter(|(_, session, _)| !session.has_exited())
         .collect();
-    if entries.is_empty() {
-        return refuse(StatusCode::CONFLICT, "no Cockpit Terminal is open");
+    if entries.is_empty() && !state.hub.has_orgs() {
+        return refuse(StatusCode::CONFLICT, "no Cockpit Terminal is open or can be opened");
     }
 
     let saved_dir = state.saved_dir.clone();
@@ -144,6 +145,46 @@ pub async fn paste_photos(
     }
     tracing::info!("photo receiver: {} 枚を {cockpit_terminal_id} に貼りました", paths.len());
     Ok(paths.len())
+}
+
+/// How long a new Cockpit Terminal may take to start Claude Code before the photos go back to waiting.
+pub const NEW_TERMINAL_READY_WITHIN: Duration = Duration::from_secs(60);
+
+/// Pastes taken photos into a Cockpit Terminal that is still starting, once Claude Code's prompt
+/// accepts a paste. Pasted any earlier, the paths would arrive as plain typed text instead of images.
+/// The photos go back to waiting when the terminal closes or does not get there in time.
+pub async fn paste_when_ready(
+    hub: &ControlHub,
+    sessions: &SessionRegistry,
+    pending: Pending,
+    cockpit_terminal_id: &str,
+    ready_within: Duration,
+) -> bool {
+    let deadline = tokio::time::Instant::now() + ready_within;
+    let ready = loop {
+        let Some(session) = sessions.get(cockpit_terminal_id).await.filter(|s| !s.has_exited()) else {
+            break None;
+        };
+        if session.bracketed_paste() {
+            break Some(session);
+        }
+        if tokio::time::Instant::now() >= deadline {
+            break None;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    };
+    let pasted = ready.is_some_and(|session| {
+        session.write_input(&rules::paste_input(pending.paths(), true)).inspect_err(|e| {
+            tracing::error!("photo receiver: {cockpit_terminal_id} に貼れませんでした: {e}");
+        }).is_ok()
+    });
+    if pasted {
+        tracing::info!("photo receiver: {} 枚を新しい {cockpit_terminal_id} に貼りました", pending.paths().len());
+    } else {
+        tracing::warn!("photo receiver: 新しい {cockpit_terminal_id} に貼れなかったので、写真を待たせ直します");
+        hub.return_photos(pending);
+    }
+    pasted
 }
 
 /// Throws a waiting delivery away along with its saved images.
@@ -383,6 +424,10 @@ mod tests {
     const JPEG: &[u8] = &[0xff, 0xd8, 0xff, 0xe0, 1, 2, 3];
 
     fn state(dir: &Path) -> ReceiverState {
+        state_with_orgs(dir, vec![])
+    }
+
+    fn state_with_orgs(dir: &Path, orgs: Vec<String>) -> ReceiverState {
         ReceiverState {
             accepting: Arc::new(std::sync::RwLock::new(Some(SecretString::new(TOKEN.to_string())))),
             hub: ControlHub::new(
@@ -390,7 +435,7 @@ mod tests {
                 vec![],
                 crate::status_poller::StateSnapshot {
                     sessions: vec![],
-                    orgs: vec![],
+                    orgs,
                     org_colors: Default::default(),
                     org_aliases: Default::default(),
                 },
@@ -562,7 +607,7 @@ mod tests {
     async fn received_photos_wait_with_the_most_used_terminals_recommended_first() {
         let dir = temp_dir("wait");
         let state = state(&dir);
-        let quiet = state.sessions.create("@quiet", cat_terminal()).await.unwrap();
+        let _quiet = state.sessions.create("@quiet", cat_terminal()).await.unwrap();
         let typed = state.sessions.create("@typed", cat_terminal()).await.unwrap();
         typed.write_input(b"x").unwrap();
 
@@ -638,7 +683,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn refuses_when_every_cockpit_terminal_has_exited() {
+    async fn refuses_when_every_terminal_has_exited_and_no_org_is_set_up() {
         let dir = temp_dir("exited");
         let state = state(&dir);
         let exited = state.sessions.create("@exited", exiting_terminal()).await.unwrap();
@@ -647,6 +692,16 @@ mod tests {
         assert_eq!(status, StatusCode::CONFLICT);
         assert!(!dir.exists());
         state.sessions.shutdown_all().await;
+    }
+
+    #[tokio::test]
+    async fn photos_wait_with_nothing_recommended_when_no_terminal_is_open_but_one_can_be() {
+        let dir = temp_dir("no-terminal");
+        let state = state_with_orgs(&dir, vec!["acme".into()]);
+        let status = send(state.clone(), "100.101.5.12:5000", Some("Bearer secret-token"), JPEG).await;
+        assert_eq!(status, StatusCode::ACCEPTED);
+        assert!(only_delivery(&state).recommended.is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[tokio::test]
@@ -748,4 +803,79 @@ mod tests {
         assert_eq!(receiver_token(&path).unwrap(), first);
         std::fs::remove_dir_all(&dir).unwrap();
     }
+
+    /// Starts like Claude Code: busy for a moment, then turns on bracketed paste and reads input.
+    fn starting_terminal(ready_after: &str) -> crate::pty_host::PtyConfig {
+        let mut cmd = portable_pty::CommandBuilder::new("sh");
+        cmd.args(["-c", &format!("sleep {ready_after}; printf '\\033[?2004h'; exec cat")]);
+        cmd.env("TERM", "xterm-256color");
+        crate::pty_host::PtyConfig::new(cmd)
+    }
+
+    async fn taken_delivery(state: &ReceiverState) -> (String, Pending, String) {
+        send(state.clone(), "100.101.5.12:5000", Some("Bearer secret-token"), JPEG).await;
+        let delivery = only_delivery(state);
+        let image = state.hub.photo_image(&delivery.delivery_id, 0).unwrap();
+        let name = image.file_name().unwrap().to_string_lossy().into_owned();
+        let pending = state.hub.take_photos(&delivery.delivery_id).unwrap();
+        (delivery.delivery_id, pending, name)
+    }
+
+    #[tokio::test]
+    async fn a_new_terminal_gets_the_photos_only_once_its_prompt_accepts_a_paste() {
+        let dir = temp_dir("new-ready");
+        let state = state(&dir);
+        let _other = state.sessions.create("@other", cat_terminal()).await.unwrap();
+        let (_, pending, name) = taken_delivery(&state).await;
+        let fresh = state.sessions.create("@new", starting_terminal("0.5")).await.unwrap();
+
+        let hub = state.hub.clone();
+        let sessions = state.sessions.clone();
+        let pasting = tokio::spawn(async move {
+            paste_when_ready(&hub, &sessions, pending, "@new", Duration::from_secs(10)).await
+        });
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        assert!(!fresh.screen_contents().contains(&name));
+        assert!(pasting.await.unwrap());
+        assert!(screen_shows(&fresh, &name).await);
+
+        state.sessions.shutdown_all().await;
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn photos_wait_again_under_the_same_id_when_the_new_terminal_never_gets_ready() {
+        let dir = temp_dir("new-slow");
+        let state = state(&dir);
+        let _other = state.sessions.create("@other", cat_terminal()).await.unwrap();
+        let (delivery_id, pending, _) = taken_delivery(&state).await;
+        assert!(state.hub.photo_paths(&delivery_id).is_none());
+        let _slow = state.sessions.create("@new", starting_terminal("30")).await.unwrap();
+
+        let pasted = paste_when_ready(&state.hub, &state.sessions, pending, "@new", Duration::from_millis(300)).await;
+        assert!(!pasted);
+        assert_eq!(only_delivery(&state).delivery_id, delivery_id);
+        assert!(state.hub.photo_image(&delivery_id, 0).unwrap().exists());
+
+        state.sessions.shutdown_all().await;
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn photos_wait_again_when_the_new_terminal_closes_while_starting() {
+        let dir = temp_dir("new-closed");
+        let state = state(&dir);
+        let _other = state.sessions.create("@other", cat_terminal()).await.unwrap();
+        let (delivery_id, pending, _) = taken_delivery(&state).await;
+        let exited = state.sessions.create("@new", exiting_terminal()).await.unwrap();
+        wait_until_exited(&exited).await;
+
+        let pasted = paste_when_ready(&state.hub, &state.sessions, pending, "@new", Duration::from_secs(10)).await;
+        assert!(!pasted);
+        assert_eq!(only_delivery(&state).delivery_id, delivery_id);
+
+        state.sessions.shutdown_all().await;
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
+

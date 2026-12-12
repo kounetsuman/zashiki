@@ -12,35 +12,42 @@ pub(crate) async fn handle_session_new(
     org: &str,
     resume_sid: Option<&str>,
 ) -> bool {
-    // Resolve to an owned String before any await: the read guard must not be held across await points.
-    let root = {
-        let guard = services.repos.read().unwrap();
-        let roots: Vec<&str> = guard.roots.iter().map(String::as_str).collect();
-        zashiki_core::repos::org_root(org, &roots).map(str::to_string)
-    };
-    let Some(root) = root else {
-        let message = format!("org {org} is not in repos.conf");
-        return report_error(socket, &services.hub, "unknown_org", &message).await;
-    };
-    let name = basename(&root);
-    let resume_sid = resume_sid.filter(|s| zashiki_core::save_file::is_uuid_sid(s));
-    new_owned_session(socket, services, &root, &name, resume_sid).await
+    match open_cockpit_terminal(services, org, resume_sid).await {
+        Ok(_) => true,
+        Err(NewTerminalFailure::UnknownOrg) => {
+            let message = format!("org {org} is not in repos.conf");
+            report_error(socket, &services.hub, "unknown_org", &message).await
+        }
+        Err(NewTerminalFailure::Create(err)) => fail_session_create(socket, services, &err).await,
+    }
 }
 
-/// Spawns an owned PTY and registers it in `SessionRegistry` (owned mode). Since the PTY's command
-/// itself is set to launch claude, no key injection is needed (the
-/// canonical spec is `session_launch`'s tests).
-async fn new_owned_session(
-    socket: &mut WebSocket,
+pub(crate) enum NewTerminalFailure {
+    UnknownOrg,
+    Create(String),
+}
+
+/// The folder a new Cockpit Terminal in the org starts in, or None when repos.conf has no such org.
+pub(crate) fn org_root(services: &ControlServices, org: &str) -> Option<String> {
+    let guard = services.repos.read().unwrap();
+    let roots: Vec<&str> = guard.roots.iter().map(String::as_str).collect();
+    zashiki_core::repos::org_root(org, &roots).map(str::to_string)
+}
+
+/// Opens a new Cockpit Terminal in an org and returns its id. Spawns an owned PTY whose command itself
+/// launches claude, so no key injection is needed (the canonical spec is `session_launch`'s tests).
+pub(crate) async fn open_cockpit_terminal(
     services: &ControlServices,
-    root: &str,
-    name: &str,
+    org: &str,
     resume_sid: Option<&str>,
-) -> bool {
+) -> Result<String, NewTerminalFailure> {
+    let root = org_root(services, org).ok_or(NewTerminalFailure::UnknownOrg)?;
+    let name = basename(&root);
+    let resume_sid = resume_sid.filter(|s| zashiki_core::save_file::is_uuid_sid(s));
     let sid = uuid::Uuid::new_v4().to_string();
     let shell = crate::session_restore::login_shell();
     // A missing cwd falls back to $HOME, and claude is resolved to an absolute path before launch to guard against a thin PATH.
-    let cwd = crate::session_launch::resolve_cwd(root);
+    let cwd = crate::session_launch::resolve_cwd(&root);
     let claude = crate::session_launch::resolve_program_path("claude");
     if services.launch_claude && claude.is_none() {
         services.hub.record_boundary_failure(
@@ -54,14 +61,14 @@ async fn new_owned_session(
     let plan = crate::session_launch::plan_new_session(
         &sid,
         &cwd,
-        name,
+        &name,
         services.launch_claude,
         resume_sid,
         &shell,
         &claude,
         settings.as_deref(),
     );
-    match services
+    services
         .sessions
         .create_with_meta(
             plan.sid.clone(),
@@ -69,17 +76,13 @@ async fn new_owned_session(
             crate::session_launch::plan_to_meta(&plan),
         )
         .await
-    {
-        Ok(_) => {
-            let roots = services.repos.read().unwrap().roots.clone();
-            services
-                .hub
-                .publish_created(created_row(&plan.sid, &plan.wname, &plan.cwd, &roots));
-            trigger_refresh(services);
-            true
-        }
-        Err(err) => fail_session_create(socket, services, &err).await,
-    }
+        .map_err(|err| NewTerminalFailure::Create(err.to_string()))?;
+    let roots = services.repos.read().unwrap().roots.clone();
+    services
+        .hub
+        .publish_created(created_row(&plan.sid, &plan.wname, &plan.cwd, &roots));
+    trigger_refresh(services);
+    Ok(plan.sid)
 }
 
 /// Restarts one registered Cockpit Terminal in response to the user asking for it. The terminal keeps
