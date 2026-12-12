@@ -1969,6 +1969,27 @@ export function App({
         {crashLog !== null && (
           <CrashReportModal log={crashLog} onClose={dismissCrash} />
         )}
+        {sessionStats.open && activeSession !== undefined && (
+          <SessionStatsModal
+            cockpitTerminalId={activeSession.cockpitTerminalId}
+            sessionTitle={resolveTitle(
+              effectiveCustomTitle(conversationTitles, activeSession),
+              activeSession,
+            )}
+            events={activeSessionStats}
+            onOpenLinks={openLinksFromStats}
+            onCopy={copyStatsRow}
+            onClose={closeSessionStats}
+          />
+        )}
+        {dashboardFrame !== null && (
+          <DashboardOverlay
+            frame={dashboardFrame}
+            showNonce={dashboardShowNonce}
+            onClose={dismissDashboard}
+          />
+        )}
+        {/* Drawn over every other modal, so Escape closes the one the user can see. */}
         {waitingPhotos !== undefined && (
           <PhotoPickerModal
             key={waitingPhotos.deliveryId}
@@ -2001,26 +2022,6 @@ export function App({
                 deliveryId: waitingPhotos.deliveryId,
               })
             }
-          />
-        )}
-        {sessionStats.open && activeSession !== undefined && (
-          <SessionStatsModal
-            cockpitTerminalId={activeSession.cockpitTerminalId}
-            sessionTitle={resolveTitle(
-              effectiveCustomTitle(conversationTitles, activeSession),
-              activeSession,
-            )}
-            events={activeSessionStats}
-            onOpenLinks={openLinksFromStats}
-            onCopy={copyStatsRow}
-            onClose={closeSessionStats}
-          />
-        )}
-        {dashboardFrame !== null && (
-          <DashboardOverlay
-            frame={dashboardFrame}
-            showNonce={dashboardShowNonce}
-            onClose={dismissDashboard}
           />
         )}
         <Toaster notifications={toasts} />
