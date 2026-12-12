@@ -143,9 +143,12 @@ pub fn tokens_match(presented: &str, expected: &str) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
-/// The token in an `Authorization: Bearer <token>` header value.
+/// The token in an `Authorization: Bearer <token>` header value. The scheme is case-insensitive, as
+/// in HTTP.
 pub fn bearer_token(header: &str) -> Option<&str> {
-    header.strip_prefix("Bearer ").map(str::trim).filter(|t| !t.is_empty())
+    let (scheme, token) = header.split_once(' ')?;
+    let token = token.trim();
+    (scheme.eq_ignore_ascii_case("Bearer") && !token.is_empty()).then_some(token)
 }
 
 /// Saved images in `dir` last modified before `now - KEEP_SAVED_FOR`.
@@ -269,6 +272,7 @@ mod tests {
     #[test]
     fn bearer_token_reads_the_authorization_header() {
         assert_eq!(bearer_token("Bearer abc"), Some("abc"));
+        assert_eq!(bearer_token("bearer abc"), Some("abc"));
         assert_eq!(bearer_token("Bearer "), None);
         assert_eq!(bearer_token("Basic abc"), None);
         assert_eq!(bearer_token("abc"), None);
