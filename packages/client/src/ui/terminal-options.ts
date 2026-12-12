@@ -11,6 +11,15 @@ import { DEFAULT_TERMINAL_FONT_SIZE } from "./terminal-font-size.js";
 export const TERMINAL_SCROLLBACK_LINES = 100_000;
 
 /**
+ * Include a monospace CJK font in the fallback. With only Western fonts, Japanese uses a
+ * synthesized fallback where full-width and cell width mismatch, so characters overflow their
+ * cell and "float". Place Hiragino (macOS's standard monospace CJK) at the end so it meshes with
+ * the full-width=2-cell Unicode11 width table (enabled in TerminalView).
+ */
+export const TERMINAL_FONT_FAMILY =
+  "Menlo, Monaco, 'Courier New', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', monospace";
+
+/**
  * xterm.js construction options. Factored out into a pure function and covered by unit tests.
  *
  * - `scrollback`: history of plain shell output (not using the alternate screen) is owned by
@@ -41,12 +50,7 @@ export function buildTerminalOptions(
     // readability and lets e2e assert on-screen output regardless of the renderer.
     screenReaderMode: true,
     fontSize,
-    // Include a monospace CJK font in the fallback. With only Western fonts, Japanese uses a
-    // synthesized fallback where full-width and cell width mismatch, so characters overflow their
-    // cell and "float". Place Hiragino (macOS's standard monospace CJK) at the end so it meshes with
-    // the full-width=2-cell Unicode11 width table (enabled in TerminalView).
-    fontFamily:
-      "Menlo, Monaco, 'Courier New', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', monospace",
+    fontFamily: TERMINAL_FONT_FAMILY,
     theme: { background: "#141414" },
     mouseEventsRequireAlt: true,
     macOptionClickForcesSelection: false,
