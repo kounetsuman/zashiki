@@ -786,5 +786,19 @@
       "quiet": "quiet {{age}} (>{{min}}m)",
       "repeat": "last line repeated {{count}}×: {{line}}"
     }
+  },
+  "photoPicker": {
+    "title_one": "Paste {{count}} photo from the phone",
+    "title_other": "Paste {{count}} photos from the phone",
+    "recommended": "Recommended",
+    "orgs": "Where to paste",
+    "terminals": "Cockpit Terminals",
+    "noTerminal": "No Cockpit Terminal is open.",
+    "moreImages": "+{{count}}",
+    "hint": "↑↓ choose · ←→ switch column · Enter paste",
+    "discard": "Discard",
+    "paste": "Paste",
+    "terminalGone": "That Cockpit Terminal has closed. Pick another one.",
+    "pasteFailed": "The photos could not be pasted. Send them from the phone again."
   }
 }

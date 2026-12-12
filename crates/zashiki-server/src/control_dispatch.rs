@@ -35,6 +35,22 @@ pub(crate) async fn handle_client_message(
             services.hub.dismiss_notification(&id);
             true
         }
+        ClientMessage::PhotosPaste { delivery_id, cockpit_terminal_id } => {
+            use crate::photo_receiver_server::{paste_photos, PasteFailure};
+            match paste_photos(&services.hub, &services.sessions, &delivery_id, &cockpit_terminal_id).await {
+                Ok(_) | Err(PasteFailure::Settled) => true,
+                Err(PasteFailure::TerminalGone) => {
+                    reply_refusal(socket, "photos_terminal_gone", "the Cockpit Terminal is closed").await
+                }
+                Err(PasteFailure::WriteFailed) => {
+                    reply_refusal(socket, "photos_paste_failed", "could not paste the photos").await
+                }
+            }
+        }
+        ClientMessage::PhotosDiscard { delivery_id } => {
+            crate::photo_receiver_server::discard_photos(&services.hub, &delivery_id);
+            true
+        }
         // Persist the SETTINGS language change to config.json. Rather than trusting the client's
         // zod validation, the server side also allow-list validates ja/en (defense in depth).
         // After writing, deliver to all connections immediately and reliably via publish_config,
@@ -363,6 +379,9 @@ pub(crate) async fn handle_client_message(
         // For owned, 1 PTY = 1 window. cockpitTerminalId is the session_id of the switch-target PTY, so
         // rebind that term's registry session_id so that subsequent resize/attach look up the new PTY.
         ClientMessage::TermSelect { term_id, cockpit_terminal_id, op_id } => {
+            if let Some(session) = services.sessions.get(&cockpit_terminal_id).await {
+                session.note_focus();
+            }
             if services
                 .terms
                 .lock()

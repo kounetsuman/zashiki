@@ -21,6 +21,7 @@ function fakeStore(): AppStore {
     dismissSessionToast: vi.fn(),
     markNewRequested: vi.fn(),
     clearError: vi.fn(),
+    clearPhotoRefusal: vi.fn(),
     setMemoText: vi.fn(),
     markMemoSaved: vi.fn(),
     beginAccountAction: vi.fn(),

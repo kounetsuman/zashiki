@@ -19,6 +19,7 @@ use secrecy::{ExposeSecret, SecretString};
 use crate::control_hub::ControlHub;
 use crate::photo_receiver::{self as rules, Rejection};
 use crate::session_registry::SessionRegistry;
+use crate::terminal_usage::recommend;
 
 const CHECK_EVERY: Duration = Duration::from_secs(5);
 
@@ -29,6 +30,7 @@ type Accepting = Arc<std::sync::RwLock<Option<SecretString>>>;
 #[derive(Clone)]
 struct ReceiverState {
     accepting: Accepting,
+    hub: Arc<ControlHub>,
     sessions: Arc<SessionRegistry>,
     saved_dir: Arc<PathBuf>,
 }
@@ -81,16 +83,16 @@ async fn receive_photos(
         return response;
     }
 
-    let entries = state.sessions.entries().await;
-    let target = rules::pick_target(
-        entries
-            .iter()
-            .map(|(id, s, _)| (id.as_str(), s.last_keystroke_ms(), s.spawned_at_ms())),
-    )
-    .and_then(|id| entries.iter().find(|(eid, ..)| eid == id));
-    let Some((target_id, session, _)) = target else {
+    let entries: Vec<_> = state
+        .sessions
+        .entries()
+        .await
+        .into_iter()
+        .filter(|(_, session, _)| !session.has_exited())
+        .collect();
+    if entries.is_empty() {
         return refuse(StatusCode::CONFLICT, "no Cockpit Terminal is open");
-    };
+    }
 
     let saved_dir = state.saved_dir.clone();
     let saved = tokio::task::spawn_blocking(move || save_images(&saved_dir, &images, &kinds)).await;
@@ -101,15 +103,60 @@ async fn receive_photos(
             return refuse(StatusCode::INTERNAL_SERVER_ERROR, "could not save the images");
         }
     };
+    let now = crate::app_state::now_ms();
+    let recommended = recommend(entries.iter().map(|(id, session, _)| {
+        let last_use = session.last_keystroke_ms().unwrap_or(session.spawned_at_ms());
+        (id.as_str(), session.usage_score(now), last_use)
+    }));
+    let count = paths.len();
+    let delivery_id = state.hub.add_photos(paths, recommended, now);
+    tracing::info!("photo receiver: {count} 枚を受け取りました（{delivery_id}）。貼り先が選ばれるのを待ちます");
+    (StatusCode::ACCEPTED, Json(serde_json::json!({ "received": count }))).into_response()
+}
+
+/// Why photos could not be pasted.
+#[derive(Debug, PartialEq, Eq)]
+pub enum PasteFailure {
+    /// Already pasted or thrown away, from this window or another one.
+    Settled,
+    TerminalGone,
+    WriteFailed,
+}
+
+/// Pastes a waiting delivery into a Cockpit Terminal as a paste, without pressing Enter, and settles it.
+/// The delivery keeps waiting when the terminal is gone, so the user can pick another one.
+pub async fn paste_photos(
+    hub: &ControlHub,
+    sessions: &SessionRegistry,
+    delivery_id: &str,
+    cockpit_terminal_id: &str,
+) -> Result<usize, PasteFailure> {
+    let session = sessions
+        .get(cockpit_terminal_id)
+        .await
+        .filter(|session| !session.has_exited())
+        .ok_or(PasteFailure::TerminalGone)?;
+    let paths = hub.settle_photos(delivery_id).ok_or(PasteFailure::Settled)?;
     if let Err(e) = session.write_input(&rules::paste_input(&paths, session.bracketed_paste())) {
-        tracing::error!("photo receiver: {target_id} に貼れませんでした: {e}");
-        for path in &paths {
-            let _ = std::fs::remove_file(path);
-        }
-        return refuse(StatusCode::INTERNAL_SERVER_ERROR, "could not paste into the terminal");
+        tracing::error!("photo receiver: {cockpit_terminal_id} に貼れませんでした: {e}");
+        remove_files(&paths);
+        return Err(PasteFailure::WriteFailed);
     }
-    tracing::info!("photo receiver: {} 枚を {target_id} に貼りました", paths.len());
-    Json(serde_json::json!({ "pasted": paths.len() })).into_response()
+    tracing::info!("photo receiver: {} 枚を {cockpit_terminal_id} に貼りました", paths.len());
+    Ok(paths.len())
+}
+
+/// Throws a waiting delivery away along with its saved images.
+pub fn discard_photos(hub: &ControlHub, delivery_id: &str) {
+    if let Some(paths) = hub.settle_photos(delivery_id) {
+        remove_files(&paths);
+    }
+}
+
+fn remove_files(paths: &[PathBuf]) {
+    for path in paths {
+        let _ = std::fs::remove_file(path);
+    }
 }
 
 fn check_token(state: &ReceiverState, presented: Option<&str>) -> Result<(), Response> {
@@ -298,6 +345,7 @@ pub fn spawn_photo_receiver(
                                 Some(SecretString::new(token.clone()));
                             let app = router(ReceiverState {
                                 accepting: accepting.clone(),
+                                hub: hub.clone(),
                                 sessions: sessions.clone(),
                                 saved_dir: saved_dir.clone(),
                             });
@@ -326,6 +374,7 @@ pub fn spawn_photo_receiver(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::protocol::ServerMessage;
     use axum::body::Body;
     use axum::http::Request as HttpRequest;
     use tower::ServiceExt;
@@ -336,6 +385,16 @@ mod tests {
     fn state(dir: &Path) -> ReceiverState {
         ReceiverState {
             accepting: Arc::new(std::sync::RwLock::new(Some(SecretString::new(TOKEN.to_string())))),
+            hub: ControlHub::new(
+                Default::default(),
+                vec![],
+                crate::status_poller::StateSnapshot {
+                    sessions: vec![],
+                    orgs: vec![],
+                    org_colors: Default::default(),
+                    org_aliases: Default::default(),
+                },
+            ),
             sessions: Arc::new(SessionRegistry::new()),
             saved_dir: Arc::new(dir.to_path_buf()),
         }
@@ -491,23 +550,135 @@ mod tests {
         false
     }
 
+    fn only_delivery(state: &ReceiverState) -> crate::protocol::PhotoDelivery {
+        let [_, _, _, _, _, _, _, ServerMessage::PhotosSync { deliveries }] = state.hub.connect_messages() else {
+            unreachable!()
+        };
+        assert_eq!(deliveries.len(), 1);
+        deliveries.into_iter().next().unwrap()
+    }
+
     #[tokio::test]
-    async fn pastes_the_saved_paths_into_the_terminal_typed_into_last() {
-        let dir = temp_dir("paste");
+    async fn received_photos_wait_with_the_most_used_terminals_recommended_first() {
+        let dir = temp_dir("wait");
         let state = state(&dir);
         let quiet = state.sessions.create("@quiet", cat_terminal()).await.unwrap();
         let typed = state.sessions.create("@typed", cat_terminal()).await.unwrap();
         typed.write_input(b"x").unwrap();
 
         let status = send(state.clone(), "100.101.5.12:5000", Some("Bearer secret-token"), JPEG).await;
-        assert_eq!(status, StatusCode::OK);
+        assert_eq!(status, StatusCode::ACCEPTED);
 
+        let delivery = only_delivery(&state);
+        assert_eq!(delivery.image_count, 1);
+        assert_eq!(delivery.recommended, ["@typed", "@quiet"]);
         let saved: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).collect();
-        assert_eq!(saved.len(), 1);
+        assert_eq!(saved, [state.hub.photo_image(&delivery.delivery_id, 0).unwrap()]);
+        tokio::time::sleep(Duration::from_millis(100)).await;
         let name = saved[0].file_name().unwrap().to_string_lossy().into_owned();
-        assert!(name.ends_with(".jpg"));
-        assert!(screen_shows(&typed, &name).await);
-        assert!(!quiet.screen_contents().contains(&name));
+        assert!(!typed.screen_contents().contains(&name));
+
+        state.sessions.shutdown_all().await;
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn pastes_a_waiting_delivery_into_the_chosen_terminal_once() {
+        let dir = temp_dir("paste");
+        let state = state(&dir);
+        let chosen = state.sessions.create("@chosen", cat_terminal()).await.unwrap();
+        let other = state.sessions.create("@other", cat_terminal()).await.unwrap();
+        send(state.clone(), "100.101.5.12:5000", Some("Bearer secret-token"), JPEG).await;
+        let delivery = only_delivery(&state);
+        let image = state.hub.photo_image(&delivery.delivery_id, 0).unwrap();
+        let name = image.file_name().unwrap().to_string_lossy().into_owned();
+
+        let pasted = paste_photos(&state.hub, &state.sessions, &delivery.delivery_id, "@chosen").await;
+        assert_eq!(pasted, Ok(1));
+        assert!(screen_shows(&chosen, &name).await);
+        assert!(!other.screen_contents().contains(&name));
+        assert!(state.hub.photo_paths(&delivery.delivery_id).is_none());
+        assert!(image.exists());
+
+        let again = paste_photos(&state.hub, &state.sessions, &delivery.delivery_id, "@other").await;
+        assert_eq!(again, Err(PasteFailure::Settled));
+
+        state.sessions.shutdown_all().await;
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_delivery_keeps_waiting_when_the_chosen_terminal_is_gone() {
+        let dir = temp_dir("gone");
+        let state = state(&dir);
+        let _terminal = state.sessions.create("@t", cat_terminal()).await.unwrap();
+        send(state.clone(), "100.101.5.12:5000", Some("Bearer secret-token"), JPEG).await;
+        let delivery = only_delivery(&state);
+
+        let pasted = paste_photos(&state.hub, &state.sessions, &delivery.delivery_id, "closed-terminal").await;
+        assert_eq!(pasted, Err(PasteFailure::TerminalGone));
+        assert!(state.hub.photo_paths(&delivery.delivery_id).is_some());
+
+        state.sessions.shutdown_all().await;
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn exiting_terminal() -> crate::pty_host::PtyConfig {
+        crate::pty_host::PtyConfig::new(portable_pty::CommandBuilder::new("true"))
+    }
+
+    async fn wait_until_exited(session: &crate::pty_host::PtySession) {
+        for _ in 0..100 {
+            if session.has_exited() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("the terminal did not exit");
+    }
+
+    #[tokio::test]
+    async fn refuses_when_every_cockpit_terminal_has_exited() {
+        let dir = temp_dir("exited");
+        let state = state(&dir);
+        let exited = state.sessions.create("@exited", exiting_terminal()).await.unwrap();
+        wait_until_exited(&exited).await;
+        let status = send(state.clone(), "100.101.5.12:5000", Some("Bearer secret-token"), JPEG).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert!(!dir.exists());
+        state.sessions.shutdown_all().await;
+    }
+
+    #[tokio::test]
+    async fn a_delivery_keeps_waiting_when_the_chosen_terminal_has_exited() {
+        let dir = temp_dir("chosen-exited");
+        let state = state(&dir);
+        let _open = state.sessions.create("@open", cat_terminal()).await.unwrap();
+        let exited = state.sessions.create("@exited", exiting_terminal()).await.unwrap();
+        wait_until_exited(&exited).await;
+        send(state.clone(), "100.101.5.12:5000", Some("Bearer secret-token"), JPEG).await;
+        let delivery = only_delivery(&state);
+
+        let pasted = paste_photos(&state.hub, &state.sessions, &delivery.delivery_id, "@exited").await;
+        assert_eq!(pasted, Err(PasteFailure::TerminalGone));
+        assert!(state.hub.photo_paths(&delivery.delivery_id).is_some());
+
+        state.sessions.shutdown_all().await;
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn discarding_a_delivery_deletes_its_images() {
+        let dir = temp_dir("discard");
+        let state = state(&dir);
+        let _terminal = state.sessions.create("@t", cat_terminal()).await.unwrap();
+        send(state.clone(), "100.101.5.12:5000", Some("Bearer secret-token"), JPEG).await;
+        let delivery = only_delivery(&state);
+        let image = state.hub.photo_image(&delivery.delivery_id, 0).unwrap();
+
+        discard_photos(&state.hub, &delivery.delivery_id);
+        assert!(!image.exists());
+        assert!(state.hub.photo_paths(&delivery.delivery_id).is_none());
 
         state.sessions.shutdown_all().await;
         std::fs::remove_dir_all(&dir).unwrap();
@@ -535,9 +706,12 @@ mod tests {
             .unwrap();
         req.extensions_mut().insert(ConnectInfo("100.101.5.12:5000".parse::<SocketAddr>().unwrap()));
         let res = router(state.clone()).oneshot(req).await.unwrap();
-        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(res.status(), StatusCode::ACCEPTED);
 
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+        let delivery = only_delivery(&state);
+        assert_eq!(delivery.image_count, 2);
+        paste_photos(&state.hub, &state.sessions, &delivery.delivery_id, "@t").await.unwrap();
         assert!(screen_shows(&terminal, ".png").await);
         assert!(terminal.screen_contents().contains(".jpg"));
 

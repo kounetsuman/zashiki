@@ -1685,6 +1685,45 @@ describe("App", () => {
     expect(screen.getByRole("dialog", { name: "ヘルプ" })).toBeTruthy();
   });
 
+  it("draws the photo picker over a modal that is already open, so Escape closes the one in sight", () => {
+    const control = createFakeAppControl();
+    const { session } = fakeAppSession();
+    render(
+      <App
+        control={control}
+        session={session}
+        gitApi={fakeGitApi}
+        fsApi={fakeFsApi}
+        filesApi={fakeFilesApi}
+        filesListApi={fakeFilesListApi}
+        reposApi={fakeReposApi}
+        viewStorage={null}
+      />,
+    );
+    act(() =>
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "h", ctrlKey: true, altKey: true }),
+      ),
+    );
+    act(() =>
+      control.emit({
+        t: "photos.sync",
+        deliveries: [
+          {
+            deliveryId: "d1",
+            imageCount: 2,
+            recommended: [],
+            receivedAtMs: 1,
+          },
+        ],
+      }),
+    );
+    const dialogs = screen.getAllByRole("dialog");
+    expect(dialogs.at(-1)?.getAttribute("aria-label")).toBe(
+      "スマホの写真2枚を貼る",
+    );
+  });
+
   it("opening help closes an open settings modal (peer chrome modals never stack)", () => {
     const control = createFakeAppControl();
     const { session } = fakeAppSession();

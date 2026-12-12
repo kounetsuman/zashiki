@@ -109,6 +109,15 @@ describe("createCockpitTerminalsApi.faviconUrl", () => {
   });
 });
 
+describe("createCockpitTerminalsApi.photoUrl", () => {
+  it("points an image at a waiting phone photo, with the token in the query", () => {
+    const api = createCockpitTerminalsApi("http://host", "tok", vi.fn());
+    expect(api.photoUrl("d-1", 2)).toBe(
+      "http://host/api/photos/image?delivery=d-1&index=2&token=tok",
+    );
+  });
+});
+
 describe("createCockpitTerminalsApi.backgroundTasks", () => {
   it("GETs every terminal's background tasks with the token header", async () => {
     const task = {

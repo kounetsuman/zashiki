@@ -137,6 +137,7 @@ import { MemoEditor } from "./ui/MemoEditor.js";
 import { MOTION_STYLE, motionAttr } from "./ui/motion.js";
 import { NavigationBar } from "./ui/NavigationBar.js";
 import { NotificationView } from "./ui/NotificationView.js";
+import { PhotoPickerModal } from "./ui/PhotoPickerModal.js";
 import { PoppedOutNotice } from "./ui/PoppedOutNotice.js";
 import { QuickOpen } from "./ui/QuickOpen.js";
 import { QuitSaveOverlay } from "./ui/QuitSaveOverlay.js";
@@ -418,6 +419,8 @@ export function App({
     orgAliases,
     accountLimits: rawAccountLimits,
     memo,
+    photoDeliveries,
+    photoRefusal,
     notifications,
     sessionToasts,
     account,
@@ -660,6 +663,8 @@ export function App({
     },
     [store, focusSelectedTerminal],
   );
+
+  const waitingPhotos = photoDeliveries[0];
 
   // Footer inputs for the active session tab (undefined for viewer/empty; usage null before a transcript).
   const activeSession =
@@ -1983,6 +1988,43 @@ export function App({
             frame={dashboardFrame}
             showNonce={dashboardShowNonce}
             onClose={dismissDashboard}
+          />
+        )}
+        {/* Drawn over every other modal, so Escape closes the one the user can see. */}
+        {waitingPhotos !== undefined && (
+          <PhotoPickerModal
+            key={waitingPhotos.deliveryId}
+            delivery={waitingPhotos}
+            imageUrl={(index) =>
+              cockpitTerminalsApi?.photoUrl(waitingPhotos.deliveryId, index) ??
+              ""
+            }
+            cockpitTerminals={cockpitTerminals}
+            orgs={orgs}
+            orgColors={orgColors}
+            orgAliases={orgAliases}
+            titleOf={(terminal) =>
+              resolveTitle(
+                effectiveCustomTitle(conversationTitles, terminal),
+                terminal,
+              )
+            }
+            refusal={photoRefusal}
+            onPaste={(cockpitTerminalId) => {
+              store.clearPhotoRefusal();
+              control.send({
+                t: "photos.paste",
+                deliveryId: waitingPhotos.deliveryId,
+                cockpitTerminalId,
+              });
+              openCockpitTerminal(cockpitTerminalId);
+            }}
+            onDiscard={() =>
+              control.send({
+                t: "photos.discard",
+                deliveryId: waitingPhotos.deliveryId,
+              })
+            }
           />
         )}
         <Toaster notifications={toasts} />

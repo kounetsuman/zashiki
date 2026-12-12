@@ -13,7 +13,7 @@ import {
 } from "@zashiki/shared";
 
 import { authHeaders } from "../lib/token.js";
-import { sessionLinkFaviconUrl } from "../lib/url.js";
+import { photoImageUrl, sessionLinkFaviconUrl } from "../lib/url.js";
 
 /** The read REST for how long each Cockpit Terminal has been left alone, what it last showed, and
  * the links and activity of its Claude Session. */
@@ -44,6 +44,8 @@ export interface CockpitTerminalsApi {
   ): Promise<CockpitTerminalHistoryResponse>;
   /** The image URL for a link's `faviconOrigin`. */
   faviconUrl(origin: string): string;
+  /** The image URL for one of the phone photos waiting for a destination (photos.sync). */
+  photoUrl(deliveryId: string, index: number): string;
   /** Every Cockpit Terminal's background tasks, running or not. */
   backgroundTasks(signal?: AbortSignal): Promise<BackgroundTask[]>;
 }
@@ -99,6 +101,9 @@ export function createCockpitTerminalsApi(
     },
     faviconUrl(origin) {
       return sessionLinkFaviconUrl(base, origin, token);
+    },
+    photoUrl(deliveryId, index) {
+      return photoImageUrl(base, deliveryId, index, token);
     },
     async backgroundTasks(signal) {
       const body = backgroundTasksResponseSchema.parse(

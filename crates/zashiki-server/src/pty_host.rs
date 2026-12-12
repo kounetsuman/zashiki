@@ -25,6 +25,7 @@ use std::time::{Duration, Instant};
 use crate::app_state::now_ms;
 use crate::output_seam;
 use crate::saved_output::{SavedOutput, Writer};
+use crate::terminal_usage::UsageKind;
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
 use tokio::sync::{broadcast, watch};
 
@@ -255,6 +256,7 @@ pub struct PtySession {
     spawned_at_ms: u64,
     /// Wall-clock epoch ms of the last input the user typed, 0 until then.
     last_keystroke_ms: AtomicU64,
+    usage: Mutex<crate::terminal_usage::UsageLog>,
 }
 
 #[cfg(unix)]
@@ -411,6 +413,7 @@ impl PtySession {
             started_at: Instant::now(),
             spawned_at_ms: now_ms(),
             last_keystroke_ms: AtomicU64::new(0),
+            usage: Mutex::default(),
         })
     }
 
@@ -454,6 +457,16 @@ impl PtySession {
         Some(self.last_keystroke_ms.load(Ordering::Relaxed)).filter(|ms| *ms != 0)
     }
 
+    /// Records that the user opened this terminal in the cockpit.
+    pub fn note_focus(&self) {
+        lock_recover(&self.usage).record(UsageKind::Focus, now_ms());
+    }
+
+    /// How much and how recently the user has used this terminal ([`crate::terminal_usage`]).
+    pub fn usage_score(&self, now_ms: u64) -> f64 {
+        lock_recover(&self.usage).score(now_ms)
+    }
+
     /// Whether the program in the terminal has turned bracketed paste on, so a paste is told apart
     /// from typing.
     pub fn bracketed_paste(&self) -> bool {
@@ -463,7 +476,10 @@ impl PtySession {
     /// Aggregates input from all views and writes to the PTY (the sole writer owner).
     pub fn write_input(&self, data: &[u8]) -> std::io::Result<()> {
         if crate::user_activity::is_user_keystroke(data) {
-            self.last_keystroke_ms.store(now_ms(), Ordering::Relaxed);
+            let now = now_ms();
+            self.last_keystroke_ms.store(now, Ordering::Relaxed);
+            let kind = if data.contains(&b'\r') { UsageKind::Send } else { UsageKind::Typing };
+            lock_recover(&self.usage).record(kind, now);
         }
         let mut writer = lock_recover(&self.writer);
         writer.write_all(data)?;
@@ -1672,6 +1688,20 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(50)).await;
         session.write_input(b"x").unwrap();
         assert!(session.last_keystroke_ms().unwrap() >= session.spawned_at_ms() + 50);
+        session.shutdown();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn typing_sending_and_opening_count_as_use_but_terminal_replies_do_not() {
+        let session = PtySession::spawn(sh("stty -echo; sleep 5")).unwrap();
+        session.write_input(b"\x1b[I").unwrap();
+        assert_eq!(session.usage_score(now_ms()), 0.0);
+        session.write_input(b"x").unwrap();
+        session.write_input(b"\r").unwrap();
+        session.note_focus();
+        let score = session.usage_score(now_ms());
+        assert!((3.9..=4.0).contains(&score), "{score}");
         session.shutdown();
     }
 

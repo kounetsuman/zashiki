@@ -290,8 +290,8 @@ mod tests {
         async fn connect(port: u16) -> Ws {
             let url = format!("ws://127.0.0.1:{port}/ws/control");
             let mut ws = tokio_tungstenite::connect_async(&url).await.unwrap().0;
-            // Skip the config.sync / notifications.sync / state.sync / hooks.status / memo.sync / account.status / runtime.info sent right after connecting.
-            for _ in 0..7 {
+            // Skip the config.sync / notifications.sync / state.sync / hooks.status / memo.sync / account.status / runtime.info / photos.sync sent right after connecting.
+            for _ in 0..8 {
                 let _ = next_json(&mut ws).await;
             }
             ws
@@ -372,6 +372,28 @@ mod tests {
                 }),
                 app_version: None,
             }
+        }
+
+        #[tokio::test]
+        async fn photos_paste_into_a_closed_terminal_is_answered_only_to_the_requester() {
+            let services = owned_services_with_pty("@open").await;
+            let hub = services.hub.clone();
+            let sessions = services.sessions.clone();
+            let delivery = hub.add_photos(vec!["/tmp/zk-photo-never-written.jpg".into()], vec![], 1);
+            let port = serve(services).await;
+            let mut ws = connect(port).await;
+
+            let paste = serde_json::json!({ "t": "photos.paste", "deliveryId": delivery, "cockpitTerminalId": "@closed" });
+            send(&mut ws, paste).await;
+            let msg = next_json(&mut ws).await.expect("an answer to the paste");
+            assert_eq!(msg["t"], "error");
+            assert_eq!(msg["code"], "photos_terminal_gone");
+            let [_, ServerMessage::NotificationsSync { items }, ..] = hub.connect_messages() else {
+                unreachable!()
+            };
+            assert!(items.is_empty());
+            assert!(hub.photo_paths(&delivery).is_some());
+            sessions.shutdown_all().await;
         }
 
         /// hooks.register writes the integration into settings.json and broadcasts hooks.status;

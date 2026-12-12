@@ -393,6 +393,14 @@ describe("clientMessageSchema", () => {
     [{ t: "account.logout" }],
     [{ t: "runtime.query" }],
     [{ t: "runtime.update" }],
+    [
+      {
+        t: "photos.paste",
+        deliveryId: "0b6c-delivery",
+        cockpitTerminalId: "8a1c3f8e-7d0b-4d0a-9b9e-2f3c4d5e6f70",
+      },
+    ],
+    [{ t: "photos.discard", deliveryId: "0b6c-delivery" }],
   ])("accepts: %j", (msg) => {
     expect(clientMessageSchema.parse(msg)).toEqual(msg);
   });
@@ -580,6 +588,20 @@ describe("serverMessageSchema", () => {
     [{ t: "update.status", state: "opened", detail: null }],
     [{ t: "update.status", state: "failed", detail: "boom" }],
     [{ t: "memo.sync", text: "# Memo\n- todo\n" }],
+    [{ t: "photos.sync", deliveries: [] }],
+    [
+      {
+        t: "photos.sync",
+        deliveries: [
+          {
+            deliveryId: "0b6c-delivery",
+            imageCount: 3,
+            recommended: ["@1", "8a1c3f8e-7d0b-4d0a-9b9e-2f3c4d5e6f70"],
+            receivedAtMs: 1_700_000_000_000,
+          },
+        ],
+      },
+    ],
     [{ t: "account.status", loggedIn: true, email: "user@example.com" }],
     [{ t: "account.status", loggedIn: false, email: null }],
     [
