@@ -94,7 +94,9 @@ async fn receive_photos(
         return refuse(StatusCode::CONFLICT, "no Cockpit Terminal is open");
     };
 
-    let paths = match save_images(&state.saved_dir, &images, &kinds) {
+    let saved_dir = state.saved_dir.clone();
+    let saved = tokio::task::spawn_blocking(move || save_images(&saved_dir, &images, &kinds)).await;
+    let paths = match saved.unwrap_or_else(|e| Err(std::io::Error::other(e))) {
         Ok(paths) => paths,
         Err(e) => {
             tracing::error!("photo receiver: 画像を保存できませんでした: {e}");
