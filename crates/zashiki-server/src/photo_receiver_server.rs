@@ -127,20 +127,23 @@ async fn read_images(request: Request) -> Result<Vec<Vec<u8>>, Response> {
             .map_err(|_| too_large())?;
         return Ok(vec![body.to_vec()]);
     }
+    let form_error = |e: axum::extract::multipart::MultipartError| {
+        if e.status() == StatusCode::PAYLOAD_TOO_LARGE {
+            too_large()
+        } else {
+            refuse(StatusCode::BAD_REQUEST, "unreadable form")
+        }
+    };
     let mut form = Multipart::from_request(request, &())
         .await
         .map_err(|_| refuse(StatusCode::BAD_REQUEST, "unreadable form"))?;
     let mut images = Vec::new();
-    while let Some(mut field) = form
-        .next_field()
-        .await
-        .map_err(|_| refuse(StatusCode::BAD_REQUEST, "unreadable form"))?
-    {
+    while let Some(mut field) = form.next_field().await.map_err(form_error)? {
         if field.file_name().is_none() {
             continue;
         }
         let mut image = Vec::new();
-        while let Some(chunk) = field.chunk().await.map_err(|_| too_large())? {
+        while let Some(chunk) = field.chunk().await.map_err(form_error)? {
             if image.len() + chunk.len() > rules::MAX_IMAGE_BYTES {
                 return Err(too_large());
             }
@@ -390,6 +393,21 @@ mod tests {
         big.resize(rules::MAX_IMAGE_BYTES + 1, 0);
         let status = send(state(&dir), "100.101.5.12:5000", Some("Bearer secret-token"), &big).await;
         assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+        assert!(!dir.exists());
+    }
+
+    #[tokio::test]
+    async fn a_cut_off_form_is_reported_as_unreadable_not_too_large() {
+        let dir = temp_dir("cutoff");
+        let body = b"--B\r\nContent-Disposition: form-data; name=\"photo\"; filename=\"a.jpg\"\r\n\r\n\xff\xd8\xff";
+        let mut req = HttpRequest::post("/api/photos")
+            .header(header::CONTENT_TYPE, "multipart/form-data; boundary=B")
+            .header(header::AUTHORIZATION, "Bearer secret-token")
+            .body(Body::from(body.to_vec()))
+            .unwrap();
+        req.extensions_mut().insert(ConnectInfo("100.101.5.12:5000".parse::<SocketAddr>().unwrap()));
+        let res = router(state(&dir)).oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST);
         assert!(!dir.exists());
     }
 
