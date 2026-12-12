@@ -268,16 +268,19 @@ describe("createAppStore", () => {
     expect(t.store.getSnapshot().photoDeliveries).toEqual([]);
   });
 
-  it("answers a refused photo paste in the user's language", () => {
+  it("answers a refused photo paste in the user's language, inside the picker rather than the error dialog", () => {
     const t = setup();
     t.control.emit({
       t: "error",
       code: "photos_terminal_gone",
       message: "the Cockpit Terminal is closed",
     });
-    expect(t.store.getSnapshot().lastError).toBe(
+    expect(t.store.getSnapshot().photoRefusal).toBe(
       i18n.t("photoPicker.terminalGone"),
     );
+    expect(t.store.getSnapshot().lastError).toBeNull();
+    t.store.clearPhotoRefusal();
+    expect(t.store.getSnapshot().photoRefusal).toBeNull();
   });
 
   it("answers a refused restart in the user's language, not the server's sentence", () => {

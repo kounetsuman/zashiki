@@ -142,6 +142,24 @@ describe("PhotoPickerModal", () => {
     expect(optionTitles()).toEqual(["title a1", "title a2"]);
   });
 
+  it("says why the last paste was refused", () => {
+    render(
+      <PhotoPickerModal
+        delivery={delivery()}
+        imageUrl={() => ""}
+        cockpitTerminals={TERMINALS}
+        orgs={[]}
+        orgColors={{}}
+        orgAliases={{}}
+        titleOf={(t) => t.name}
+        refusal="closed"
+        onPaste={vi.fn()}
+        onDiscard={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("alert").textContent).toBe("closed");
+  });
+
   it("throws the photos away when closed", () => {
     const { onDiscard } = open();
     fireEvent.keyDown(window, { key: "Escape" });

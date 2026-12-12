@@ -24,12 +24,16 @@ import {
 } from "./session-toast-model.js";
 
 /**
- * Answers to one request (a restart, a photo paste), by wire code. These are refusals about that
- * request alone, so the user gets a sentence in their own language rather than the server's internal one.
+ * Answers to one restart request, by wire code. These are refusals about that request alone, so the
+ * user gets a sentence in their own language rather than the server's internal one.
  */
-const REQUEST_ANSWERS: Record<string, string> = {
+/** Refusals of a photo paste, said inside the photo picker, which stays open over the error dialog. */
+const PHOTO_REFUSALS: Record<string, string> = {
   photos_terminal_gone: "photoPicker.terminalGone",
   photos_paste_failed: "photoPicker.pasteFailed",
+};
+
+const REQUEST_ANSWERS: Record<string, string> = {
   restart_gone: "errorDialog.restartGone",
   restart_busy: "errorDialog.restartBusy",
   restart_already_running: "errorDialog.restartAlreadyRunning",
@@ -59,6 +63,8 @@ export interface AppState {
   memo: MemoBuffer;
   /** Phone photos waiting for the user to pick where to paste them, oldest first (photos.sync). */
   photoDeliveries: PhotoDelivery[];
+  /** Why the last photo paste was refused, until the user tries again or the waiting photos change. */
+  photoRefusal: string | null;
   /** In-app notifications. The server holds them and broadcasts the full set via notifications.sync. */
   notifications: Notification[];
   /** Transient waiting/done session toasts, driven by the notify push and held only client-side. */
@@ -135,6 +141,8 @@ export interface AppStore {
   dismissSessionToast(cockpitTerminalId: string): void;
   /** Dismisses the error dialog (clears lastError originating from a server error). */
   clearError(): void;
+  /** Forgets why the last photo paste was refused, before trying again. */
+  clearPhotoRefusal(): void;
   /** Records a local Memo edit (marks the buffer dirty until saved / synced). */
   setMemoText(text: string): void;
   /** Re-bases the saved baseline after a confirmed save, without waiting for memo.sync. */
@@ -186,6 +194,7 @@ const INITIAL_STATE: AppState = {
   accountLimits: null,
   memo: EMPTY_MEMO,
   photoDeliveries: [],
+  photoRefusal: null,
   notifications: [],
   sessionToasts: [],
   account: { loggedIn: false, email: null },
@@ -243,6 +252,10 @@ export function createAppStore(deps: AppStoreDeps): AppStore {
 
   function clearError(): void {
     setState({ lastError: null });
+  }
+
+  function clearPhotoRefusal(): void {
+    if (state.photoRefusal !== null) setState({ photoRefusal: null });
   }
 
   function setMemoText(text: string): void {
@@ -304,7 +317,7 @@ export function createAppStore(deps: AppStoreDeps): AppStore {
     } else if (m.t === "memo.sync") {
       setState({ memo: syncMemo(state.memo, m.text) });
     } else if (m.t === "photos.sync") {
-      setState({ photoDeliveries: m.deliveries });
+      setState({ photoDeliveries: m.deliveries, photoRefusal: null });
     } else if (m.t === "account.status") {
       // The reply that ends any in-flight account action, so the spinner stops here.
       setState({
@@ -312,6 +325,10 @@ export function createAppStore(deps: AppStoreDeps): AppStore {
         accountRefreshing: false,
       });
     } else if (m.t === "error") {
+      if (Object.hasOwn(PHOTO_REFUSALS, m.code)) {
+        setState({ photoRefusal: i18n.t(PHOTO_REFUSALS[m.code] ?? "") });
+        return;
+      }
       const requestAnswer = Object.hasOwn(REQUEST_ANSWERS, m.code)
         ? REQUEST_ANSWERS[m.code]
         : undefined;
@@ -386,6 +403,7 @@ export function createAppStore(deps: AppStoreDeps): AppStore {
       pendingNew = true;
     },
     clearError,
+    clearPhotoRefusal,
     setMemoText,
     markMemoSaved,
     beginAccountAction() {

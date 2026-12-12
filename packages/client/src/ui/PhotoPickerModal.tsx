@@ -27,6 +27,8 @@ export interface PhotoPickerModalProps {
   orgColors: Record<string, string>;
   orgAliases: Record<string, string>;
   titleOf(terminal: CockpitTerminalInfo): string;
+  /** Why the last paste was refused, shown until the next try. */
+  refusal?: string | null;
   onPaste(cockpitTerminalId: string): void;
   onDiscard(): void;
 }
@@ -44,6 +46,7 @@ export function PhotoPickerModal({
   orgColors,
   orgAliases,
   titleOf,
+  refusal = null,
   onPaste,
   onDiscard,
 }: PhotoPickerModalProps) {
@@ -189,6 +192,11 @@ export function PhotoPickerModal({
             ))}
           </div>
         </div>
+      )}
+      {refusal !== null && (
+        <p className="photo-picker-refusal" role="alert">
+          {refusal}
+        </p>
       )}
       <footer className="photo-picker-footer">
         <span className="photo-picker-hint">{t("photoPicker.hint")}</span>

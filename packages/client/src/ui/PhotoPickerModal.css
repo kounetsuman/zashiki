@@ -114,6 +114,14 @@
   color: var(--modal-text-dim);
 }
 
+.photo-picker-refusal {
+  flex: none;
+  margin: 0;
+  padding: 8px 14px;
+  border-top: 1px solid var(--modal-border);
+  color: #e88;
+}
+
 .photo-picker-footer {
   display: flex;
   flex: none;

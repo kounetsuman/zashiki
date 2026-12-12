@@ -420,6 +420,7 @@ export function App({
     accountLimits: rawAccountLimits,
     memo,
     photoDeliveries,
+    photoRefusal,
     notifications,
     sessionToasts,
     account,
@@ -2008,7 +2009,9 @@ export function App({
                 terminal,
               )
             }
+            refusal={photoRefusal}
             onPaste={(cockpitTerminalId) => {
+              store.clearPhotoRefusal();
               control.send({
                 t: "photos.paste",
                 deliveryId: waitingPhotos.deliveryId,
