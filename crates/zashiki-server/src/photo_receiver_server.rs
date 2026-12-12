@@ -335,6 +335,12 @@ struct Running {
     task: tokio::task::JoinHandle<()>,
 }
 
+/// Returns once the listening socket is closed, so the same port can be bound again at once.
+async fn close_receiver(running: Running) {
+    running.task.abort();
+    let _ = running.task.await;
+}
+
 /// Keeps the receiver open exactly while `photoReceiver` is on and the Mac has a Tailscale address,
 /// listening on that address only, and reopens it when the address or the token changes.
 pub fn spawn_photo_receiver(
@@ -391,8 +397,9 @@ pub fn spawn_photo_receiver(
             if !unchanged {
                 *accepting.write().unwrap_or_else(|e| e.into_inner()) = None;
                 if let Some(r) = running.take() {
-                    r.task.abort();
-                    tracing::info!("photo receiver: {}:{port} を閉じました", r.address);
+                    let address = r.address;
+                    close_receiver(r).await;
+                    tracing::info!("photo receiver: {address}:{port} を閉じました");
                 }
                 if let Some((address, token)) = wanted {
                     match tokio::net::TcpListener::bind((address, port)).await {
@@ -902,6 +909,19 @@ mod tests {
 
         state.sessions.shutdown_all().await;
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_closed_receiver_frees_its_port_for_the_next_listener_at_once() {
+        let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let task = tokio::spawn(async move {
+            let _ = axum::serve(listener, axum::Router::new().into_make_service()).await;
+        });
+        tokio::task::yield_now().await;
+
+        close_receiver(Running { address: Ipv4Addr::LOCALHOST, token: String::new(), task }).await;
+        assert!(tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await.is_ok());
     }
 
     #[test]
