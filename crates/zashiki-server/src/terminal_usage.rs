@@ -61,10 +61,9 @@ impl UsageLog {
     pub fn score(&self, now_ms: u64) -> f64 {
         self.entries
             .iter()
-            .map(|(kind, minute)| {
-                let age = now_ms.saturating_sub(minute * MINUTE_MS) as f64;
-                kind.weight() * 0.5_f64.powf(age / HALF_LIFE_MS as f64)
-            })
+            .map(|(kind, minute)| (kind, now_ms.saturating_sub(minute * MINUTE_MS)))
+            .filter(|(_, age)| *age <= FORGET_AFTER_MS)
+            .map(|(kind, age)| kind.weight() * 0.5_f64.powf(age as f64 / HALF_LIFE_MS as f64))
             .sum()
     }
 }
@@ -130,6 +129,12 @@ mod tests {
     fn uses_older_than_a_day_are_forgotten() {
         let old = log(&[(UsageKind::Send, NOW - FORGET_AFTER_MS - MINUTE_MS), (UsageKind::Focus, NOW)]);
         assert_eq!(old.score(NOW), 1.0);
+    }
+
+    #[test]
+    fn a_terminal_left_alone_for_a_day_scores_nothing() {
+        let once = log(&[(UsageKind::Send, NOW)]);
+        assert_eq!(once.score(NOW + FORGET_AFTER_MS + MINUTE_MS), 0.0);
     }
 
     #[test]
