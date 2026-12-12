@@ -335,6 +335,17 @@ struct Running {
     task: tokio::task::JoinHandle<()>,
 }
 
+/// Renews the token when asked, and keeps retrying after a failure: until a renewal succeeds, the
+/// returned problem keeps the receiver closed so the token that may have been seen stops working.
+fn renew_token_if_asked(path: &Path, requested: bool, problem: Option<String>) -> Option<String> {
+    if !requested && problem.is_none() {
+        return None;
+    }
+    renew_receiver_token(path)
+        .err()
+        .map(|e| format!("合言葉を作り直せなかったので受け取りを止めています（{}）: {e}", path.display()))
+}
+
 /// Returns once the listening socket is closed, so the same port can be bound again at once.
 async fn close_receiver(running: Running) {
     running.task.abort();
@@ -354,12 +365,10 @@ pub fn spawn_photo_receiver(
     tokio::spawn(async move {
         let mut running: Option<Running> = None;
         let mut last_problem: Option<String> = None;
+        let mut renewal_problem: Option<String> = None;
         loop {
-            if hub.take_photo_token_renewal() {
-                if let Err(e) = renew_receiver_token(&token_path) {
-                    tracing::warn!("photo receiver: 合言葉を作り直せませんでした（{}）: {e}", token_path.display());
-                }
-            }
+            let renewal_requested = hub.take_photo_token_renewal();
+            renewal_problem = renew_token_if_asked(&token_path, renewal_requested, renewal_problem);
             let enabled = hub.photo_receiver_enabled();
             if !enabled {
                 last_problem = None;
@@ -367,6 +376,7 @@ pub fn spawn_photo_receiver(
             let mut status = if enabled { PhotoReceiverState::Failed } else { PhotoReceiverState::Off };
             let wanted = if enabled {
                 match rules::tailscale_address(interface_ipv4s().iter().map(|(n, ip)| (n.as_str(), *ip))) {
+                    Some(_) if renewal_problem.is_some() => Err(renewal_problem.clone().unwrap_or_default()),
                     Some(address) => match receiver_token(&token_path) {
                         Ok(token) => Ok(Some((address, token))),
                         Err(e) => Err(format!("合言葉を用意できませんでした（{}）: {e}", token_path.display())),
@@ -909,6 +919,25 @@ mod tests {
 
         state.sessions.shutdown_all().await;
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_failed_renewal_keeps_the_receiver_closed_and_is_retried_until_it_succeeds() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("photo-receiver.token");
+        let first = receiver_token(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+
+        let problem = renew_token_if_asked(&path, true, None);
+        assert!(problem.is_some());
+        let problem = renew_token_if_asked(&path, false, problem);
+        assert!(problem.is_some());
+
+        std::fs::remove_dir(&path).unwrap();
+        assert_eq!(renew_token_if_asked(&path, false, problem), None);
+        assert_ne!(receiver_token(&path).unwrap(), first);
+        assert_eq!(renew_token_if_asked(&path, false, None), None);
     }
 
     #[tokio::test]
