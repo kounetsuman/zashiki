@@ -125,7 +125,7 @@ async fn read_images(request: Request) -> Result<Vec<Vec<u8>>, Response> {
         let body = axum::body::to_bytes(request.into_body(), rules::MAX_IMAGE_BYTES)
             .await
             .map_err(|_| too_large())?;
-        return Ok(vec![body.to_vec()]);
+        return Ok(if body.is_empty() { Vec::new() } else { vec![body.to_vec()] });
     }
     let form_error = |e: axum::extract::multipart::MultipartError| {
         if e.status() == StatusCode::PAYLOAD_TOO_LARGE {
@@ -408,6 +408,14 @@ mod tests {
         req.extensions_mut().insert(ConnectInfo("100.101.5.12:5000".parse::<SocketAddr>().unwrap()));
         let res = router(state(&dir)).oneshot(req).await.unwrap();
         assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+        assert!(!dir.exists());
+    }
+
+    #[tokio::test]
+    async fn an_empty_body_is_reported_as_no_images() {
+        let dir = temp_dir("empty");
+        let status = send(state(&dir), "100.101.5.12:5000", Some("Bearer secret-token"), b"").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
         assert!(!dir.exists());
     }
 
