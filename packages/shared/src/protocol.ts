@@ -628,6 +628,17 @@ export const photosPasteNewSchema = z.object({
   org: z.string().min(1),
 });
 
+/** Turn the receiver for phone photos on or off (persisted to config.json). */
+export const configSetPhotoReceiverSchema = z.object({
+  t: z.literal("config.setPhotoReceiver"),
+  enabled: z.boolean(),
+});
+
+/** Replace the receiver's token, so a phone set up with the old one can no longer send. */
+export const photosRegenerateTokenSchema = z.object({
+  t: z.literal("photos.regenerateToken"),
+});
+
 /** Throw the photos of a delivery away without pasting them. */
 export const photosDiscardSchema = z.object({
   t: z.literal("photos.discard"),
@@ -669,6 +680,8 @@ export const clientMessageSchema = z.discriminatedUnion("t", [
   runtimeUpdateSchema,
   photosPasteSchema,
   photosPasteNewSchema,
+  configSetPhotoReceiverSchema,
+  photosRegenerateTokenSchema,
   photosDiscardSchema,
 ]);
 
@@ -829,6 +842,28 @@ export const photosSyncSchema = z.object({
   deliveries: z.array(photoDeliverySchema).default([]),
 });
 
+/** Where the receiver for phone photos stands. */
+export const PHOTO_RECEIVER_STATES = [
+  "off",
+  "no_tailscale",
+  "open",
+  "failed",
+] as const;
+export const photoReceiverStateSchema = z.enum(PHOTO_RECEIVER_STATES);
+export type PhotoReceiverState = z.infer<typeof photoReceiverStateSchema>;
+
+/**
+ * The receiver for phone photos, sent right after connecting and whenever it changes. `url` and
+ * `token` are what the phone's Shortcut needs, present only while it is open.
+ */
+export const photosReceiverSchema = z.object({
+  t: z.literal("photos.receiver"),
+  state: photoReceiverStateSchema,
+  url: z.string().optional(),
+  token: z.string().optional(),
+});
+export type PhotosReceiver = z.infer<typeof photosReceiverSchema>;
+
 /**
  * Whether zashiki's Claude Code integration is present in ~/.claude/settings.json. Sent right after
  * connecting and after each register/unregister. Drives the first-run wizard and the SETTINGS toggle.
@@ -928,6 +963,7 @@ export const serverMessageSchema = z.discriminatedUnion("t", [
   notificationsSyncSchema,
   memoSyncSchema,
   photosSyncSchema,
+  photosReceiverSchema,
   hooksStatusSchema,
   updateCheckResultSchema,
   updateStatusSchema,

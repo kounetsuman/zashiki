@@ -28,6 +28,7 @@ const RETAINED_SYNC_TYPES: ReadonlySet<ServerMessage["t"]> = new Set([
   "hooks.status",
   "memo.sync",
   "photos.sync",
+  "photos.receiver",
   "account.status",
 ] satisfies ServerMessage["t"][]);
 

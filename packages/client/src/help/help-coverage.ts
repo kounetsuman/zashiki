@@ -68,6 +68,12 @@ export const HELP_TOPIC_SOURCES: Readonly<Record<string, readonly string[]>> = {
     "ui/useOpenedFiles.ts",
   ],
   logs: ["ui/LogFilesField.tsx"],
+  "phone-photos": [
+    "ui/PhotoReceiverSettingsField.tsx",
+    "ui/PhotoPickerModal.tsx",
+    "lib/photo-picker.ts",
+    "lib/photo-receiver.ts",
+  ],
 };
 
 /** Whether a map entry (a file, or a directory when it ends with `/`) covers a client-relative path. */

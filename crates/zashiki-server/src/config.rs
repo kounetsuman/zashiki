@@ -266,6 +266,10 @@ pub fn write_config_memo_enabled(path: &Path, enabled: bool) -> std::io::Result<
     write_config_field(path, "memoEnabled", serde_json::Value::Bool(enabled))
 }
 
+pub fn write_config_photo_receiver(path: &Path, enabled: bool) -> std::io::Result<()> {
+    write_config_field(path, "photoReceiver", serde_json::Value::Bool(enabled))
+}
+
 pub fn write_config_editor(path: &Path, editor: &str) -> std::io::Result<()> {
     write_config_field(path, "editor", serde_json::Value::String(editor.to_string()))
 }
@@ -747,6 +751,19 @@ mod tests {
         assert!(!parse(json!({})).photo_receiver);
         assert!(parse(json!({"photoReceiver": true})).photo_receiver);
         assert!(!parse(json!({"photoReceiver": "yes"})).photo_receiver);
+    }
+
+    #[test]
+    fn write_config_photo_receiver_sets_and_preserves_other_fields() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        std::fs::write(&path, r#"{"language": "en"}"#).unwrap();
+        write_config_photo_receiver(&path, true).unwrap();
+        let c = read_config(&path);
+        assert!(c.photo_receiver);
+        assert_eq!(c.language, Some("en".into()));
+        write_config_photo_receiver(&path, false).unwrap();
+        assert!(!read_config(&path).photo_receiver);
     }
 
     #[test]

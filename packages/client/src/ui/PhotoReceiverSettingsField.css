@@ -1,0 +1,29 @@
+.photo-receiver-codes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-top: 8px;
+}
+
+.photo-receiver-code {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 200px;
+  margin: 0;
+}
+
+.photo-receiver-code figcaption {
+  font-size: 12px;
+  color: var(--modal-text-dim, #9a9a9a);
+}
+
+.photo-receiver-qr {
+  width: 200px;
+  height: 200px;
+  border-radius: 4px;
+}
+
+.photo-receiver-renew {
+  align-self: flex-start;
+}

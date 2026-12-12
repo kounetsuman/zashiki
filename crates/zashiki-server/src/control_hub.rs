@@ -33,6 +33,7 @@ struct HubState {
     memo: String,
     /// Phone photos waiting for a destination, delivered on connect and re-broadcast on any change.
     photos: crate::photo_inbox::PhotoInbox,
+    photo_receiver: ServerMessage,
     /// Presence of zashiki's integration in ~/.claude/settings.json, delivered on connect and after
     /// register/unregister. Defaults to "not registered" until the startup probe (runtime) sets it.
     hooks_status: RegistrationStatus,
@@ -130,6 +131,9 @@ pub struct ControlHub {
     /// temp file nor let a stale snapshot win the last write.
     notifications_persist: Mutex<()>,
     logs: OnceLock<Logs>,
+    /// Wakes the photo receiver's loop so a SETTINGS change takes effect at once.
+    photo_receiver_wake: tokio::sync::Notify,
+    photo_token_renewal: std::sync::atomic::AtomicBool,
 }
 
 /// How long a relaunch mark survives without claude being seen. Generous enough for a resume of a large
@@ -280,6 +284,11 @@ impl ControlHub {
                 snapshot,
                 memo: String::new(),
                 photos: Default::default(),
+                photo_receiver: ServerMessage::PhotosReceiver {
+                    state: Default::default(),
+                    url: None,
+                    token: None,
+                },
                 last_notification_at: 0,
                 account_limits: None,
                 hooks_status: RegistrationStatus::default(),
@@ -290,6 +299,8 @@ impl ControlHub {
             notifications_path: RwLock::new(None),
             notifications_persist: Mutex::new(()),
             logs: OnceLock::new(),
+            photo_receiver_wake: tokio::sync::Notify::new(),
+            photo_token_renewal: std::sync::atomic::AtomicBool::new(false),
         })
     }
 
@@ -379,8 +390,8 @@ impl ControlHub {
         self.tx.subscribe()
     }
 
-    /// The messages sent right after connecting (config.sync -> notifications.sync -> state.sync -> hooks.status -> memo.sync -> account.status -> runtime.info -> photos.sync).
-    pub(crate) fn connect_messages(&self) -> [ServerMessage; 8] {
+    /// The messages sent right after connecting (config.sync -> notifications.sync -> state.sync -> hooks.status -> memo.sync -> account.status -> runtime.info -> photos.sync -> photos.receiver).
+    pub(crate) fn connect_messages(&self) -> [ServerMessage; 9] {
         let state = self.inner.read().unwrap();
         [
             ServerMessage::ConfigSync {
@@ -413,6 +424,7 @@ impl ControlHub {
             ServerMessage::PhotosSync {
                 deliveries: state.photos.deliveries(),
             },
+            state.photo_receiver.clone(),
         ]
     }
 
@@ -796,6 +808,34 @@ impl ControlHub {
     /// Whether any org is set up, so a new Cockpit Terminal can be opened.
     pub fn has_orgs(&self) -> bool {
         !self.inner.read().unwrap().snapshot.orgs.is_empty()
+    }
+
+    /// Broadcasts where the photo receiver stands, when that has changed.
+    pub fn publish_photo_receiver(&self, status: ServerMessage) {
+        let mut state = self.inner.write().unwrap();
+        if state.photo_receiver != status {
+            state.photo_receiver = status.clone();
+            let _ = self.tx.send(status);
+        }
+    }
+
+    /// Asks the photo receiver's loop to look at its setting again now.
+    pub fn wake_photo_receiver(&self) {
+        self.photo_receiver_wake.notify_one();
+    }
+
+    pub async fn photo_receiver_woken(&self) {
+        self.photo_receiver_wake.notified().await;
+    }
+
+    /// Asks the photo receiver for a new token, made on its next look.
+    pub fn renew_photo_token(&self) {
+        self.photo_token_renewal.store(true, std::sync::atomic::Ordering::SeqCst);
+        self.wake_photo_receiver();
+    }
+
+    pub fn take_photo_token_renewal(&self) -> bool {
+        self.photo_token_renewal.swap(false, std::sync::atomic::Ordering::SeqCst)
     }
 
     /// Takes a waiting delivery out while it is pasted into a terminal still starting up; every
@@ -1245,6 +1285,7 @@ mod tests {
         assert!(matches!(msgs[5], ServerMessage::AccountStatus { .. }));
         assert!(matches!(msgs[6], ServerMessage::RuntimeInfo { .. }));
         assert!(matches!(msgs[7], ServerMessage::PhotosSync { .. }));
+        assert!(matches!(msgs[8], ServerMessage::PhotosReceiver { .. }));
     }
 
     #[test]

@@ -18,6 +18,7 @@ use secrecy::{ExposeSecret, SecretString};
 
 use crate::control_hub::ControlHub;
 use crate::photo_inbox::Pending;
+use crate::protocol::{PhotoReceiverState, ServerMessage};
 use crate::photo_receiver::{self as rules, Rejection};
 use crate::session_registry::SessionRegistry;
 use crate::terminal_usage::recommend;
@@ -323,10 +324,32 @@ fn receiver_token(path: &Path) -> std::io::Result<String> {
     Ok(token)
 }
 
+/// Replaces the receiver's token, so a phone set up with the old one can no longer send.
+fn renew_receiver_token(path: &Path) -> std::io::Result<()> {
+    crate::token::write_token_file(path, &crate::token::generate_token()?)
+}
+
 struct Running {
     address: Ipv4Addr,
     token: String,
     task: tokio::task::JoinHandle<()>,
+}
+
+/// Renews the token when asked, and keeps retrying after a failure: until a renewal succeeds, the
+/// returned problem keeps the receiver closed so the token that may have been seen stops working.
+fn renew_token_if_asked(path: &Path, requested: bool, problem: Option<String>) -> Option<String> {
+    if !requested && problem.is_none() {
+        return None;
+    }
+    renew_receiver_token(path)
+        .err()
+        .map(|e| format!("合言葉を作り直せなかったので受け取りを止めています（{}）: {e}", path.display()))
+}
+
+/// Returns once the listening socket is closed, so the same port can be bound again at once.
+async fn close_receiver(running: Running) {
+    running.task.abort();
+    let _ = running.task.await;
 }
 
 /// Keeps the receiver open exactly while `photoReceiver` is on and the Mac has a Tailscale address,
@@ -342,18 +365,26 @@ pub fn spawn_photo_receiver(
     tokio::spawn(async move {
         let mut running: Option<Running> = None;
         let mut last_problem: Option<String> = None;
+        let mut renewal_problem: Option<String> = None;
         loop {
+            let renewal_requested = hub.take_photo_token_renewal();
+            renewal_problem = renew_token_if_asked(&token_path, renewal_requested, renewal_problem);
             let enabled = hub.photo_receiver_enabled();
             if !enabled {
                 last_problem = None;
             }
+            let mut status = if enabled { PhotoReceiverState::Failed } else { PhotoReceiverState::Off };
             let wanted = if enabled {
                 match rules::tailscale_address(interface_ipv4s().iter().map(|(n, ip)| (n.as_str(), *ip))) {
+                    Some(_) if renewal_problem.is_some() => Err(renewal_problem.clone().unwrap_or_default()),
                     Some(address) => match receiver_token(&token_path) {
                         Ok(token) => Ok(Some((address, token))),
                         Err(e) => Err(format!("合言葉を用意できませんでした（{}）: {e}", token_path.display())),
                     },
-                    None => Err("Tailscale のアドレスが見つからないので受け取りを止めています".to_string()),
+                    None => {
+                        status = PhotoReceiverState::NoTailscale;
+                        Err("Tailscale のアドレスが見つからないので受け取りを止めています".to_string())
+                    }
                 }
             } else {
                 Ok(None)
@@ -376,8 +407,9 @@ pub fn spawn_photo_receiver(
             if !unchanged {
                 *accepting.write().unwrap_or_else(|e| e.into_inner()) = None;
                 if let Some(r) = running.take() {
-                    r.task.abort();
-                    tracing::info!("photo receiver: {}:{port} を閉じました", r.address);
+                    let address = r.address;
+                    close_receiver(r).await;
+                    tracing::info!("photo receiver: {address}:{port} を閉じました");
                 }
                 if let Some((address, token)) = wanted {
                     match tokio::net::TcpListener::bind((address, port)).await {
@@ -407,7 +439,18 @@ pub fn spawn_photo_receiver(
                     }
                 }
             }
-            tokio::time::sleep(CHECK_EVERY).await;
+            hub.publish_photo_receiver(match &running {
+                Some(r) => ServerMessage::PhotosReceiver {
+                    state: PhotoReceiverState::Open,
+                    url: Some(rules::receiver_url(r.address, port)),
+                    token: Some(r.token.clone()),
+                },
+                None => ServerMessage::PhotosReceiver { state: status, url: None, token: None },
+            });
+            tokio::select! {
+                () = tokio::time::sleep(CHECK_EVERY) => {}
+                () = hub.photo_receiver_woken() => {}
+            }
         }
     })
 }
@@ -596,7 +639,7 @@ mod tests {
     }
 
     fn only_delivery(state: &ReceiverState) -> crate::protocol::PhotoDelivery {
-        let [_, _, _, _, _, _, _, ServerMessage::PhotosSync { deliveries }] = state.hub.connect_messages() else {
+        let [_, _, _, _, _, _, _, ServerMessage::PhotosSync { deliveries }, _] = state.hub.connect_messages() else {
             unreachable!()
         };
         assert_eq!(deliveries.len(), 1);
@@ -876,6 +919,67 @@ mod tests {
 
         state.sessions.shutdown_all().await;
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_failed_renewal_keeps_the_receiver_closed_and_is_retried_until_it_succeeds() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("photo-receiver.token");
+        let first = receiver_token(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+
+        let problem = renew_token_if_asked(&path, true, None);
+        assert!(problem.is_some());
+        let problem = renew_token_if_asked(&path, false, problem);
+        assert!(problem.is_some());
+
+        std::fs::remove_dir(&path).unwrap();
+        assert_eq!(renew_token_if_asked(&path, false, problem), None);
+        assert_ne!(receiver_token(&path).unwrap(), first);
+        assert_eq!(renew_token_if_asked(&path, false, None), None);
+    }
+
+    #[tokio::test]
+    async fn a_closed_receiver_frees_its_port_for_the_next_listener_at_once() {
+        let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let task = tokio::spawn(async move {
+            let _ = axum::serve(listener, axum::Router::new().into_make_service()).await;
+        });
+        tokio::task::yield_now().await;
+
+        close_receiver(Running { address: Ipv4Addr::LOCALHOST, token: String::new(), task }).await;
+        assert!(tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await.is_ok());
+    }
+
+    #[test]
+    fn a_renewed_token_replaces_the_one_the_phone_was_set_up_with() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("photo-receiver.token");
+        let first = receiver_token(&path).unwrap();
+        assert_eq!(receiver_token(&path).unwrap(), first);
+        renew_receiver_token(&path).unwrap();
+        let second = receiver_token(&path).unwrap();
+        assert_ne!(second, first);
+        assert!(!second.is_empty());
+    }
+
+    #[test]
+    fn the_receiver_status_is_broadcast_only_when_it_changes() {
+        let dir = temp_dir("status");
+        let state = state(&dir);
+        let mut rx = state.hub.subscribe();
+        let open = ServerMessage::PhotosReceiver {
+            state: PhotoReceiverState::NoTailscale,
+            url: None,
+            token: None,
+        };
+        state.hub.publish_photo_receiver(open.clone());
+        state.hub.publish_photo_receiver(open.clone());
+        assert_eq!(rx.try_recv().unwrap(), open);
+        assert!(rx.try_recv().is_err());
+        assert_eq!(state.hub.connect_messages()[8], open);
     }
 }
 

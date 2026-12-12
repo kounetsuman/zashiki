@@ -2,6 +2,7 @@ import type {
   CockpitTerminalInfo,
   Notification,
   PhotoDelivery,
+  PhotosReceiver,
   ServerMessage,
   UsageLimits,
 } from "@zashiki/shared";
@@ -64,6 +65,8 @@ export interface AppState {
   memo: MemoBuffer;
   /** Phone photos waiting for the user to pick where to paste them, oldest first (photos.sync). */
   photoDeliveries: PhotoDelivery[];
+  /** The receiver for phone photos; null until the server has said. */
+  photoReceiver: PhotosReceiver | null;
   /** Why the last photo paste was refused, until the user tries again or the waiting photos change. */
   photoRefusal: string | null;
   /** In-app notifications. The server holds them and broadcasts the full set via notifications.sync. */
@@ -195,6 +198,7 @@ const INITIAL_STATE: AppState = {
   accountLimits: null,
   memo: EMPTY_MEMO,
   photoDeliveries: [],
+  photoReceiver: null,
   photoRefusal: null,
   notifications: [],
   sessionToasts: [],
@@ -319,6 +323,8 @@ export function createAppStore(deps: AppStoreDeps): AppStore {
       setState({ memo: syncMemo(state.memo, m.text) });
     } else if (m.t === "photos.sync") {
       setState({ photoDeliveries: m.deliveries, photoRefusal: null });
+    } else if (m.t === "photos.receiver") {
+      setState({ photoReceiver: m });
     } else if (m.t === "account.status") {
       // The reply that ends any in-flight account action, so the spinner stops here.
       setState({

@@ -401,6 +401,8 @@ describe("clientMessageSchema", () => {
       },
     ],
     [{ t: "photos.pasteNew", deliveryId: "0b6c-delivery", org: "acme" }],
+    [{ t: "config.setPhotoReceiver", enabled: true }],
+    [{ t: "photos.regenerateToken" }],
     [{ t: "photos.discard", deliveryId: "0b6c-delivery" }],
   ])("accepts: %j", (msg) => {
     expect(clientMessageSchema.parse(msg)).toEqual(msg);
@@ -601,6 +603,15 @@ describe("serverMessageSchema", () => {
             receivedAtMs: 1_700_000_000_000,
           },
         ],
+      },
+    ],
+    [{ t: "photos.receiver", state: "no_tailscale" }],
+    [
+      {
+        t: "photos.receiver",
+        state: "open",
+        url: "http://100.64.0.1:8890/api/photos",
+        token: "t",
       },
     ],
     [{ t: "account.status", loggedIn: true, email: "user@example.com" }],

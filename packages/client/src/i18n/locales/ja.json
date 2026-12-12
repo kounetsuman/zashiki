@@ -417,6 +417,7 @@
     "tabGeneral": "一般",
     "tabOrganizations": "組織",
     "tabNotifications": "アクティビティ",
+    "tabPhonePhotos": "iPhoneの写真",
     "tabClaudeCode": "Claude Code",
     "tabDeveloper": "開発モード",
     "fontSize": "ターミナルの文字サイズ",
@@ -786,6 +787,20 @@
       "quiet": "無出力 {{age}} (>{{min}}m)",
       "repeat": "末尾の同じ行が {{count}} 回続く: {{line}}"
     }
+  },
+  "photoReceiver": {
+    "enable": "iPhoneから写真を受け取る",
+    "state": {
+      "off": "iPhoneで共有した写真を、Cockpit Terminalの入力欄にそのまま貼ります。iPhoneとこのMacの両方でTailscaleが要ります。",
+      "no_tailscale": "このMacでTailscaleが動いていないので、まだ受け取れません。Tailscaleが動き出すと受け取りを始めます。",
+      "open": "{{url}} で受け取っています",
+      "failed": "受け取りを始められませんでした。詳しくはログにあります。"
+    },
+    "stepShortcut": "1. iPhoneのカメラで読み、ショートカット「zashikiに送る」を入れます。",
+    "stepSetup": "2. 写真を「zashikiに送る」で共有します。初回はコードを読むよう求められるので、これを読みます。",
+    "tokenHint": "2つ目のコードには、このMacのアドレスと合言葉が入っています。読んだ人は誰でもここへ写真を送れるので、人に見られたら合言葉を作り直してください。",
+    "renew": "合言葉を作り直す",
+    "renewConfirm": "もう一度押すと作り直します。iPhoneの準備もやり直しになります。"
   },
   "photoPicker": {
     "title_one": "スマホの写真{{count}}枚を貼る",
