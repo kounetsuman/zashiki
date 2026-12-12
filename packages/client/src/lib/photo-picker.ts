@@ -35,29 +35,31 @@ export function pickerGroups(
     : groups;
 }
 
-/** What the user has chosen, by identity, so it stays put when columns or rows come and go. */
+/**
+ * What the user has chosen, by identity, so it stays put when columns or rows come and go. A null
+ * terminal is the row under each column's terminals that opens a new Cockpit Terminal.
+ */
 export interface PickerChoice {
   groupKey: string;
-  cockpitTerminalId: string;
+  cockpitTerminalId: string | null;
 }
 
 export function groupKey(group: PickerGroup): string {
   return group.kind === "org" ? `org:${group.org}` : group.kind;
 }
 
-/** The choice at a position, or null when the position has no terminal. */
+/** The choice at a position, or null when there is no column to choose in. */
 export function choiceAt(
   groups: readonly PickerGroup[],
   selection: PickerSelection,
 ): PickerChoice | null {
   const group = groups[selection.group];
-  const terminal = group?.terminals[selection.row];
-  return group === undefined || terminal === undefined
-    ? null
-    : {
-        groupKey: groupKey(group),
-        cockpitTerminalId: terminal.cockpitTerminalId,
-      };
+  if (group === undefined) return null;
+  return {
+    groupKey: groupKey(group),
+    cockpitTerminalId:
+      group.terminals[selection.row]?.cockpitTerminalId ?? null,
+  };
 }
 
 /**
@@ -71,10 +73,13 @@ export function locateChoice(
   if (choice === null) return clampSelection(groups, { group: 0, row: 0 });
   const group = groups.findIndex((g) => groupKey(g) === choice.groupKey);
   if (group === -1) return clampSelection(groups, { group: 0, row: 0 });
-  const row = groups[group]?.terminals.findIndex(
+  const terminals = groups[group]?.terminals ?? [];
+  if (choice.cockpitTerminalId === null)
+    return { group, row: terminals.length };
+  const row = terminals.findIndex(
     (t) => t.cockpitTerminalId === choice.cockpitTerminalId,
   );
-  return { group, row: row === undefined || row === -1 ? 0 : row };
+  return { group, row: row === -1 ? 0 : row };
 }
 
 /** Keeps a selection inside the columns after they change under it. */
@@ -83,8 +88,8 @@ export function clampSelection(
   selection: PickerSelection,
 ): PickerSelection {
   const group = Math.min(selection.group, Math.max(groups.length - 1, 0));
-  const rows = groups[group]?.terminals.length ?? 0;
-  return { group, row: Math.min(selection.row, Math.max(rows - 1, 0)) };
+  const newTerminalRow = groups[group]?.terminals.length ?? 0;
+  return { group, row: Math.min(selection.row, newTerminalRow) };
 }
 
 /** Moves within the shown column, stopping at its ends. */
@@ -119,4 +124,28 @@ export function selectedTerminal(
   selection: PickerSelection,
 ): CockpitTerminalInfo | null {
   return groups[selection.group]?.terminals[selection.row] ?? null;
+}
+
+/** Whether the selection is on the row that opens a new Cockpit Terminal. */
+export function isNewTerminalRow(
+  groups: readonly PickerGroup[],
+  selection: PickerSelection,
+): boolean {
+  return selection.row === (groups[selection.group]?.terminals.length ?? 0);
+}
+
+/**
+ * The org a new Cockpit Terminal opens in until the user picks one: the shown org column's own org,
+ * or in the recommended column the org of the selected (else the first) recommendation.
+ */
+export function newTerminalOrg(
+  groups: readonly PickerGroup[],
+  selection: PickerSelection,
+  orgs: readonly string[],
+): string | null {
+  const group = groups[selection.group];
+  if (group?.kind === "org") return group.org;
+  const terminal =
+    group?.terminals[selection.row] ?? group?.terminals[0] ?? null;
+  return terminal?.org ?? orgs[0] ?? null;
 }

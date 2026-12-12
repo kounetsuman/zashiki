@@ -45,6 +45,7 @@ function open(
   terminals: CockpitTerminalInfo[] = TERMINALS,
 ) {
   const onPaste = vi.fn();
+  const onPasteNew = vi.fn();
   const onDiscard = vi.fn();
   const picker = (cockpitTerminals: CockpitTerminalInfo[]) => (
     <PhotoPickerModal
@@ -56,12 +57,14 @@ function open(
       orgAliases={{ beta: "Beta Inc" }}
       titleOf={(t) => t.title ?? t.name}
       onPaste={onPaste}
+      onPasteNew={onPasteNew}
       onDiscard={onDiscard}
     />
   );
   const { rerender } = render(picker(terminals));
   return {
     onPaste,
+    onPasteNew,
     onDiscard,
     list: screen.getByRole("listbox"),
     update: (next: CockpitTerminalInfo[]) => rerender(picker(next)),
@@ -73,7 +76,14 @@ const thumbnails = () => [
 ];
 
 const optionTitles = () =>
-  screen.getAllByRole("option").map((o) => o.textContent);
+  [
+    ...document.querySelectorAll(
+      ".photo-picker-terminal:not(.photo-picker-new)",
+    ),
+  ].map((o) => o.textContent);
+
+const newTerminalRow = () =>
+  document.querySelector<HTMLElement>(".photo-picker-new");
 
 describe("PhotoPickerModal", () => {
   it("shows a thumbnail per photo and opens on the first recommendation, so Enter alone pastes there", async () => {
@@ -154,10 +164,44 @@ describe("PhotoPickerModal", () => {
         titleOf={(t) => t.name}
         refusal="closed"
         onPaste={vi.fn()}
+        onPasteNew={vi.fn()}
         onDiscard={vi.fn()}
       />,
     );
     expect(screen.getByRole("alert").textContent).toBe("closed");
+  });
+
+  it("opens a new terminal in the shown org from the row under its terminals", () => {
+    const { onPaste, onPasteNew, list } = open();
+    fireEvent.keyDown(list, { key: "ArrowRight" });
+    fireEvent.keyDown(list, { key: "ArrowDown" });
+    fireEvent.keyDown(list, { key: "ArrowDown" });
+    expect(newTerminalRow()?.getAttribute("aria-selected")).toBe("true");
+    fireEvent.keyDown(list, { key: "Enter" });
+    expect(onPasteNew).toHaveBeenCalledWith("acme");
+    expect(onPaste).not.toHaveBeenCalled();
+  });
+
+  it("opens the new terminal in the org picked from the dropdown, which keeps its own arrow keys", () => {
+    const { onPasteNew } = open();
+    const row = newTerminalRow();
+    if (row === null) throw new Error("no new terminal row");
+    fireEvent.click(row);
+    const select = screen.getByRole("combobox");
+    expect((select as HTMLSelectElement).value).toBe("beta");
+    fireEvent.change(select, { target: { value: "acme" } });
+    fireEvent.keyDown(select, { key: "ArrowUp" });
+    expect(row.getAttribute("aria-selected")).toBe("true");
+    fireEvent.keyDown(select, { key: "Enter" });
+    expect(onPasteNew).toHaveBeenCalledWith("acme");
+  });
+
+  it("offers only a new terminal, in the first org, when none is open", () => {
+    const { onPasteNew, list } = open({ recommended: [] }, []);
+    expect(optionTitles()).toEqual([]);
+    expect(screen.queryAllByRole("button", { pressed: true })).toEqual([]);
+    fireEvent.keyDown(list, { key: "Enter" });
+    expect(onPasteNew).toHaveBeenCalledWith("acme");
   });
 
   it("throws the photos away when closed", () => {

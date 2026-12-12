@@ -31,6 +31,7 @@ import {
 const PHOTO_REFUSALS: Record<string, string> = {
   photos_terminal_gone: "photoPicker.terminalGone",
   photos_paste_failed: "photoPicker.pasteFailed",
+  photos_unknown_org: "photoPicker.unknownOrg",
 };
 
 const REQUEST_ANSWERS: Record<string, string> = {

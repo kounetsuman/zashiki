@@ -233,6 +233,7 @@ export {
   type PhotoDelivery,
   photoDeliverySchema,
   photosDiscardSchema,
+  photosPasteNewSchema,
   photosPasteSchema,
   photosSyncSchema,
   type RuntimeInfoMessage,

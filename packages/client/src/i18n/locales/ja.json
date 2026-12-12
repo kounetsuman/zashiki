@@ -793,12 +793,14 @@
     "recommended": "おすすめ",
     "orgs": "貼り先",
     "terminals": "Cockpit Terminal",
-    "noTerminal": "開いているCockpit Terminalがありません。",
+    "newTerminal": "＋ 新しいCockpit Terminalを開く",
+    "newTerminalOrg": "新しいCockpit Terminalのorg",
     "moreImages": "+{{count}}",
     "hint": "↑↓ 選ぶ・←→ 列を移る・Enter 貼る",
     "discard": "捨てる",
     "paste": "貼る",
     "terminalGone": "そのCockpit Terminalは閉じられました。別のものを選んでください。",
-    "pasteFailed": "写真を貼れませんでした。スマホからもう一度送ってください。"
+    "pasteFailed": "写真を貼れませんでした。スマホからもう一度送ってください。",
+    "unknownOrg": "そのorgは設定にありません。別のorgを選んでください。"
   }
 }

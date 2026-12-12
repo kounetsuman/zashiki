@@ -5,9 +5,11 @@ import { useTranslation } from "react-i18next";
 
 import {
   choiceAt,
+  isNewTerminalRow,
   locateChoice,
   moveGroup,
   moveRow,
+  newTerminalOrg,
   type PickerChoice,
   type PickerGroup,
   type PickerSelection,
@@ -30,13 +32,16 @@ export interface PhotoPickerModalProps {
   /** Why the last paste was refused, shown until the next try. */
   refusal?: string | null;
   onPaste(cockpitTerminalId: string): void;
+  /** Opens a new Cockpit Terminal in the org and pastes there once Claude Code is ready. */
+  onPasteNew(org: string): void;
   onDiscard(): void;
 }
 
 /**
  * Asks where photos sent from the phone go: the recommended Cockpit Terminals and each org's on the
- * left, the chosen column's terminals on the right. It opens on the first recommendation, so Enter
- * alone pastes there. Closing it throws the photos away.
+ * left, the chosen column's terminals on the right, under them a row that opens a new terminal in an
+ * org picked in place. It opens on the first recommendation, so Enter alone pastes there. Closing it
+ * throws the photos away.
  */
 export function PhotoPickerModal({
   delivery,
@@ -48,6 +53,7 @@ export function PhotoPickerModal({
   titleOf,
   refusal = null,
   onPaste,
+  onPasteNew,
   onDiscard,
 }: PhotoPickerModalProps) {
   const { t } = useTranslation();
@@ -58,6 +64,9 @@ export function PhotoPickerModal({
   const [choice, setChoice] = useState<PickerChoice | null>(null);
   const selection = locateChoice(groups, choice);
   const target = selectedTerminal(groups, selection);
+  const onNewRow = isNewTerminalRow(groups, selection);
+  const [pickedOrg, setPickedOrg] = useState<string | null>(null);
+  const newOrg = pickedOrg ?? newTerminalOrg(groups, selection, orgs);
   const setSelection = (next: PickerSelection): void =>
     setChoice(choiceAt(groups, next));
 
@@ -70,10 +79,13 @@ export function PhotoPickerModal({
 
   const paste = () => {
     if (target !== null) onPaste(target.cockpitTerminalId);
+    else if (onNewRow && newOrg !== null) onPasteNew(newOrg);
   };
 
   const onListKey = (e: React.KeyboardEvent): void => {
     if (e.nativeEvent.isComposing) return;
+    // The org dropdown keeps its own arrow keys; Enter there still pastes.
+    if (e.target !== e.currentTarget && e.key !== "Enter") return;
     const moves: Record<string, () => PickerSelection> = {
       ArrowUp: () => moveRow(groups, selection, -1),
       ArrowDown: () => moveRow(groups, selection, 1),
@@ -123,10 +135,8 @@ export function PhotoPickerModal({
           </span>
         )}
       </div>
-      {groups.length === 0 ? (
-        <p className="photo-picker-empty">{t("photoPicker.noTerminal")}</p>
-      ) : (
-        <div className="photo-picker-columns">
+      <div className="photo-picker-columns">
+        {groups.length > 0 && (
           <nav
             className="photo-picker-groups"
             aria-label={t("photoPicker.orgs")}
@@ -155,44 +165,82 @@ export function PhotoPickerModal({
               </button>
             ))}
           </nav>
+        )}
+        <div
+          ref={listRef}
+          className="photo-picker-terminals"
+          role="listbox"
+          tabIndex={0}
+          aria-label={t("photoPicker.terminals")}
+          aria-activedescendant={
+            target === null ? NEW_TERMINAL_OPTION_ID : optionId(target)
+          }
+          onKeyDown={onListKey}
+        >
+          {shownGroup?.terminals.map((terminal, row) => (
+            // biome-ignore lint/a11y/useKeyWithClickEvents: the listbox handles the keys for its options
+            <div
+              key={terminal.cockpitTerminalId}
+              id={optionId(terminal)}
+              role="option"
+              tabIndex={-1}
+              aria-selected={row === selection.row}
+              className="photo-picker-terminal"
+              onClick={() => setSelection({ group: selection.group, row })}
+              onDoubleClick={() => onPaste(terminal.cockpitTerminalId)}
+            >
+              <span
+                className="photo-picker-dot"
+                style={{
+                  background: resolveOrgColor(terminal.org, orgColors),
+                }}
+                aria-hidden="true"
+              />
+              <span className="photo-picker-terminal-title">
+                {titleOf(terminal)}
+              </span>
+            </div>
+          ))}
+          {/* biome-ignore lint/a11y/useKeyWithClickEvents: the listbox handles the keys for its options */}
           <div
-            ref={listRef}
-            className="photo-picker-terminals"
-            role="listbox"
-            tabIndex={0}
-            aria-label={t("photoPicker.terminals")}
-            aria-activedescendant={
-              target === null ? undefined : optionId(target)
+            id={NEW_TERMINAL_OPTION_ID}
+            role="option"
+            tabIndex={-1}
+            aria-selected={onNewRow}
+            className="photo-picker-terminal photo-picker-new"
+            onClick={() =>
+              setSelection({
+                group: selection.group,
+                row: shownGroup?.terminals.length ?? 0,
+              })
             }
-            onKeyDown={onListKey}
           >
-            {shownGroup?.terminals.map((terminal, row) => (
-              // biome-ignore lint/a11y/useKeyWithClickEvents: the listbox handles the keys for its options
-              <div
-                key={terminal.cockpitTerminalId}
-                id={optionId(terminal)}
-                role="option"
-                tabIndex={-1}
-                aria-selected={row === selection.row}
-                className="photo-picker-terminal"
-                onClick={() => setSelection({ group: selection.group, row })}
-                onDoubleClick={() => onPaste(terminal.cockpitTerminalId)}
-              >
-                <span
-                  className="photo-picker-dot"
-                  style={{
-                    background: resolveOrgColor(terminal.org, orgColors),
-                  }}
-                  aria-hidden="true"
-                />
-                <span className="photo-picker-terminal-title">
-                  {titleOf(terminal)}
-                </span>
-              </div>
-            ))}
+            <span className="photo-picker-new-label">
+              {t("photoPicker.newTerminal")}
+            </span>
+            {newOrg !== null && (
+              <span
+                className="photo-picker-dot"
+                style={{ background: resolveOrgColor(newOrg, orgColors) }}
+                aria-hidden="true"
+              />
+            )}
+            <select
+              className="photo-picker-org-select"
+              aria-label={t("photoPicker.newTerminalOrg")}
+              value={newOrg ?? ""}
+              disabled={orgs.length === 0}
+              onChange={(e) => setPickedOrg(e.target.value)}
+            >
+              {orgs.map((org) => (
+                <option key={org} value={org}>
+                  {resolveOrgName(org, orgAliases)}
+                </option>
+              ))}
+            </select>
           </div>
         </div>
-      )}
+      </div>
       {refusal !== null && (
         <p className="photo-picker-refusal" role="alert">
           {refusal}
@@ -210,7 +258,7 @@ export function PhotoPickerModal({
         <button
           type="button"
           className="photo-picker-button photo-picker-paste"
-          disabled={target === null}
+          disabled={target === null && newOrg === null}
           onClick={paste}
         >
           {t("photoPicker.paste")}
@@ -219,6 +267,8 @@ export function PhotoPickerModal({
     </Modal>
   );
 }
+
+const NEW_TERMINAL_OPTION_ID = "photo-picker-new-terminal";
 
 function optionId(terminal: CockpitTerminalInfo): string {
   return `photo-picker-${terminal.cockpitTerminalId}`;

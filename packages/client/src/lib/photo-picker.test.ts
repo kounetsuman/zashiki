@@ -4,9 +4,11 @@ import { describe, expect, it } from "vitest";
 import {
   choiceAt,
   clampSelection,
+  isNewTerminalRow,
   locateChoice,
   moveGroup,
   moveRow,
+  newTerminalOrg,
   type PickerGroup,
   pickerGroups,
   selectedTerminal,
@@ -75,12 +77,16 @@ describe("moving the selection", () => {
     ["b1"],
   );
 
-  it("moves within a column and stops at its ends", () => {
+  it("moves within a column and stops at its ends, the last row being the one that opens a new terminal", () => {
     const start = { group: 1, row: 0 };
     expect(moveRow(groups, start, 1)).toEqual({ group: 1, row: 1 });
     expect(moveRow(groups, { group: 1, row: 1 }, 1)).toEqual({
       group: 1,
-      row: 1,
+      row: 2,
+    });
+    expect(moveRow(groups, { group: 1, row: 2 }, 1)).toEqual({
+      group: 1,
+      row: 2,
     });
     expect(moveRow(groups, start, -1)).toEqual(start);
   });
@@ -105,17 +111,49 @@ describe("moving the selection", () => {
       selectedTerminal(groups, { group: 1, row: 1 })?.cockpitTerminalId,
     ).toBe("a2");
     expect(selectedTerminal([], { group: 0, row: 0 })).toBeNull();
+    expect(selectedTerminal(groups, { group: 1, row: 2 })).toBeNull();
+  });
+
+  it("knows the row that opens a new terminal, which is the only row when no terminal is open", () => {
+    expect(isNewTerminalRow(groups, { group: 1, row: 1 })).toBe(false);
+    expect(isNewTerminalRow(groups, { group: 1, row: 2 })).toBe(true);
+    expect(isNewTerminalRow([], { group: 0, row: 0 })).toBe(true);
   });
 
   it("stays inside the columns when they shrink", () => {
     expect(clampSelection(groups, { group: 9, row: 9 })).toEqual({
       group: 2,
-      row: 0,
+      row: 1,
     });
     expect(clampSelection([], { group: 3, row: 2 })).toEqual({
       group: 0,
       row: 0,
     });
+  });
+});
+
+describe("the org a new terminal opens in", () => {
+  const groups = pickerGroups(
+    [terminal("a1", "acme"), terminal("b1", "beta"), terminal("b2", "beta")],
+    ["acme", "beta"],
+    ["b2", "a1"],
+  );
+
+  it("is the shown org column's org", () => {
+    expect(newTerminalOrg(groups, { group: 1, row: 1 }, ["acme", "beta"])).toBe(
+      "acme",
+    );
+  });
+
+  it("in the recommended column, is the selected recommendation's org, or the first one's on the new row", () => {
+    const orgs = ["acme", "beta"];
+    expect(newTerminalOrg(groups, { group: 0, row: 1 }, orgs)).toBe("acme");
+    expect(newTerminalOrg(groups, { group: 0, row: 2 }, orgs)).toBe("beta");
+  });
+
+  it("is the first org when no terminal is open", () => {
+    expect(newTerminalOrg([], { group: 0, row: 0 }, ["acme"])).toBe("acme");
+    expect(newTerminalOrg([], { group: 0, row: 0 }, [])).toBeNull();
   });
 });
 
@@ -169,6 +207,18 @@ describe("keeping the choice when the columns change", () => {
     expect(locateChoice(withoutC2, choice)).toEqual({ group: 1, row: 0 });
     const withoutGamma = pickerGroups([terminal("a1", "acme")], ["acme"], []);
     expect(locateChoice(withoutGamma, choice)).toEqual({ group: 0, row: 0 });
+  });
+
+  it("stays on the row that opens a new terminal when terminals come and go above it", () => {
+    const choice = choiceAt(before, { group: 2, row: 2 });
+    expect(choice?.cockpitTerminalId).toBeNull();
+    const after = pickerGroups(
+      [terminal("a1", "acme"), terminal("c1", "gamma")],
+      ["acme", "gamma"],
+      [],
+    );
+    expect(isNewTerminalRow(after, locateChoice(after, choice))).toBe(true);
+    expect(locateChoice(after, choice).group).toBe(1);
   });
 
   it("starts at the first terminal before anything is chosen", () => {

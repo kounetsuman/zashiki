@@ -400,6 +400,7 @@ describe("clientMessageSchema", () => {
         cockpitTerminalId: "8a1c3f8e-7d0b-4d0a-9b9e-2f3c4d5e6f70",
       },
     ],
+    [{ t: "photos.pasteNew", deliveryId: "0b6c-delivery", org: "acme" }],
     [{ t: "photos.discard", deliveryId: "0b6c-delivery" }],
   ])("accepts: %j", (msg) => {
     expect(clientMessageSchema.parse(msg)).toEqual(msg);

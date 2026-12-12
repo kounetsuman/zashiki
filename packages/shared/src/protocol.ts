@@ -621,6 +621,13 @@ export const photosPasteSchema = z.object({
   cockpitTerminalId: cockpitTerminalIdSchema,
 });
 
+/** Open a new Cockpit Terminal in an org and paste the photos of a delivery once Claude Code is ready. */
+export const photosPasteNewSchema = z.object({
+  t: z.literal("photos.pasteNew"),
+  deliveryId: z.string().min(1),
+  org: z.string().min(1),
+});
+
 /** Throw the photos of a delivery away without pasting them. */
 export const photosDiscardSchema = z.object({
   t: z.literal("photos.discard"),
@@ -661,6 +668,7 @@ export const clientMessageSchema = z.discriminatedUnion("t", [
   runtimeQuerySchema,
   runtimeUpdateSchema,
   photosPasteSchema,
+  photosPasteNewSchema,
   photosDiscardSchema,
 ]);
 
