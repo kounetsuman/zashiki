@@ -2,7 +2,7 @@
 
 # zashiki (座敷)
 
-zashiki is an AI cockpit that orchestrates Claude Code on one screen, with best-in-class UI/UX.
+Running several Claude Codes at once? Stop tab-hopping to find which one is waiting. zashiki is an AI cockpit that puts every session on one screen and pings you the moment one needs you.
 
 [![CI](https://github.com/kounetsuman/zashiki/actions/workflows/ci.yml/badge.svg)](https://github.com/kounetsuman/zashiki/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
