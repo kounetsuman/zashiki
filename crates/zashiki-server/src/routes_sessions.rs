@@ -362,6 +362,44 @@ pub(crate) async fn session_link_favicon(
     res
 }
 
+#[derive(Deserialize)]
+pub(crate) struct PhotoImageQuery {
+    delivery: String,
+    index: usize,
+}
+
+/// `GET /api/photos/image?delivery=&index=` for `<img>`: one image of phone photos waiting for a
+/// destination, shown in the dialog that picks it.
+pub(crate) async fn photo_image(
+    State(state): State<AppState>,
+    Query(query): Query<PhotoImageQuery>,
+) -> Response {
+    let image = state
+        .control
+        .as_ref()
+        .and_then(|control| control.hub.photo_image(&query.delivery, query.index));
+    let found = match image {
+        Some(path) => {
+            let media_type = crate::media_type::media_type_for(&path.to_string_lossy());
+            tokio::fs::read(&path).await.ok().zip(media_type)
+        }
+        None => None,
+    };
+    let mut res = match found {
+        Some((bytes, media_type)) => {
+            let mut res = bytes.into_response();
+            if let Ok(content_type) = HeaderValue::from_str(media_type.mime().as_ref()) {
+                res.headers_mut().insert(header::CONTENT_TYPE, content_type);
+            }
+            res.headers_mut().insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(MEDIA_CSP));
+            res
+        }
+        None => json_error(StatusCode::NOT_FOUND, "no such photo"),
+    };
+    res.headers_mut().insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    res
+}
+
 // ---- session save/restore REST wiring (owned registry + in-process HTTP) ----
 
 #[cfg(test)]
@@ -1169,6 +1207,37 @@ mod sessions_persist_rest_tests {
         .await;
         assert_eq!(other_origin, StatusCode::NOT_FOUND);
         sessions.shutdown_all().await;
+    }
+
+    #[tokio::test]
+    async fn a_waiting_photo_is_served_as_an_inert_image_by_delivery_and_position() {
+        let dir = tempfile::tempdir().unwrap();
+        let image = dir.path().join("a.jpg");
+        std::fs::write(&image, b"JPEGBYTES").unwrap();
+        let control = services(Arc::new(SessionRegistry::new()));
+        let delivery = control.hub.add_photos(vec![image], vec![], 1);
+        let app = build_router(ServerConfig {
+            expected_token: Some(secrecy::SecretString::new("t".to_string())),
+            control: Some(control),
+            ..Default::default()
+        });
+
+        let req = HttpRequest::builder()
+            .uri(format!("/api/photos/image?delivery={delivery}&index=0&token=t"))
+            .header("host", OK_HOST)
+            .body(Body::empty())
+            .unwrap();
+        let resp = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(resp.headers()[axum::http::header::CONTENT_TYPE], "image/jpeg");
+        assert_eq!(resp.headers()[axum::http::header::CONTENT_SECURITY_POLICY], crate::media_type::MEDIA_CSP);
+        let bytes = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(&bytes[..], b"JPEGBYTES");
+
+        let past_the_end = format!("/api/photos/image?delivery={delivery}&index=1");
+        assert_eq!(send(app.clone(), "GET", &past_the_end, "").await.0, StatusCode::NOT_FOUND);
+        let unknown = "/api/photos/image?delivery=unknown&index=0";
+        assert_eq!(send(app, "GET", unknown, "").await.0, StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]

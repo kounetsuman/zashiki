@@ -106,16 +106,6 @@ pub fn tailscale_address<'a>(
         .map(|(_, ip)| ip)
 }
 
-/// The Cockpit Terminal typed into most recently; one never typed into ranks by when it started.
-pub fn pick_target<'a>(
-    terminals: impl IntoIterator<Item = (&'a str, Option<u64>, u64)>,
-) -> Option<&'a str> {
-    terminals
-        .into_iter()
-        .max_by_key(|(_, last_keystroke, spawned_at)| (last_keystroke.is_some(), last_keystroke.unwrap_or(*spawned_at)))
-        .map(|(id, ..)| id)
-}
-
 /// What is written to the terminal: the image paths separated by spaces, inside bracketed-paste markers
 /// when the program has turned that mode on (Claude Code attaches a pasted image path as `[Image #n]`).
 /// A space ends it so the next thing typed starts a new word; nothing presses Enter.
@@ -233,18 +223,6 @@ mod tests {
         assert_eq!(found, Some(Ipv4Addr::new(100, 101, 5, 12)));
         assert_eq!(tailscale_address([("en0", Ipv4Addr::new(192, 168, 1, 10))]), None);
         assert_eq!(tailscale_address([("utun2", Ipv4Addr::new(10, 8, 0, 2))]), None);
-    }
-
-    #[test]
-    fn target_is_the_terminal_typed_into_last() {
-        assert_eq!(pick_target([("a", Some(10), 1), ("b", Some(30), 2), ("c", None, 99)]), Some("b"));
-    }
-
-    #[test]
-    fn untyped_terminals_rank_below_typed_ones_then_by_start() {
-        assert_eq!(pick_target([("a", None, 5), ("b", Some(1), 1)]), Some("b"));
-        assert_eq!(pick_target([("a", None, 5), ("b", None, 9)]), Some("b"));
-        assert_eq!(pick_target(std::iter::empty()), None);
     }
 
     #[test]

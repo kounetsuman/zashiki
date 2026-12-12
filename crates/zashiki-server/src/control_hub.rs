@@ -31,6 +31,8 @@ struct HubState {
     relaunching: HashMap<String, Instant>,
     /// The single app-wide memo (Markdown), delivered on connect and re-broadcast on any change.
     memo: String,
+    /// Phone photos waiting for a destination, delivered on connect and re-broadcast on any change.
+    photos: crate::photo_inbox::PhotoInbox,
     /// Presence of zashiki's integration in ~/.claude/settings.json, delivered on connect and after
     /// register/unregister. Defaults to "not registered" until the startup probe (runtime) sets it.
     hooks_status: RegistrationStatus,
@@ -277,6 +279,7 @@ impl ControlHub {
                 claude_sessions_seen: remember_claude_sessions(HashMap::new(), &snapshot),
                 snapshot,
                 memo: String::new(),
+                photos: Default::default(),
                 last_notification_at: 0,
                 account_limits: None,
                 hooks_status: RegistrationStatus::default(),
@@ -376,8 +379,8 @@ impl ControlHub {
         self.tx.subscribe()
     }
 
-    /// The messages sent right after connecting (config.sync -> notifications.sync -> state.sync -> hooks.status -> memo.sync -> account.status -> runtime.info).
-    pub(crate) fn connect_messages(&self) -> [ServerMessage; 7] {
+    /// The messages sent right after connecting (config.sync -> notifications.sync -> state.sync -> hooks.status -> memo.sync -> account.status -> runtime.info -> photos.sync).
+    pub(crate) fn connect_messages(&self) -> [ServerMessage; 8] {
         let state = self.inner.read().unwrap();
         [
             ServerMessage::ConfigSync {
@@ -406,6 +409,9 @@ impl ControlHub {
             state.account_status.to_message(),
             ServerMessage::RuntimeInfo {
                 installs: state.runtime_info.clone(),
+            },
+            ServerMessage::PhotosSync {
+                deliveries: state.photos.deliveries(),
             },
         ]
     }
@@ -758,6 +764,33 @@ impl ControlHub {
         let msg = ServerMessage::MemoSync { text: text.clone() };
         self.inner.write().unwrap().memo = text;
         let _ = self.tx.send(msg);
+    }
+
+    /// Holds photos received from a phone until the user picks where they go, and broadcasts
+    /// photos.sync. Returns the delivery's id.
+    pub fn add_photos(&self, paths: Vec<PathBuf>, recommended: Vec<String>, now_ms: u64) -> String {
+        let mut state = self.inner.write().unwrap();
+        let id = state.photos.add(paths, recommended, now_ms);
+        let _ = self.tx.send(ServerMessage::PhotosSync { deliveries: state.photos.deliveries() });
+        id
+    }
+
+    /// The saved images of a waiting delivery, in the order they were sent.
+    pub fn photo_paths(&self, delivery_id: &str) -> Option<Vec<PathBuf>> {
+        self.inner.read().unwrap().photos.paths(delivery_id).map(<[PathBuf]>::to_vec)
+    }
+
+    pub fn photo_image(&self, delivery_id: &str, index: usize) -> Option<PathBuf> {
+        self.inner.read().unwrap().photos.image(delivery_id, index).map(PathBuf::from)
+    }
+
+    /// Settles a delivery, pasted or thrown away, and broadcasts photos.sync. Returns its images, or
+    /// None when another connection settled it first.
+    pub fn settle_photos(&self, delivery_id: &str) -> Option<Vec<PathBuf>> {
+        let mut state = self.inner.write().unwrap();
+        let paths = state.photos.remove(delivery_id)?;
+        let _ = self.tx.send(ServerMessage::PhotosSync { deliveries: state.photos.deliveries() });
+        Some(paths)
     }
 
     /// The currently held memo (for the watch to diff against without a redundant re-broadcast).
@@ -1190,6 +1223,7 @@ mod tests {
         assert!(matches!(msgs[4], ServerMessage::MemoSync { .. }));
         assert!(matches!(msgs[5], ServerMessage::AccountStatus { .. }));
         assert!(matches!(msgs[6], ServerMessage::RuntimeInfo { .. }));
+        assert!(matches!(msgs[7], ServerMessage::PhotosSync { .. }));
     }
 
     #[test]

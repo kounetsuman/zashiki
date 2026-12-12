@@ -677,6 +677,15 @@ pub enum ClientMessage {
     /// fresh `runtime.info` follows on success.
     #[serde(rename = "runtime.update")]
     RuntimeUpdate,
+    /// Paste the photos of a delivery into the chosen Cockpit Terminal.
+    #[serde(rename = "photos.paste", rename_all = "camelCase")]
+    PhotosPaste {
+        delivery_id: String,
+        cockpit_terminal_id: String,
+    },
+    /// Throw the photos of a delivery away without pasting them.
+    #[serde(rename = "photos.discard", rename_all = "camelCase")]
+    PhotosDiscard { delivery_id: String },
 }
 
 /// Result of an on-demand update check, sent only to the requester so SETTINGS can show feedback.
@@ -1089,6 +1098,18 @@ pub enum NotificationLevel {
     Error,
 }
 
+/// Photos received from a phone that wait for the user to choose where to paste them (an element of
+/// photos.sync).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PhotoDelivery {
+    pub delivery_id: String,
+    pub image_count: u32,
+    /// Cockpit Terminal ids to offer first, best first.
+    pub recommended: Vec<String>,
+    pub received_at_ms: u64,
+}
+
 /// An in-app notification (an element of notifications.sync). The field order is the wire order.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1177,6 +1198,10 @@ pub enum ServerMessage {
     /// connecting and whenever the memo is written or externally edited). A full replacement.
     #[serde(rename = "memo.sync", rename_all = "camelCase")]
     MemoSync { text: String },
+    /// Every delivery of phone photos still waiting for a destination, oldest first (to all control
+    /// connections right after connecting and whenever one arrives or is settled). A full replacement.
+    #[serde(rename = "photos.sync", rename_all = "camelCase")]
+    PhotosSync { deliveries: Vec<PhotoDelivery> },
     /// Whether zashiki's Claude Code integration is present in ~/.claude/settings.json (sent right
     /// after connecting and after each register/unregister). Drives the first-run wizard and the
     /// SETTINGS toggle. `status_line_conflict` means a non-zashiki statusLine is present (registering
@@ -2294,5 +2319,34 @@ mod tests {
         let json = r##"{"t":"memo.sync","text":"# Memo\n"}"##;
         assert_eq!(to_json(&msg), json);
         assert_eq!(serde_json::from_str::<ServerMessage>(json).unwrap(), msg);
+    }
+
+    #[test]
+    fn photos_sync_matches_wire() {
+        let msg = ServerMessage::PhotosSync {
+            deliveries: vec![PhotoDelivery {
+                delivery_id: "d1".to_string(),
+                image_count: 2,
+                recommended: vec!["w1".to_string()],
+                received_at_ms: 5,
+            }],
+        };
+        let json = r#"{"t":"photos.sync","deliveries":[{"deliveryId":"d1","imageCount":2,"recommended":["w1"],"receivedAtMs":5}]}"#;
+        assert_eq!(to_json(&msg), json);
+        assert_eq!(serde_json::from_str::<ServerMessage>(json).unwrap(), msg);
+    }
+
+    #[test]
+    fn photos_paste_and_discard_match_wire() {
+        let paste = r#"{"t":"photos.paste","deliveryId":"d1","cockpitTerminalId":"w1"}"#;
+        assert_eq!(
+            serde_json::from_str::<ClientMessage>(paste).unwrap(),
+            ClientMessage::PhotosPaste { delivery_id: "d1".to_string(), cockpit_terminal_id: "w1".to_string() }
+        );
+        let discard = r#"{"t":"photos.discard","deliveryId":"d1"}"#;
+        assert_eq!(
+            serde_json::from_str::<ClientMessage>(discard).unwrap(),
+            ClientMessage::PhotosDiscard { delivery_id: "d1".to_string() }
+        );
     }
 }
