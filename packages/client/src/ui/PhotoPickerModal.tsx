@@ -234,6 +234,12 @@ export function PhotoPickerModal({
               aria-label={t("photoPicker.newTerminalOrg")}
               value={newOrg ?? ""}
               disabled={orgs.length === 0}
+              onFocus={() =>
+                setSelection({
+                  group: selection.group,
+                  row: shownGroup?.terminals.length ?? 0,
+                })
+              }
               onChange={(e) =>
                 setPickedOrgs({
                   ...pickedOrgs,

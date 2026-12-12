@@ -205,6 +205,15 @@ describe("PhotoPickerModal", () => {
     expect(onPasteNew).toHaveBeenCalledWith("acme");
   });
 
+  it("opens a new terminal on Enter from the dropdown even when it was reached with Tab", () => {
+    const { onPaste, onPasteNew } = open();
+    const select = screen.getByRole("combobox");
+    fireEvent.focus(select);
+    fireEvent.keyDown(select, { key: "Enter" });
+    expect(onPasteNew).toHaveBeenCalledWith("beta");
+    expect(onPaste).not.toHaveBeenCalled();
+  });
+
   it("keeps an org picked in one column's row to that column", () => {
     const { onPasteNew, list } = open();
     const row = newTerminalRow();
