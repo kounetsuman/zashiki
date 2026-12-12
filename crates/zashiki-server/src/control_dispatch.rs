@@ -55,7 +55,8 @@ pub(crate) async fn handle_client_message(
                 return reply_refusal(socket, "photos_unknown_org", "the org is not in repos.conf").await;
             }
             let Some(pending) = services.hub.take_photos(&delivery_id) else {
-                return true;
+                // Another window got them first. Answered so this window stops waiting for a new terminal.
+                return reply_refusal(socket, "photos_taken", "the photos were already pasted or discarded").await;
             };
             match open_cockpit_terminal(services, &org, None).await {
                 Ok(cockpit_terminal_id) => {

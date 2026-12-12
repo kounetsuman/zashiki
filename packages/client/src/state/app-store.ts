@@ -326,7 +326,13 @@ export function createAppStore(deps: AppStoreDeps): AppStore {
         accountRefreshing: false,
       });
     } else if (m.t === "error") {
+      if (m.code === "photos_taken") {
+        // Another window pasted the photos first, so no new terminal is coming for this one.
+        pendingNew = false;
+        return;
+      }
       if (Object.hasOwn(PHOTO_REFUSALS, m.code)) {
+        pendingNew = false;
         setState({ photoRefusal: i18n.t(PHOTO_REFUSALS[m.code] ?? "") });
         return;
       }
