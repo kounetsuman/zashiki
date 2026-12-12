@@ -59,15 +59,8 @@ async fn receive_photos(
         .and_then(|v| v.to_str().ok())
         .and_then(rules::bearer_token)
         .map(str::to_string);
-    let authorized = {
-        let accepting = state.accepting.read().unwrap_or_else(|e| e.into_inner());
-        let Some(expected) = accepting.as_ref() else {
-            return refuse(StatusCode::SERVICE_UNAVAILABLE, "the receiver is off");
-        };
-        presented.is_some_and(|t| rules::tokens_match(&t, expected.expose_secret()))
-    };
-    if !authorized {
-        return refuse(StatusCode::UNAUTHORIZED, "wrong token");
+    if let Err(response) = check_token(&state, presented.as_deref()) {
+        return response;
     }
     let images = match read_images(request).await {
         Ok(images) => images,
@@ -82,6 +75,11 @@ async fn receive_photos(
             return refuse(StatusCode::UNSUPPORTED_MEDIA_TYPE, "only JPEG, PNG, GIF and WebP")
         }
     };
+
+    // Reading a large upload takes a while; the receiver may have closed or changed its token meanwhile.
+    if let Err(response) = check_token(&state, presented.as_deref()) {
+        return response;
+    }
 
     let entries = state.sessions.entries().await;
     let target = rules::pick_target(
@@ -112,6 +110,18 @@ async fn receive_photos(
     }
     tracing::info!("photo receiver: {} 枚を {target_id} に貼りました", paths.len());
     Json(serde_json::json!({ "pasted": paths.len() })).into_response()
+}
+
+fn check_token(state: &ReceiverState, presented: Option<&str>) -> Result<(), Response> {
+    let accepting = state.accepting.read().unwrap_or_else(|e| e.into_inner());
+    let Some(expected) = accepting.as_ref() else {
+        return Err(refuse(StatusCode::SERVICE_UNAVAILABLE, "the receiver is off"));
+    };
+    if presented.is_some_and(|t| rules::tokens_match(t, expected.expose_secret())) {
+        Ok(())
+    } else {
+        Err(refuse(StatusCode::UNAUTHORIZED, "wrong token"))
+    }
 }
 
 async fn read_images(request: Request) -> Result<Vec<Vec<u8>>, Response> {
@@ -374,6 +384,36 @@ mod tests {
         let status = send(state, "100.101.5.12:5000", Some("Bearer secret-token"), JPEG).await;
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
         assert!(!dir.exists());
+    }
+
+    #[tokio::test]
+    async fn an_upload_still_arriving_when_the_receiver_closes_is_refused() {
+        let dir = temp_dir("midway");
+        let state = state(&dir);
+        let _terminal = state.sessions.create("@t", cat_terminal()).await.unwrap();
+        let (tx, rx) = tokio::sync::mpsc::channel::<Result<Vec<u8>, std::io::Error>>(2);
+        let body = Body::from_stream(tokio_stream_from(rx));
+        let mut req = HttpRequest::post("/api/photos")
+            .header(header::CONTENT_TYPE, "image/jpeg")
+            .header(header::AUTHORIZATION, "Bearer secret-token")
+            .body(body)
+            .unwrap();
+        req.extensions_mut().insert(ConnectInfo("100.101.5.12:5000".parse::<SocketAddr>().unwrap()));
+        let response = tokio::spawn(router(state.clone()).oneshot(req));
+        tx.send(Ok(JPEG[..3].to_vec())).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        *state.accepting.write().unwrap() = None;
+        tx.send(Ok(JPEG[3..].to_vec())).await.unwrap();
+        drop(tx);
+        assert_eq!(response.await.unwrap().unwrap().status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert!(!dir.exists());
+        state.sessions.shutdown_all().await;
+    }
+
+    fn tokio_stream_from(
+        mut rx: tokio::sync::mpsc::Receiver<Result<Vec<u8>, std::io::Error>>,
+    ) -> impl futures_util::Stream<Item = Result<Vec<u8>, std::io::Error>> {
+        futures_util::stream::poll_fn(move |cx| rx.poll_recv(cx))
     }
 
     #[tokio::test]
