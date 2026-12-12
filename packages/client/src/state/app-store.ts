@@ -1,6 +1,7 @@
 import type {
   CockpitTerminalInfo,
   Notification,
+  PhotoDelivery,
   ServerMessage,
   UsageLimits,
 } from "@zashiki/shared";
@@ -23,11 +24,12 @@ import {
 } from "./session-toast-model.js";
 
 /**
- * Answers to a restart request, by wire code. These are refusals about one request — the terminal came
- * back, is being restarted, or cannot be — so the user gets a sentence in their own language rather
- * than the server's internal one.
+ * Answers to one request (a restart, a photo paste), by wire code. These are refusals about that
+ * request alone, so the user gets a sentence in their own language rather than the server's internal one.
  */
-const RESTART_ANSWERS: Record<string, string> = {
+const REQUEST_ANSWERS: Record<string, string> = {
+  photos_terminal_gone: "photoPicker.terminalGone",
+  photos_paste_failed: "photoPicker.pasteFailed",
   restart_gone: "errorDialog.restartGone",
   restart_busy: "errorDialog.restartBusy",
   restart_already_running: "errorDialog.restartAlreadyRunning",
@@ -55,6 +57,8 @@ export interface AppState {
   accountLimits: UsageLimits | null;
   /** The app-wide Memo buffer. Server text arrives via memo.sync; local edits set it dirty. */
   memo: MemoBuffer;
+  /** Phone photos waiting for the user to pick where to paste them, oldest first (photos.sync). */
+  photoDeliveries: PhotoDelivery[];
   /** In-app notifications. The server holds them and broadcasts the full set via notifications.sync. */
   notifications: Notification[];
   /** Transient waiting/done session toasts, driven by the notify push and held only client-side. */
@@ -181,6 +185,7 @@ const INITIAL_STATE: AppState = {
   orgAliases: {},
   accountLimits: null,
   memo: EMPTY_MEMO,
+  photoDeliveries: [],
   notifications: [],
   sessionToasts: [],
   account: { loggedIn: false, email: null },
@@ -298,6 +303,8 @@ export function createAppStore(deps: AppStoreDeps): AppStore {
       setState({ notifications: m.items });
     } else if (m.t === "memo.sync") {
       setState({ memo: syncMemo(state.memo, m.text) });
+    } else if (m.t === "photos.sync") {
+      setState({ photoDeliveries: m.deliveries });
     } else if (m.t === "account.status") {
       // The reply that ends any in-flight account action, so the spinner stops here.
       setState({
@@ -305,13 +312,12 @@ export function createAppStore(deps: AppStoreDeps): AppStore {
         accountRefreshing: false,
       });
     } else if (m.t === "error") {
-      const restartAnswer = Object.hasOwn(RESTART_ANSWERS, m.code)
-        ? RESTART_ANSWERS[m.code]
+      const requestAnswer = Object.hasOwn(REQUEST_ANSWERS, m.code)
+        ? REQUEST_ANSWERS[m.code]
         : undefined;
-      if (restartAnswer !== undefined) {
-        // The answer to one restart request. Said in the user's language rather than echoing the
-        // server's sentence, and without touching a pending session.new, which this says nothing about.
-        setState({ lastError: i18n.t(restartAnswer) });
+      if (requestAnswer !== undefined) {
+        // Without touching a pending session.new, which this answer says nothing about.
+        setState({ lastError: i18n.t(requestAnswer) });
         return;
       }
       // Clear the pending flag so a failed session.new request does not linger and mis-select another window.

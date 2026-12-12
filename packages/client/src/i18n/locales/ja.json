@@ -786,5 +786,19 @@
       "quiet": "無出力 {{age}} (>{{min}}m)",
       "repeat": "末尾の同じ行が {{count}} 回続く: {{line}}"
     }
+  },
+  "photoPicker": {
+    "title_one": "スマホの写真{{count}}枚を貼る",
+    "title_other": "スマホの写真{{count}}枚を貼る",
+    "recommended": "おすすめ",
+    "orgs": "貼り先",
+    "terminals": "Cockpit Terminal",
+    "noTerminal": "開いているCockpit Terminalがありません。",
+    "moreImages": "+{{count}}",
+    "hint": "↑↓ 選ぶ・←→ 列を移る・Enter 貼る",
+    "discard": "捨てる",
+    "paste": "貼る",
+    "terminalGone": "そのCockpit Terminalは閉じられました。別のものを選んでください。",
+    "pasteFailed": "写真を貼れませんでした。スマホからもう一度送ってください。"
   }
 }

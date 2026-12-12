@@ -1,0 +1,125 @@
+// @vitest-environment jsdom
+
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import type { CockpitTerminalInfo, PhotoDelivery } from "@zashiki/shared";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { PhotoPickerModal } from "./PhotoPickerModal.js";
+
+afterEach(cleanup);
+
+function terminal(cockpitTerminalId: string, org: string): CockpitTerminalInfo {
+  return {
+    cockpitTerminalId,
+    org,
+    name: org,
+    state: "idle",
+    title: `title ${cockpitTerminalId}`,
+  } as CockpitTerminalInfo;
+}
+
+const TERMINALS = [
+  terminal("a1", "acme"),
+  terminal("a2", "acme"),
+  terminal("b1", "beta"),
+];
+
+function delivery(overrides: Partial<PhotoDelivery> = {}): PhotoDelivery {
+  return {
+    deliveryId: "d1",
+    imageCount: 2,
+    recommended: ["b1", "a2"],
+    receivedAtMs: 1,
+    ...overrides,
+  };
+}
+
+function open(overrides: Partial<PhotoDelivery> = {}) {
+  const onPaste = vi.fn();
+  const onDiscard = vi.fn();
+  render(
+    <PhotoPickerModal
+      delivery={delivery(overrides)}
+      imageUrl={(i) => `/img/${i}`}
+      cockpitTerminals={TERMINALS}
+      orgs={["acme", "beta"]}
+      orgColors={{ acme: "#f00" }}
+      orgAliases={{ beta: "Beta Inc" }}
+      titleOf={(t) => t.title ?? t.name}
+      onPaste={onPaste}
+      onDiscard={onDiscard}
+    />,
+  );
+  return { onPaste, onDiscard, list: screen.getByRole("listbox") };
+}
+
+const thumbnails = () => [
+  ...document.querySelectorAll<HTMLImageElement>(".photo-picker-thumbnail"),
+];
+
+const optionTitles = () =>
+  screen.getAllByRole("option").map((o) => o.textContent);
+
+describe("PhotoPickerModal", () => {
+  it("shows a thumbnail per photo and opens on the first recommendation, so Enter alone pastes there", async () => {
+    const { onPaste, list } = open();
+    expect(thumbnails().map((i) => i.getAttribute("src"))).toEqual([
+      "/img/0",
+      "/img/1",
+    ]);
+    expect(optionTitles()).toEqual(["title b1", "title a2"]);
+    await waitFor(() => expect(document.activeElement).toBe(list));
+    fireEvent.keyDown(list, { key: "Enter" });
+    expect(onPaste).toHaveBeenCalledWith("b1");
+  });
+
+  it("lists the recommendations first, then each org with its alias", () => {
+    open();
+    const groups = screen.getAllByRole("button", { pressed: false });
+    const pressed = screen.getByRole("button", { pressed: true });
+    expect(pressed.textContent).toContain("★");
+    expect(groups.map((g) => g.textContent)).toEqual(["acme", "Beta Inc"]);
+  });
+
+  it("moves with the arrow keys before pasting", () => {
+    const { onPaste, list } = open();
+    fireEvent.keyDown(list, { key: "ArrowDown" });
+    fireEvent.keyDown(list, { key: "Enter" });
+    expect(onPaste).toHaveBeenLastCalledWith("a2");
+    fireEvent.keyDown(list, { key: "ArrowRight" });
+    expect(optionTitles()).toEqual(["title a1", "title a2"]);
+    fireEvent.keyDown(list, { key: "Enter" });
+    expect(onPaste).toHaveBeenLastCalledWith("a1");
+  });
+
+  it("switches columns by clicking an org, and pastes a double-clicked terminal", () => {
+    const { onPaste } = open();
+    fireEvent.click(screen.getByRole("button", { name: "Beta Inc" }));
+    expect(optionTitles()).toEqual(["title b1"]);
+    fireEvent.doubleClick(screen.getByRole("option", { name: "title b1" }));
+    expect(onPaste).toHaveBeenCalledWith("b1");
+  });
+
+  it("shows at most six thumbnails and counts the rest", () => {
+    open({ imageCount: 9 });
+    expect(thumbnails()).toHaveLength(6);
+    expect(screen.getByText("+3")).toBeTruthy();
+  });
+
+  it("starts on the first org when nothing is recommended", () => {
+    open({ recommended: [] });
+    expect(optionTitles()).toEqual(["title a1", "title a2"]);
+  });
+
+  it("throws the photos away when closed", () => {
+    const { onDiscard } = open();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(onDiscard).toHaveBeenCalledTimes(1);
+  });
+});

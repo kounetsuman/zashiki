@@ -50,6 +50,7 @@ function apiReturning(
     stats: vi.fn(async () => []),
     history: vi.fn(async () => ({ items: [], nextBefore: null })),
     faviconUrl: (origin) => origin,
+    photoUrl: (deliveryId, index) => `${deliveryId}/${index}`,
     backgroundTasks: vi.fn(async () => []),
   };
 }

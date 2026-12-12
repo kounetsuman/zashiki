@@ -257,6 +257,29 @@ describe("createAppStore", () => {
     expect(t.reconnects).toEqual([1]);
   });
 
+  it("mirrors photos.sync into the snapshot (full replacement)", () => {
+    const t = setup();
+    const deliveries = [
+      { deliveryId: "d1", imageCount: 2, recommended: ["@1"], receivedAtMs: 1 },
+    ];
+    t.control.emit({ t: "photos.sync", deliveries });
+    expect(t.store.getSnapshot().photoDeliveries).toEqual(deliveries);
+    t.control.emit({ t: "photos.sync", deliveries: [] });
+    expect(t.store.getSnapshot().photoDeliveries).toEqual([]);
+  });
+
+  it("answers a refused photo paste in the user's language", () => {
+    const t = setup();
+    t.control.emit({
+      t: "error",
+      code: "photos_terminal_gone",
+      message: "the Cockpit Terminal is closed",
+    });
+    expect(t.store.getSnapshot().lastError).toBe(
+      i18n.t("photoPicker.terminalGone"),
+    );
+  });
+
   it("answers a refused restart in the user's language, not the server's sentence", () => {
     const t = setup();
     t.control.emit({

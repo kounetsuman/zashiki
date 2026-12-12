@@ -39,3 +39,19 @@ export function sessionLinkFaviconUrl(
   const q = new URLSearchParams({ origin, token });
   return `${base.origin}/api/session-links/favicon?${q.toString()}`;
 }
+
+/** One of the phone photos waiting for a destination, for `<img>`; the token rides as a query for the same reason as `mediaUrl`. */
+export function photoImageUrl(
+  httpBase: string,
+  deliveryId: string,
+  index: number,
+  token: string,
+): string {
+  const base = new URL(httpBase);
+  const q = new URLSearchParams({
+    delivery: deliveryId,
+    index: String(index),
+    token,
+  });
+  return `${base.origin}/api/photos/image?${q.toString()}`;
+}

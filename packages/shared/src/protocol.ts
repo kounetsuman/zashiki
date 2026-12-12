@@ -614,6 +614,19 @@ export const runtimeUpdateSchema = z.object({
   t: z.literal("runtime.update"),
 });
 
+/** Paste the photos of a delivery (see photos.sync) into the chosen Cockpit Terminal, without Enter. */
+export const photosPasteSchema = z.object({
+  t: z.literal("photos.paste"),
+  deliveryId: z.string().min(1),
+  cockpitTerminalId: cockpitTerminalIdSchema,
+});
+
+/** Throw the photos of a delivery away without pasting them. */
+export const photosDiscardSchema = z.object({
+  t: z.literal("photos.discard"),
+  deliveryId: z.string().min(1),
+});
+
 export const clientMessageSchema = z.discriminatedUnion("t", [
   termOpenSchema,
   termResizeSchema,
@@ -647,6 +660,8 @@ export const clientMessageSchema = z.discriminatedUnion("t", [
   accountLogoutSchema,
   runtimeQuerySchema,
   runtimeUpdateSchema,
+  photosPasteSchema,
+  photosDiscardSchema,
 ]);
 
 export type ClientMessage = z.infer<typeof clientMessageSchema>;
@@ -787,6 +802,25 @@ export const memoSyncSchema = z.object({
   text: z.string().default(""),
 });
 
+/** Photos received from a phone that wait for the user to pick where to paste them. */
+export const photoDeliverySchema = z.object({
+  deliveryId: z.string().min(1),
+  imageCount: z.number().int().nonnegative(),
+  /** Cockpit Terminal ids to offer first, best first. */
+  recommended: z.array(cockpitTerminalIdSchema),
+  receivedAtMs: z.number().int().nonnegative(),
+});
+export type PhotoDelivery = z.infer<typeof photoDeliverySchema>;
+
+/**
+ * Every delivery of phone photos still waiting for a destination, oldest first. Sent right after
+ * connecting and whenever one arrives or is settled; a full replacement.
+ */
+export const photosSyncSchema = z.object({
+  t: z.literal("photos.sync"),
+  deliveries: z.array(photoDeliverySchema).default([]),
+});
+
 /**
  * Whether zashiki's Claude Code integration is present in ~/.claude/settings.json. Sent right after
  * connecting and after each register/unregister. Drives the first-run wizard and the SETTINGS toggle.
@@ -885,6 +919,7 @@ export const serverMessageSchema = z.discriminatedUnion("t", [
   configSyncSchema,
   notificationsSyncSchema,
   memoSyncSchema,
+  photosSyncSchema,
   hooksStatusSchema,
   updateCheckResultSchema,
   updateStatusSchema,
