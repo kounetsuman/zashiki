@@ -85,7 +85,7 @@ export function PhotoPickerModal({
   const onListKey = (e: React.KeyboardEvent): void => {
     if (e.nativeEvent.isComposing) return;
     // The org dropdown keeps its own arrow keys; Enter there still pastes.
-    if (e.target !== e.currentTarget && e.key !== "Enter") return;
+    if (e.target instanceof HTMLSelectElement && e.key !== "Enter") return;
     const moves: Record<string, () => PickerSelection> = {
       ArrowUp: () => moveRow(groups, selection, -1),
       ArrowDown: () => moveRow(groups, selection, 1),

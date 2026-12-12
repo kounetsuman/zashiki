@@ -125,6 +125,15 @@ describe("PhotoPickerModal", () => {
     expect(onPaste).toHaveBeenCalledWith("b1");
   });
 
+  it("keeps moving with the arrow keys after a row was clicked", () => {
+    const { onPaste } = open();
+    const row = screen.getByRole("option", { name: "title b1" });
+    fireEvent.click(row);
+    fireEvent.keyDown(row, { key: "ArrowDown" });
+    fireEvent.keyDown(row, { key: "Enter" });
+    expect(onPaste).toHaveBeenCalledWith("a2");
+  });
+
   it("keeps the chosen terminal when a column before it closes while choosing", () => {
     const withGamma = [
       ...TERMINALS,
