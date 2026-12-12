@@ -417,6 +417,7 @@
     "tabGeneral": "General",
     "tabOrganizations": "Organizations",
     "tabNotifications": "Activity",
+    "tabPhonePhotos": "iPhone photos",
     "tabClaudeCode": "Claude Code",
     "tabDeveloper": "Development mode",
     "fontSize": "Terminal font size",
@@ -786,6 +787,20 @@
       "quiet": "quiet {{age}} (>{{min}}m)",
       "repeat": "last line repeated {{count}}×: {{line}}"
     }
+  },
+  "photoReceiver": {
+    "enable": "Receive photos from an iPhone",
+    "state": {
+      "off": "Photos shared from an iPhone go straight into a Cockpit Terminal's prompt. Needs Tailscale on both the iPhone and this Mac.",
+      "no_tailscale": "Tailscale isn't running on this Mac, so photos can't be received yet. Receiving starts once Tailscale is up.",
+      "open": "Receiving at {{url}}",
+      "failed": "Receiving could not start. The log has the details."
+    },
+    "stepShortcut": "1. Scan with the iPhone camera to add the \"Send to zashiki\" Shortcut.",
+    "stepSetup": "2. Share photos to \"Send to zashiki\". The first time, it asks to scan a code: scan this one.",
+    "tokenHint": "The second code holds this Mac's address and a token. Anyone who scans it can send photos here, so renew the token if it was seen by someone else.",
+    "renew": "Renew the token",
+    "renewConfirm": "Click again to renew. The iPhone has to be set up again."
   },
   "photoPicker": {
     "title_one": "Paste {{count}} photo from the phone",

@@ -5,6 +5,7 @@ import type {
   FooterThresholds,
   HooksStatusMessage,
   NotificationSettings,
+  PhotosReceiver,
   RuntimeUpdateStatusMessage,
   StallRules,
   UpdateCheckResultMessage,
@@ -21,6 +22,7 @@ import { LogFilesField, RecordInputField } from "./LogFilesField.js";
 import { Modal } from "./Modal.js";
 import { NotificationSettingsField } from "./NotificationSettingsField.js";
 import { OrgAppearanceEditor } from "./OrgAppearanceEditor.js";
+import { PhotoReceiverSettingsField } from "./PhotoReceiverSettingsField.js";
 import { RuntimeInfoView } from "./RuntimeInfoView.js";
 import { StallRulesField } from "./StallRulesField.js";
 import "./SettingsModal.css";
@@ -45,6 +47,7 @@ type SettingsTab =
   | "general"
   | "organizations"
   | "notifications"
+  | "phonePhotos"
   | "claudeCode"
   | "developer";
 
@@ -130,6 +133,10 @@ export interface SettingsModalProps {
   notificationSettings?: NotificationSettings;
   /** Persist the per-category notification switches (applied live). */
   onSetNotifications?(settings: NotificationSettings): void;
+  /** The receiver for phone photos. Omit the handlers to hide the tab. */
+  photoReceiver?: PhotosReceiver | null;
+  onSetPhotoReceiver?(enabled: boolean): void;
+  onRenewPhotoToken?(): void;
   /** Current Claude Code integration status (from hooks.status). Omit to hide the toggle. */
   hooksStatus?: Omit<HooksStatusMessage, "t">;
   /** Install (true) or remove (false) the integration (hooks.register / hooks.unregister). */
@@ -207,6 +214,9 @@ export function SettingsModal({
   onSaveStallRules,
   notificationSettings,
   onSetNotifications,
+  photoReceiver,
+  onSetPhotoReceiver,
+  onRenewPhotoToken,
   hooksStatus,
   onSetHooksRegistered,
   runtimeInstalls,
@@ -295,6 +305,20 @@ export function SettingsModal({
             >
               {t("settings.tabNotifications")}
             </button>
+            {onSetPhotoReceiver !== undefined &&
+              onRenewPhotoToken !== undefined && (
+                <button
+                  type="button"
+                  role="tab"
+                  id="settings-tab-phone-photos"
+                  aria-selected={tab === "phonePhotos"}
+                  aria-controls="settings-panel-phone-photos"
+                  className={`modal-nav-item${tab === "phonePhotos" ? " is-active" : ""}`}
+                  onClick={() => setTab("phonePhotos")}
+                >
+                  {t("settings.tabPhonePhotos")}
+                </button>
+              )}
             {onRefreshRuntime !== undefined &&
               onUpdateRuntime !== undefined && (
                 <button
@@ -616,6 +640,22 @@ export function SettingsModal({
                 />
               )}
           </div>
+          {onSetPhotoReceiver !== undefined &&
+            onRenewPhotoToken !== undefined && (
+              <div
+                className="modal-body scrollbar-persistent"
+                role="tabpanel"
+                id="settings-panel-phone-photos"
+                aria-labelledby="settings-tab-phone-photos"
+                hidden={tab !== "phonePhotos"}
+              >
+                <PhotoReceiverSettingsField
+                  receiver={photoReceiver ?? null}
+                  onSetEnabled={onSetPhotoReceiver}
+                  onRenewToken={onRenewPhotoToken}
+                />
+              </div>
+            )}
           {onRefreshRuntime !== undefined && onUpdateRuntime !== undefined && (
             <div
               className="modal-body scrollbar-persistent"

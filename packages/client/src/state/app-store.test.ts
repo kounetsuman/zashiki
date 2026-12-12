@@ -268,6 +268,19 @@ describe("createAppStore", () => {
     expect(t.store.getSnapshot().photoDeliveries).toEqual([]);
   });
 
+  it("mirrors photos.receiver into the snapshot", () => {
+    const t = setup();
+    expect(t.store.getSnapshot().photoReceiver).toBeNull();
+    const open = {
+      t: "photos.receiver" as const,
+      state: "open" as const,
+      url: "http://100.64.0.1:8890/api/photos",
+      token: "tok",
+    };
+    t.control.emit(open);
+    expect(t.store.getSnapshot().photoReceiver).toEqual(open);
+  });
+
   it("answers a refused photo paste in the user's language, inside the picker rather than the error dialog", () => {
     const t = setup();
     t.control.emit({

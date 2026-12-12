@@ -421,6 +421,7 @@ export function App({
     memo,
     photoDeliveries,
     photoRefusal,
+    photoReceiver,
     notifications,
     sessionToasts,
     account,
@@ -1888,6 +1889,13 @@ export function App({
             onSetAccountUsage={saveAccountUsage}
             memoEnabled={memoEnabled}
             onSetMemoEnabled={setMemoEnabledPref}
+            photoReceiver={photoReceiver}
+            onSetPhotoReceiver={(enabled) =>
+              control.send({ t: "config.setPhotoReceiver", enabled })
+            }
+            onRenewPhotoToken={() =>
+              control.send({ t: "photos.regenerateToken" })
+            }
             editor={editor ?? ""}
             onSaveEditor={saveEditor}
             footerThresholds={footerThresholds}
