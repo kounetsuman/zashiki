@@ -2,7 +2,7 @@
 
 # zashiki（座敷）
 
-Claude Codeを何本も並べて、どれが返事を待っているのかタブを行き来して探していませんか。zashikiは全部のセッションを1画面に並べ、どれかが待ちになった瞬間に知らせます。
+Claude Codeを何本も並べて、どれが返事を待っているのかタブを行き来して探していませんか。zashikiは全部のセッションを1画面に並べるAIコックピットで、どれかが待ちになった瞬間に知らせます。
 
 [![CI](https://github.com/kounetsuman/zashiki/actions/workflows/ci.yml/badge.svg)](https://github.com/kounetsuman/zashiki/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
