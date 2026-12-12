@@ -242,7 +242,11 @@ pub fn spawn_photo_receiver(
         let mut running: Option<Running> = None;
         let mut last_problem: Option<String> = None;
         loop {
-            let wanted = if hub.photo_receiver_enabled() {
+            let enabled = hub.photo_receiver_enabled();
+            if !enabled {
+                last_problem = None;
+            }
+            let wanted = if enabled {
                 match rules::tailscale_address(interface_ipv4s().iter().map(|(n, ip)| (n.as_str(), *ip))) {
                     Some(address) => match receiver_token(&token_path) {
                         Ok(token) => Ok(Some((address, token))),
