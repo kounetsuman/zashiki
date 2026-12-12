@@ -18,6 +18,7 @@ use secrecy::{ExposeSecret, SecretString};
 
 use crate::control_hub::ControlHub;
 use crate::photo_inbox::Pending;
+use crate::protocol::{PhotoReceiverState, ServerMessage};
 use crate::photo_receiver::{self as rules, Rejection};
 use crate::session_registry::SessionRegistry;
 use crate::terminal_usage::recommend;
@@ -323,6 +324,11 @@ fn receiver_token(path: &Path) -> std::io::Result<String> {
     Ok(token)
 }
 
+/// Replaces the receiver's token, so a phone set up with the old one can no longer send.
+fn renew_receiver_token(path: &Path) -> std::io::Result<()> {
+    crate::token::write_token_file(path, &crate::token::generate_token()?)
+}
+
 struct Running {
     address: Ipv4Addr,
     token: String,
@@ -343,17 +349,26 @@ pub fn spawn_photo_receiver(
         let mut running: Option<Running> = None;
         let mut last_problem: Option<String> = None;
         loop {
+            if hub.take_photo_token_renewal() {
+                if let Err(e) = renew_receiver_token(&token_path) {
+                    tracing::warn!("photo receiver: 合言葉を作り直せませんでした（{}）: {e}", token_path.display());
+                }
+            }
             let enabled = hub.photo_receiver_enabled();
             if !enabled {
                 last_problem = None;
             }
+            let mut status = if enabled { PhotoReceiverState::Failed } else { PhotoReceiverState::Off };
             let wanted = if enabled {
                 match rules::tailscale_address(interface_ipv4s().iter().map(|(n, ip)| (n.as_str(), *ip))) {
                     Some(address) => match receiver_token(&token_path) {
                         Ok(token) => Ok(Some((address, token))),
                         Err(e) => Err(format!("合言葉を用意できませんでした（{}）: {e}", token_path.display())),
                     },
-                    None => Err("Tailscale のアドレスが見つからないので受け取りを止めています".to_string()),
+                    None => {
+                        status = PhotoReceiverState::NoTailscale;
+                        Err("Tailscale のアドレスが見つからないので受け取りを止めています".to_string())
+                    }
                 }
             } else {
                 Ok(None)
@@ -407,7 +422,18 @@ pub fn spawn_photo_receiver(
                     }
                 }
             }
-            tokio::time::sleep(CHECK_EVERY).await;
+            hub.publish_photo_receiver(match &running {
+                Some(r) => ServerMessage::PhotosReceiver {
+                    state: PhotoReceiverState::Open,
+                    url: Some(rules::receiver_url(r.address, port)),
+                    token: Some(r.token.clone()),
+                },
+                None => ServerMessage::PhotosReceiver { state: status, url: None, token: None },
+            });
+            tokio::select! {
+                () = tokio::time::sleep(CHECK_EVERY) => {}
+                () = hub.photo_receiver_woken() => {}
+            }
         }
     })
 }
@@ -596,7 +622,7 @@ mod tests {
     }
 
     fn only_delivery(state: &ReceiverState) -> crate::protocol::PhotoDelivery {
-        let [_, _, _, _, _, _, _, ServerMessage::PhotosSync { deliveries }] = state.hub.connect_messages() else {
+        let [_, _, _, _, _, _, _, ServerMessage::PhotosSync { deliveries }, _] = state.hub.connect_messages() else {
             unreachable!()
         };
         assert_eq!(deliveries.len(), 1);
@@ -876,6 +902,35 @@ mod tests {
 
         state.sessions.shutdown_all().await;
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_renewed_token_replaces_the_one_the_phone_was_set_up_with() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("photo-receiver.token");
+        let first = receiver_token(&path).unwrap();
+        assert_eq!(receiver_token(&path).unwrap(), first);
+        renew_receiver_token(&path).unwrap();
+        let second = receiver_token(&path).unwrap();
+        assert_ne!(second, first);
+        assert!(!second.is_empty());
+    }
+
+    #[test]
+    fn the_receiver_status_is_broadcast_only_when_it_changes() {
+        let dir = temp_dir("status");
+        let state = state(&dir);
+        let mut rx = state.hub.subscribe();
+        let open = ServerMessage::PhotosReceiver {
+            state: PhotoReceiverState::NoTailscale,
+            url: None,
+            token: None,
+        };
+        state.hub.publish_photo_receiver(open.clone());
+        state.hub.publish_photo_receiver(open.clone());
+        assert_eq!(rx.try_recv().unwrap(), open);
+        assert!(rx.try_recv().is_err());
+        assert_eq!(state.hub.connect_messages()[8], open);
     }
 }
 

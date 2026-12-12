@@ -686,6 +686,12 @@ pub enum ClientMessage {
     /// Open a new Cockpit Terminal in an org and paste the photos of a delivery once Claude Code is ready.
     #[serde(rename = "photos.pasteNew", rename_all = "camelCase")]
     PhotosPasteNew { delivery_id: String, org: String },
+    /// Turn the receiver for phone photos on or off (persisted to config.json).
+    #[serde(rename = "config.setPhotoReceiver", rename_all = "camelCase")]
+    ConfigSetPhotoReceiver { enabled: bool },
+    /// Replace the receiver's token, so a phone set up with the old one can no longer send.
+    #[serde(rename = "photos.regenerateToken")]
+    PhotosRegenerateToken,
     /// Throw the photos of a delivery away without pasting them.
     #[serde(rename = "photos.discard", rename_all = "camelCase")]
     PhotosDiscard { delivery_id: String },
@@ -1113,6 +1119,21 @@ pub struct PhotoDelivery {
     pub received_at_ms: u64,
 }
 
+/// Where the receiver for phone photos stands (photos.receiver).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum PhotoReceiverState {
+    /// Turned off in SETTINGS.
+    #[default]
+    Off,
+    /// Turned on, but the Mac has no Tailscale address, so nothing is listening.
+    NoTailscale,
+    /// Listening on the Tailscale address.
+    Open,
+    /// Turned on, but the token could not be made or the port could not be opened.
+    Failed,
+}
+
 /// An in-app notification (an element of notifications.sync). The field order is the wire order.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1205,6 +1226,16 @@ pub enum ServerMessage {
     /// connections right after connecting and whenever one arrives or is settled). A full replacement.
     #[serde(rename = "photos.sync", rename_all = "camelCase")]
     PhotosSync { deliveries: Vec<PhotoDelivery> },
+    /// The receiver for phone photos (to all control connections right after connecting and whenever
+    /// it changes). `url` and `token` are what the phone's Shortcut needs, present only while open.
+    #[serde(rename = "photos.receiver", rename_all = "camelCase")]
+    PhotosReceiver {
+        state: PhotoReceiverState,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        url: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        token: Option<String>,
+    },
     /// Whether zashiki's Claude Code integration is present in ~/.claude/settings.json (sent right
     /// after connecting and after each register/unregister). Drives the first-run wizard and the
     /// SETTINGS toggle. `status_line_conflict` means a non-zashiki statusLine is present (registering
@@ -2322,6 +2353,32 @@ mod tests {
         let json = r##"{"t":"memo.sync","text":"# Memo\n"}"##;
         assert_eq!(to_json(&msg), json);
         assert_eq!(serde_json::from_str::<ServerMessage>(json).unwrap(), msg);
+    }
+
+    #[test]
+    fn photos_receiver_matches_wire() {
+        let open = ServerMessage::PhotosReceiver {
+            state: PhotoReceiverState::Open,
+            url: Some("http://100.64.0.1:8890/api/photos".to_string()),
+            token: Some("t".to_string()),
+        };
+        let json = r#"{"t":"photos.receiver","state":"open","url":"http://100.64.0.1:8890/api/photos","token":"t"}"#;
+        assert_eq!(to_json(&open), json);
+        assert_eq!(serde_json::from_str::<ServerMessage>(json).unwrap(), open);
+        let waiting = ServerMessage::PhotosReceiver { state: PhotoReceiverState::NoTailscale, url: None, token: None };
+        assert_eq!(to_json(&waiting), r#"{"t":"photos.receiver","state":"no_tailscale"}"#);
+    }
+
+    #[test]
+    fn photo_receiver_settings_messages_match_wire() {
+        assert_eq!(
+            serde_json::from_str::<ClientMessage>(r#"{"t":"config.setPhotoReceiver","enabled":true}"#).unwrap(),
+            ClientMessage::ConfigSetPhotoReceiver { enabled: true }
+        );
+        assert_eq!(
+            serde_json::from_str::<ClientMessage>(r#"{"t":"photos.regenerateToken"}"#).unwrap(),
+            ClientMessage::PhotosRegenerateToken
+        );
     }
 
     #[test]

@@ -127,6 +127,27 @@ pub(crate) async fn handle_client_message(
             }
             true
         }
+        // Persist the photo receiver switch, then wake the receiver so SETTINGS shows the result at once.
+        ClientMessage::ConfigSetPhotoReceiver { enabled } => {
+            if let Some(path) = &services.config_path {
+                if let Err(e) = crate::config::write_config_photo_receiver(path, enabled) {
+                    return report_error(
+                        socket,
+                        &services.hub,
+                        "config_write_failed",
+                        &format!("config の書き込みに失敗しました: {e}"),
+                    )
+                    .await;
+                }
+                services.hub.publish_config(crate::config::read_config(path));
+                services.hub.wake_photo_receiver();
+            }
+            true
+        }
+        ClientMessage::PhotosRegenerateToken => {
+            services.hub.renew_photo_token();
+            true
+        }
         // Persist the memo opt-in and broadcast config.sync (like the account-usage change).
         ClientMessage::ConfigSetMemoEnabled { enabled } => {
             if let Some(path) = &services.config_path {

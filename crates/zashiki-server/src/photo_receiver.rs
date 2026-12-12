@@ -13,6 +13,11 @@ pub const MAX_IMAGES: usize = 20;
 pub const KEEP_SAVED_FOR: Duration = Duration::from_secs(24 * 60 * 60);
 /// The receiver listens on the server's port plus this, so a development instance next to the
 /// installed app gets its own receiver port too.
+/// Where the phone's Shortcut sends photos.
+pub fn receiver_url(address: std::net::Ipv4Addr, port: u16) -> String {
+    format!("http://{address}:{port}/api/photos")
+}
+
 pub const PORT_OFFSET: u16 = 100;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -268,4 +273,13 @@ mod tests {
         assert!(stale_images(&dir.join("missing"), now).is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
     }
+
+    #[test]
+    fn the_shortcut_sends_to_the_receiver_on_the_tailscale_address() {
+        assert_eq!(
+            receiver_url(std::net::Ipv4Addr::new(100, 101, 5, 12), 8890),
+            "http://100.101.5.12:8890/api/photos"
+        );
+    }
 }
+
