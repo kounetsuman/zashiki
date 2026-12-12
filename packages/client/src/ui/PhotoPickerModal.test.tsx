@@ -214,6 +214,16 @@ describe("PhotoPickerModal", () => {
     expect(onPaste).not.toHaveBeenCalled();
   });
 
+  it("still pastes into the chosen terminal when Tab passes the dropdown on the way to Paste", () => {
+    const { onPaste, onPasteNew } = open();
+    fireEvent.focus(screen.getByRole("combobox"));
+    fireEvent.click(
+      document.querySelector(".photo-picker-paste") as HTMLElement,
+    );
+    expect(onPaste).toHaveBeenCalledWith("b1");
+    expect(onPasteNew).not.toHaveBeenCalled();
+  });
+
   it("keeps an org picked in one column's row to that column", () => {
     const { onPasteNew, list } = open();
     const row = newTerminalRow();

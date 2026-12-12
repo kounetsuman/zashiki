@@ -90,7 +90,13 @@ export function PhotoPickerModal({
   const onListKey = (e: React.KeyboardEvent): void => {
     if (e.nativeEvent.isComposing) return;
     // The org dropdown keeps its own arrow keys; Enter there still pastes.
-    if (e.target instanceof HTMLSelectElement && e.key !== "Enter") return;
+    if (e.target instanceof HTMLSelectElement) {
+      if (e.key === "Enter" && newOrg !== null) {
+        e.preventDefault();
+        onPasteNew(newOrg);
+      }
+      return;
+    }
     const moves: Record<string, () => PickerSelection> = {
       ArrowUp: () => moveRow(groups, selection, -1),
       ArrowDown: () => moveRow(groups, selection, 1),
@@ -234,18 +240,16 @@ export function PhotoPickerModal({
               aria-label={t("photoPicker.newTerminalOrg")}
               value={newOrg ?? ""}
               disabled={orgs.length === 0}
-              onFocus={() =>
-                setSelection({
-                  group: selection.group,
-                  row: shownGroup?.terminals.length ?? 0,
-                })
-              }
-              onChange={(e) =>
+              onChange={(e) => {
                 setPickedOrgs({
                   ...pickedOrgs,
                   [shownGroupKey]: e.target.value,
-                })
-              }
+                });
+                setSelection({
+                  group: selection.group,
+                  row: shownGroup?.terminals.length ?? 0,
+                });
+              }}
             >
               {orgs.map((org) => (
                 <option key={org} value={org}>
