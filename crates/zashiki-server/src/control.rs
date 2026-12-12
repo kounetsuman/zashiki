@@ -53,6 +53,9 @@ pub struct ConfigView {
     pub live_terminal_memory_percent: crate::protocol::LiveTerminalMemoryPercent,
     /// How large one log file may get (SETTINGS).
     pub log_file_max_mb: crate::protocol::LogFileMaxMb,
+    /// Whether to receive photos sent from a phone over Tailscale (default off). Read live by the
+    /// receiver, which opens or closes within seconds of a change.
+    pub photo_receiver: bool,
 }
 
 /// An immediate re-evaluation request to the poller. If `reply` is present, the
