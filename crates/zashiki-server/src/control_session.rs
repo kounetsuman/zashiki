@@ -27,6 +27,13 @@ pub(crate) enum NewTerminalFailure {
     Create(String),
 }
 
+/// The folder a new Cockpit Terminal in the org starts in, or None when repos.conf has no such org.
+pub(crate) fn org_root(services: &ControlServices, org: &str) -> Option<String> {
+    let guard = services.repos.read().unwrap();
+    let roots: Vec<&str> = guard.roots.iter().map(String::as_str).collect();
+    zashiki_core::repos::org_root(org, &roots).map(str::to_string)
+}
+
 /// Opens a new Cockpit Terminal in an org and returns its id. Spawns an owned PTY whose command itself
 /// launches claude, so no key injection is needed (the canonical spec is `session_launch`'s tests).
 pub(crate) async fn open_cockpit_terminal(
@@ -34,13 +41,7 @@ pub(crate) async fn open_cockpit_terminal(
     org: &str,
     resume_sid: Option<&str>,
 ) -> Result<String, NewTerminalFailure> {
-    // Resolve to an owned String before any await: the read guard must not be held across await points.
-    let root = {
-        let guard = services.repos.read().unwrap();
-        let roots: Vec<&str> = guard.roots.iter().map(String::as_str).collect();
-        zashiki_core::repos::org_root(org, &roots).map(str::to_string)
-    };
-    let root = root.ok_or(NewTerminalFailure::UnknownOrg)?;
+    let root = org_root(services, org).ok_or(NewTerminalFailure::UnknownOrg)?;
     let name = basename(&root);
     let resume_sid = resume_sid.filter(|s| zashiki_core::save_file::is_uuid_sid(s));
     let sid = uuid::Uuid::new_v4().to_string();

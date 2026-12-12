@@ -48,8 +48,12 @@ pub(crate) async fn handle_client_message(
             }
         }
         ClientMessage::PhotosPasteNew { delivery_id, org } => {
-            use crate::control_session::{open_cockpit_terminal, NewTerminalFailure};
+            use crate::control_session::{open_cockpit_terminal, org_root, NewTerminalFailure};
             use crate::photo_receiver_server::{paste_when_ready, NEW_TERMINAL_READY_WITHIN};
+            // Refused before the photos are taken, so the dialog stays open to show why.
+            if org_root(services, &org).is_none() {
+                return reply_refusal(socket, "photos_unknown_org", "the org is not in repos.conf").await;
+            }
             let Some(pending) = services.hub.take_photos(&delivery_id) else {
                 return true;
             };
