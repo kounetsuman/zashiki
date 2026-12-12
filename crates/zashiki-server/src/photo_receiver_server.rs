@@ -83,7 +83,13 @@ async fn receive_photos(
         return response;
     }
 
-    let entries = state.sessions.entries().await;
+    let entries: Vec<_> = state
+        .sessions
+        .entries()
+        .await
+        .into_iter()
+        .filter(|(_, session, _)| !session.has_exited())
+        .collect();
     if entries.is_empty() {
         return refuse(StatusCode::CONFLICT, "no Cockpit Terminal is open");
     }
@@ -125,7 +131,11 @@ pub async fn paste_photos(
     delivery_id: &str,
     cockpit_terminal_id: &str,
 ) -> Result<usize, PasteFailure> {
-    let session = sessions.get(cockpit_terminal_id).await.ok_or(PasteFailure::TerminalGone)?;
+    let session = sessions
+        .get(cockpit_terminal_id)
+        .await
+        .filter(|session| !session.has_exited())
+        .ok_or(PasteFailure::TerminalGone)?;
     let paths = hub.settle_photos(delivery_id).ok_or(PasteFailure::Settled)?;
     if let Err(e) = session.write_input(&rules::paste_input(&paths, session.bracketed_paste())) {
         tracing::error!("photo receiver: {cockpit_terminal_id} に貼れませんでした: {e}");
@@ -606,6 +616,50 @@ mod tests {
         let delivery = only_delivery(&state);
 
         let pasted = paste_photos(&state.hub, &state.sessions, &delivery.delivery_id, "closed-terminal").await;
+        assert_eq!(pasted, Err(PasteFailure::TerminalGone));
+        assert!(state.hub.photo_paths(&delivery.delivery_id).is_some());
+
+        state.sessions.shutdown_all().await;
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn exiting_terminal() -> crate::pty_host::PtyConfig {
+        crate::pty_host::PtyConfig::new(portable_pty::CommandBuilder::new("true"))
+    }
+
+    async fn wait_until_exited(session: &crate::pty_host::PtySession) {
+        for _ in 0..100 {
+            if session.has_exited() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("the terminal did not exit");
+    }
+
+    #[tokio::test]
+    async fn refuses_when_every_cockpit_terminal_has_exited() {
+        let dir = temp_dir("exited");
+        let state = state(&dir);
+        let exited = state.sessions.create("@exited", exiting_terminal()).await.unwrap();
+        wait_until_exited(&exited).await;
+        let status = send(state.clone(), "100.101.5.12:5000", Some("Bearer secret-token"), JPEG).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert!(!dir.exists());
+        state.sessions.shutdown_all().await;
+    }
+
+    #[tokio::test]
+    async fn a_delivery_keeps_waiting_when_the_chosen_terminal_has_exited() {
+        let dir = temp_dir("chosen-exited");
+        let state = state(&dir);
+        let _open = state.sessions.create("@open", cat_terminal()).await.unwrap();
+        let exited = state.sessions.create("@exited", exiting_terminal()).await.unwrap();
+        wait_until_exited(&exited).await;
+        send(state.clone(), "100.101.5.12:5000", Some("Bearer secret-token"), JPEG).await;
+        let delivery = only_delivery(&state);
+
+        let pasted = paste_photos(&state.hub, &state.sessions, &delivery.delivery_id, "@exited").await;
         assert_eq!(pasted, Err(PasteFailure::TerminalGone));
         assert!(state.hub.photo_paths(&delivery.delivery_id).is_some());
 
