@@ -205,6 +205,20 @@ describe("PhotoPickerModal", () => {
     expect(onPasteNew).toHaveBeenCalledWith("acme");
   });
 
+  it("keeps an org picked in one column's row to that column", () => {
+    const { onPasteNew, list } = open();
+    const row = newTerminalRow();
+    if (row === null) throw new Error("no new terminal row");
+    fireEvent.click(row);
+    fireEvent.change(screen.getByRole("combobox"), {
+      target: { value: "acme" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Beta Inc" }));
+    fireEvent.keyDown(list, { key: "ArrowDown" });
+    fireEvent.keyDown(list, { key: "Enter" });
+    expect(onPasteNew).toHaveBeenCalledWith("beta");
+  });
+
   it("offers only a new terminal, in the first org, when none is open", () => {
     const { onPasteNew, list } = open({ recommended: [] }, []);
     expect(optionTitles()).toEqual([]);

@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 
 import {
   choiceAt,
+  groupKey,
   isNewTerminalRow,
   locateChoice,
   moveGroup,
@@ -65,8 +66,12 @@ export function PhotoPickerModal({
   const selection = locateChoice(groups, choice);
   const target = selectedTerminal(groups, selection);
   const onNewRow = isNewTerminalRow(groups, selection);
-  const [pickedOrg, setPickedOrg] = useState<string | null>(null);
-  const newOrg = pickedOrg ?? newTerminalOrg(groups, selection, orgs);
+  // Picked per column, so another column's row still starts on its own org.
+  const [pickedOrgs, setPickedOrgs] = useState<Record<string, string>>({});
+  const shownGroup = groups[selection.group];
+  const shownGroupKey = shownGroup === undefined ? "" : groupKey(shownGroup);
+  const newOrg =
+    pickedOrgs[shownGroupKey] ?? newTerminalOrg(groups, selection, orgs);
   const setSelection = (next: PickerSelection): void =>
     setChoice(choiceAt(groups, next));
 
@@ -108,7 +113,6 @@ export function PhotoPickerModal({
       : resolveOrgName(group.org, orgAliases);
 
   const shown = Math.min(delivery.imageCount, SHOWN_THUMBNAILS);
-  const shownGroup = groups[selection.group];
 
   return (
     <Modal
@@ -230,7 +234,12 @@ export function PhotoPickerModal({
               aria-label={t("photoPicker.newTerminalOrg")}
               value={newOrg ?? ""}
               disabled={orgs.length === 0}
-              onChange={(e) => setPickedOrg(e.target.value)}
+              onChange={(e) =>
+                setPickedOrgs({
+                  ...pickedOrgs,
+                  [shownGroupKey]: e.target.value,
+                })
+              }
             >
               {orgs.map((org) => (
                 <option key={org} value={org}>
