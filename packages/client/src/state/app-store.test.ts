@@ -283,24 +283,24 @@ describe("createAppStore", () => {
     expect(t.store.getSnapshot().photoRefusal).toBeNull();
   });
 
-  it.each([
-    "photos_taken",
-    "photos_unknown_org",
-  ])("does not switch to a later new terminal after photos for a new one were answered with %s", (code) => {
-    const t = setup();
-    const terminals = (list: (typeof session)[]) => ({
-      t: "state.sync" as const,
-      cockpitTerminals: list,
-      orgs: ["o"],
-      orgColors: {},
-      orgAliases: {},
-    });
-    t.control.emit(terminals([session]));
-    t.store.markNewRequested();
-    t.control.emit({ t: "error", code, message: "refused" });
-    t.control.emit(terminals([session, sessionWith("@5")]));
-    expect(t.store.getSnapshot().selectedCockpitTerminalId).not.toBe("@5");
-  });
+  it.each(["photos_taken", "photos_unknown_org"])(
+    "does not switch to a later new terminal after photos for a new one were answered with %s",
+    (code) => {
+      const t = setup();
+      const terminals = (list: (typeof session)[]) => ({
+        t: "state.sync" as const,
+        cockpitTerminals: list,
+        orgs: ["o"],
+        orgColors: {},
+        orgAliases: {},
+      });
+      t.control.emit(terminals([session]));
+      t.store.markNewRequested();
+      t.control.emit({ t: "error", code, message: "refused" });
+      t.control.emit(terminals([session, sessionWith("@5")]));
+      expect(t.store.getSnapshot().selectedCockpitTerminalId).not.toBe("@5");
+    },
+  );
 
   it("answers a refused restart in the user's language, not the server's sentence", () => {
     const t = setup();
