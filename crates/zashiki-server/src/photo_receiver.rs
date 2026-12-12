@@ -13,12 +13,12 @@ pub const MAX_IMAGES: usize = 20;
 pub const KEEP_SAVED_FOR: Duration = Duration::from_secs(24 * 60 * 60);
 /// The receiver listens on the server's port plus this, so a development instance next to the
 /// installed app gets its own receiver port too.
+pub const PORT_OFFSET: u16 = 100;
+
 /// Where the phone's Shortcut sends photos.
 pub fn receiver_url(address: std::net::Ipv4Addr, port: u16) -> String {
     format!("http://{address}:{port}/api/photos")
 }
-
-pub const PORT_OFFSET: u16 = 100;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ImageKind {

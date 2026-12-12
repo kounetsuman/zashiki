@@ -390,7 +390,7 @@ impl ControlHub {
         self.tx.subscribe()
     }
 
-    /// The messages sent right after connecting (config.sync -> notifications.sync -> state.sync -> hooks.status -> memo.sync -> account.status -> runtime.info -> photos.sync).
+    /// The messages sent right after connecting (config.sync -> notifications.sync -> state.sync -> hooks.status -> memo.sync -> account.status -> runtime.info -> photos.sync -> photos.receiver).
     pub(crate) fn connect_messages(&self) -> [ServerMessage; 9] {
         let state = self.inner.read().unwrap();
         [
