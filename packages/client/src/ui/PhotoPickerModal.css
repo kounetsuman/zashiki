@@ -1,3 +1,9 @@
+/* Above every other modal (QuickOpen and the like sit at 1200), so Escape, which closes the newest
+   modal, closes the one in sight. */
+.modal-backdrop:has(> .photo-picker) {
+  z-index: 1250;
+}
+
 .modal-box.photo-picker {
   width: min(90vw, 640px);
   height: min(88vh, 520px);
