@@ -137,6 +137,19 @@ describe("joinHardWraps", () => {
     expect(joinHardWraps(rows(...table), 20)).toBe(table.join("\n"));
   });
 
+  it("joins a shell pipe moved down to the next row", () => {
+    expect(
+      joinHardWraps(rows("  git log --oneline --graph", "  | head -20"), 28),
+    ).toBe("  git log --oneline --graph | head -20");
+  });
+
+  it("joins a table row written with pipes that was cut across two rows", () => {
+    const row = `| option | ${"d".repeat(30)} |`;
+    expect(joinHardWraps(toolRows(row.slice(0, 15), row.slice(15)), 20)).toBe(
+      row,
+    );
+  });
+
   it("joins rows the terminal itself wrapped as they are", () => {
     const sel: SelectedRow[] = [
       {

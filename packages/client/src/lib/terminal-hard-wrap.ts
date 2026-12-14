@@ -30,8 +30,10 @@ const WIDE =
  * list item, or a table border: never a continuation.
  */
 const STARTS_ITS_OWN_ROW =
-  /^(?:[-*+•]\s|\d+[.)]\s|… \+\d|[⏺●⎿>|]|[│┃├└┌┐┘┤┬┴┼─╭╰╮╯])/u;
-const TABLE_ROW = /^[|│┃├└┌╭╰─]/u;
+  /^(?:[-*+•]\s|\d+[.)]\s|… \+\d|[⏺●⎿>]|[│┃├└┌┐┘┤┬┴┼─╭╰╮╯])/u;
+const TABLE_ROW = /^[│┃├└┌╭╰─]/u;
+/** A table row written with pipes, as opposed to a shell pipe that moved down. */
+const PIPE_TABLE_ROW = /^\|.*\|$/u;
 
 const charWidth = (ch: string): number => (WIDE.test(ch) ? 2 : 1);
 const widthOf = (s: string): number =>
@@ -55,7 +57,12 @@ function breakBetween(
   const head = next.row.trimStart();
   const tail = prev.row.trimEnd();
   if (head === "" || tail === "") return "\n";
-  if (STARTS_ITS_OWN_ROW.test(head) || TABLE_ROW.test(tail.trimStart()))
+  if (
+    STARTS_ITS_OWN_ROW.test(head) ||
+    PIPE_TABLE_ROW.test(head) ||
+    TABLE_ROW.test(tail.trimStart()) ||
+    PIPE_TABLE_ROW.test(tail.trimStart())
+  )
     return "\n";
   const first = [...head][0];
   const last = [...tail].at(-1);
