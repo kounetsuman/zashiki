@@ -9,7 +9,6 @@ export function describeFocusTarget(target: EventTarget | null): string {
   const name = [target.tagName.toLowerCase(), ...classes].join(".");
   const slot = target.closest(".terminal-slot");
   if (slot === null) return name;
-  // Not "shown": a Memo, Viewer or Diff tab can cover a slot that is not hidden.
   return `${name} in ${slot.closest("[hidden]") ? "hidden terminal slot" : "terminal slot"}`;
 }
 
