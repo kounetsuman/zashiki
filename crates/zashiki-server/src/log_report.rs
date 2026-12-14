@@ -136,6 +136,10 @@ struct Input {
     value_tail: String,
     selection_start: Option<u64>,
     selection_end: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    target: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    related_target: Option<String>,
 }
 
 /// Writes what the client reports. `dropped` is how many records it let go of while disconnected.
@@ -352,6 +356,23 @@ pub(crate) mod tests {
         assert!(operations.is_empty());
         assert_eq!(input[0]["data"], "a");
         assert_eq!(input[0]["version"], "1.2.3");
+    }
+
+    #[test]
+    fn a_focus_move_is_written_with_both_of_its_sides() {
+        let (_, input) = logged(|logs| {
+            report(
+                logs,
+                json!({
+                    "kind": "input", "at": "2026-01-01T00:00:00.000Z", "event": "focusout",
+                    "valueLength": 0, "valueTail": "", "selectionStart": null, "selectionEnd": null,
+                    "target": "textarea.xterm-helper-textarea in terminal slot",
+                    "relatedTarget": "button.session-org-new",
+                }),
+            )
+        });
+        assert_eq!(input[0]["target"], "textarea.xterm-helper-textarea in terminal slot");
+        assert_eq!(input[0]["relatedTarget"], "button.session-org-new");
     }
 
     #[test]

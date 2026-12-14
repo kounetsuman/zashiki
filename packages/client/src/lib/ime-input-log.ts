@@ -25,6 +25,8 @@ export interface ImeInputLogEntry {
   valueTail: string;
   selectionStart: number | null;
   selectionEnd: number | null;
+  target?: string;
+  relatedTarget?: string;
 }
 
 export function readLocalStorage(): Storage | null {
