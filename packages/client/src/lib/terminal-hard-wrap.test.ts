@@ -118,6 +118,11 @@ describe("joinHardWraps", () => {
     expect(joinHardWraps(rows(...table), 20)).toBe(table.join("\n"));
   });
 
+  it("keeps the rows of a table written with pipes", () => {
+    const table = [`| ${"a".repeat(16)} |`, "| b | c |"];
+    expect(joinHardWraps(rows(...table), 20)).toBe(table.join("\n"));
+  });
+
   it("joins rows the terminal itself wrapped as they are", () => {
     const sel: SelectedRow[] = [
       {

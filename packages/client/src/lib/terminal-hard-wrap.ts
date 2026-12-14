@@ -30,8 +30,8 @@ const WIDE =
  * list item, or a table border: never a continuation.
  */
 const STARTS_ITS_OWN_ROW =
-  /^(?:[-*+•]\s|\d+[.)]\s|… \+\d|[⏺●⎿>]|[│┃├└┌┐┘┤┬┴┼─╭╰╮╯])/u;
-const TABLE_ROW = /^[│┃├└┌╭╰─]/u;
+  /^(?:[-*+•]\s|\d+[.)]\s|… \+\d|[⏺●⎿>|]|[│┃├└┌┐┘┤┬┴┼─╭╰╮╯])/u;
+const TABLE_ROW = /^[|│┃├└┌╭╰─]/u;
 
 const charWidth = (ch: string): number => (WIDE.test(ch) ? 2 : 1);
 const widthOf = (s: string): number =>
