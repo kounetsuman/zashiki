@@ -56,6 +56,9 @@ describe("toastTitleText", () => {
     ["✅ 完了 repo-a", "完了 repo-a"],
     ["internal", "internal"],
     ["PTY 🙂 inside", "PTY 🙂 inside"],
+    ["👍🏽 ok", "ok"],
+    ["© 2026 notice", "© 2026 notice"],
+    ["⚠️", "⚠️"],
   ])("drops the leading emoji from %j", (title, expected) => {
     expect(toastTitleText(title)).toBe(expected);
   });

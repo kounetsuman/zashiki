@@ -21,11 +21,12 @@ const LEVEL_ICON: Record<NotificationLevel, string> = {
 
 const toastKey = (n: Notification): string => n.id;
 
-const LEADING_EMOJI = /^(?:\p{Extended_Pictographic}|\uFE0F|\u200D)+\s*/u;
+const LEADING_EMOJI =
+  /^(?:(?![\u00A9\u00AE])\p{Extended_Pictographic}|[\u{1F3FB}-\u{1F3FF}]|\uFE0F|\u200D)+\s*/u;
 
 /** A toast shows only its level icon, so a server title's leading emoji is dropped. */
 export function toastTitleText(title: string): string {
-  return title.replace(LEADING_EMOJI, "");
+  return title.replace(LEADING_EMOJI, "") || title;
 }
 
 /**
