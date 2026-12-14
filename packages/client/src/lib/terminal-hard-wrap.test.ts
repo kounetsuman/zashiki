@@ -206,6 +206,20 @@ describe("joinHardWraps", () => {
     expect(joinHardWraps(sel, 20)).toBe(`  ${url.slice(0, 18)}\n`);
   });
 
+  it("adds nothing before a selection that ends at the start of a row the terminal wrapped onto", () => {
+    const sel: SelectedRow[] = [
+      {
+        text: "abcdefghij",
+        row: "abcdefghij",
+        end: 10,
+        softWrapped: false,
+        inToolOutput: false,
+      },
+      { text: "", row: "klm", end: 3, softWrapped: true, inToolOutput: false },
+    ];
+    expect(joinHardWraps(sel, 10)).toBe("abcdefghij");
+  });
+
   it("returns a single row unchanged", () => {
     expect(joinHardWraps(rows("  only"), 20)).toBe("  only");
   });
