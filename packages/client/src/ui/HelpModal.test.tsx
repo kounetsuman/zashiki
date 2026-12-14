@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { HelpCategoryDef, HelpTopic } from "../help/help-model.js";
@@ -172,6 +178,29 @@ describe("HelpModal", () => {
     expect(indicator?.style.getPropertyValue("--modal-tab-index")).toBe("0");
     fireEvent.click(screen.getByRole("tab", { name: "全般" }));
     expect(indicator?.style.getPropertyValue("--modal-tab-index")).toBe("1");
+  });
+
+  it("keeps the fading-out category page inert until it is removed", () => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      "matchMedia",
+      (query: string) => ({ matches: false, media: query }) as MediaQueryList,
+    );
+    try {
+      render(
+        <HelpModal topics={topics} categories={categories} onClose={noop} />,
+      );
+      const config = document.getElementById("help-panel-config");
+      fireEvent.click(screen.getByRole("tab", { name: "全般" }));
+      expect(config?.classList.contains("is-leaving")).toBe(true);
+      expect(config?.hasAttribute("inert")).toBe(true);
+
+      act(() => vi.advanceTimersByTime(200));
+      expect(document.getElementById("help-panel-config")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("closes on the close button", () => {
