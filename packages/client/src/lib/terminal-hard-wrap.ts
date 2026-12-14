@@ -42,7 +42,8 @@ const isWide = (ch: string | undefined): boolean =>
 /**
  * How the break between two rows reads back: a real line break ("\n"), or a wrap Claude Code made
  * at the terminal width — rejoined with a space where it moved a word down, and with nothing where
- * it cut a word longer than a row (a URL, a path, a command) or Japanese text. A tool's output is cut
+ * it cut a word longer than a row (a URL, a path, a command) or Japanese text, which Claude Code only
+ * ever cuts at a full row. A tool's output is cut
  * at its edge whatever the words, so there only a full row counts as a wrap.
  */
 function breakBetween(
@@ -65,9 +66,13 @@ function breakBetween(
   const rowRoom = edge - indent;
   const nextCharDidNotFit = prev.end + charWidth(first ?? " ") > edge;
   if (prev.inToolOutput) return nextCharDidNotFit ? "" : "\n";
+  const japaneseEitherSide = isWide(first) || isWide(last);
   if (nextCharDidNotFit)
-    return widthOf(lastWord) + widthOf(firstWord) > rowRoom ? "" : " ";
-  if (isWide(first) && isWide(last)) return "\n";
+    return japaneseEitherSide ||
+      widthOf(lastWord) + widthOf(firstWord) > rowRoom
+      ? ""
+      : " ";
+  if (japaneseEitherSide) return "\n";
   const wordMovedDown =
     widthOf(firstWord) <= rowRoom && prev.end + 1 + widthOf(firstWord) > edge;
   return wordMovedDown ? " " : "\n";

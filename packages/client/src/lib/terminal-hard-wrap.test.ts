@@ -75,6 +75,26 @@ describe("joinHardWraps", () => {
     ).toBe(`  ${"あ".repeat(15)}\n  ${"い".repeat(15)}`);
   });
 
+  it("joins a full row of Japanese with nothing, even where short words meet", () => {
+    const first = "  変更をコミットしたら pnpm test を実行し";
+    expect(width(first)).toBe(41);
+    expect(joinHardWraps(rows(first, "  てください。"), 41)).toBe(
+      "  変更をコミットしたら pnpm test を実行してください。",
+    );
+  });
+
+  it("keeps a break before Japanese when the row above is not full", () => {
+    expect(
+      joinHardWraps(
+        rows(
+          "  Run the whole test suite with npm",
+          "  テストが通ることを確認する",
+        ),
+        50,
+      ),
+    ).toBe("  Run the whole test suite with npm\n  テストが通ることを確認する");
+  });
+
   it("keeps a break before a list item, a marker, or an empty row", () => {
     const full = `  ${"x".repeat(18)}`;
     for (const next of [
