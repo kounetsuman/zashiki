@@ -94,6 +94,8 @@ async fn main() {
         ),
         Some(&token),
         config.log_file_max_mb.into(),
+        config.server_log_enabled.into(),
+        config.operations_log_enabled.into(),
         app_version.clone(),
     );
     // Record panics in server.log (the one sink written in every launch mode); the sidecar discards

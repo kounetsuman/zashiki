@@ -146,6 +146,12 @@ pub(crate) const CLAUDE_SETTLE_GRACE: Duration = Duration::from_millis(
     (zashiki_core::session_state::STARTUP_GRACE_SEC * 1000.0) as u64,
 );
 
+fn apply_to_logs(logs: &Logs, config: &ConfigView) {
+    logs.set_max(config.log_file_max_mb);
+    logs.set_server_log_enabled(config.server_log_enabled);
+    logs.set_operations_log_enabled(config.operations_log_enabled);
+}
+
 pub(crate) fn hooks_status_message(status: RegistrationStatus) -> ServerMessage {
     ServerMessage::HooksStatus {
         hooks_registered: status.hooks_registered,
@@ -292,7 +298,7 @@ impl ControlHub {
 
     /// Wired at startup; until then, and in tests, [`Self::logs`] writes nowhere.
     pub fn set_logs(&self, logs: Logs) {
-        logs.set_max(self.inner.read().unwrap().config.log_file_max_mb);
+        apply_to_logs(&logs, &self.inner.read().unwrap().config);
         let _ = self.logs.set(logs);
     }
 
@@ -393,6 +399,8 @@ impl ControlHub {
                 file_size_limits: state.config.file_size_limits,
                 live_terminal_memory_percent: state.config.live_terminal_memory_percent,
                 log_file_max_mb: state.config.log_file_max_mb,
+                server_log_enabled: state.config.server_log_enabled,
+                operations_log_enabled: state.config.operations_log_enabled,
                 machine_memory_bytes: crate::machine_memory::machine_memory_bytes(),
             },
             ServerMessage::NotificationsSync {
@@ -575,9 +583,11 @@ impl ControlHub {
             file_size_limits: config.file_size_limits,
             live_terminal_memory_percent: config.live_terminal_memory_percent,
             log_file_max_mb: config.log_file_max_mb,
+            server_log_enabled: config.server_log_enabled,
+            operations_log_enabled: config.operations_log_enabled,
             machine_memory_bytes: crate::machine_memory::machine_memory_bytes(),
         };
-        self.logs().set_max(config.log_file_max_mb);
+        apply_to_logs(self.logs(), &config);
         self.inner.write().unwrap().config = config;
         let _ = self.tx.send(msg);
     }
@@ -1172,6 +1182,8 @@ mod tests {
                 file_size_limits: Default::default(),
                 live_terminal_memory_percent: Default::default(),
                 log_file_max_mb: Default::default(),
+                server_log_enabled: true,
+                operations_log_enabled: true,
             },
             vec![],
             snapshot_with("@1"),
@@ -1465,6 +1477,8 @@ mod tests {
             file_size_limits: Default::default(),
             live_terminal_memory_percent: Default::default(),
                 log_file_max_mb: Default::default(),
+                server_log_enabled: true,
+                operations_log_enabled: true,
         });
         assert!(matches!(
             rx.recv().await.unwrap(),

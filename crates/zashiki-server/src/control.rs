@@ -25,7 +25,7 @@ use crate::status_poller::StateSnapshot;
 use crate::term_registry::TermRegistry;
 
 /// Live-applied settings (the config.sync payload).
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct ConfigView {
     pub notify_sound: bool,
     /// Whether the server may poll GitHub Releases for updates (#26). Default on; set false in config.json
@@ -53,6 +53,31 @@ pub struct ConfigView {
     pub live_terminal_memory_percent: crate::protocol::LiveTerminalMemoryPercent,
     /// How large one log file may get (SETTINGS).
     pub log_file_max_mb: crate::protocol::LogFileMaxMb,
+    /// Whether `server.log` takes new lines (SETTINGS). Default on; stderr is written either way.
+    pub server_log_enabled: bool,
+    /// Whether `operations.log` takes new lines (SETTINGS). Default on.
+    pub operations_log_enabled: bool,
+}
+
+impl Default for ConfigView {
+    fn default() -> Self {
+        Self {
+            notify_sound: false,
+            update_check: false,
+            language: None,
+            account_usage: false,
+            memo_enabled: false,
+            editor: None,
+            footer_thresholds: Default::default(),
+            notifications: Default::default(),
+            dashboard: Default::default(),
+            file_size_limits: Default::default(),
+            live_terminal_memory_percent: Default::default(),
+            log_file_max_mb: Default::default(),
+            server_log_enabled: true,
+            operations_log_enabled: true,
+        }
+    }
 }
 
 /// An immediate re-evaluation request to the poller. If `reply` is present, the
@@ -566,6 +591,45 @@ mod tests {
             assert_eq!(msg["logFileMaxMb"], 3);
             assert_eq!(limit.get(), 3 * 1024 * 1024);
             assert_eq!(crate::config::read_config(&path).log_file_max_mb.get(), 3);
+        }
+
+        /// config.setServerLogEnabled / config.setOperationsLogEnabled: persist the switch and apply it
+        /// to the open log files.
+        #[tokio::test]
+        async fn config_set_log_enabled_applies_at_once() {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("config.json");
+            std::fs::write(&path, "{}").unwrap();
+            let services = services_with_config_path(path.clone());
+            let server_log = crate::logs::LogSwitch::default();
+            let operations_log = crate::logs::LogSwitch::default();
+            services.hub.set_logs(crate::logs::Logs {
+                server_log: server_log.clone(),
+                operations_log: operations_log.clone(),
+                ..Default::default()
+            });
+            let port = serve(services).await;
+            let mut ws = connect(port).await;
+
+            let set = serde_json::json!({ "t": "config.setServerLogEnabled", "enabled": false });
+            send(&mut ws, set).await;
+            let msg = next_json(&mut ws).await.expect("config.sync should follow");
+            assert_eq!(msg["serverLogEnabled"], false);
+            assert_eq!(msg["operationsLogEnabled"], true);
+            assert!(!server_log.is_on() && operations_log.is_on());
+
+            let set = serde_json::json!({ "t": "config.setOperationsLogEnabled", "enabled": false });
+            send(&mut ws, set).await;
+            let msg = next_json(&mut ws).await.expect("config.sync should follow");
+            assert_eq!(msg["operationsLogEnabled"], false);
+            assert!(!operations_log.is_on());
+
+            let set = serde_json::json!({ "t": "config.setServerLogEnabled", "enabled": true });
+            send(&mut ws, set).await;
+            next_json(&mut ws).await.expect("config.sync should follow");
+            assert!(server_log.is_on());
+            let c = crate::config::read_config(&path);
+            assert!(c.server_log_enabled && !c.operations_log_enabled);
         }
 
         /// The server side also allow-list validates ja/en (defense in depth against zod bypass).

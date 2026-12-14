@@ -3,7 +3,7 @@
 //! what they may hold.
 
 use std::io::Write as _;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -42,11 +42,44 @@ impl Default for LogSizeLimit {
     }
 }
 
+/// Whether a log file takes new lines, shared with its writer so a change applies at the next line.
+/// The file itself is kept either way.
+#[derive(Clone)]
+pub struct LogSwitch(Arc<AtomicBool>);
+
+impl LogSwitch {
+    pub fn new(on: bool) -> Self {
+        Self(Arc::new(AtomicBool::new(on)))
+    }
+
+    pub fn is_on(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
+
+    pub fn set(&self, on: bool) {
+        self.0.store(on, Ordering::Relaxed);
+    }
+}
+
+impl From<bool> for LogSwitch {
+    fn from(on: bool) -> Self {
+        Self::new(on)
+    }
+}
+
+impl Default for LogSwitch {
+    fn default() -> Self {
+        Self::new(true)
+    }
+}
+
 /// Without files (the default) every line is dropped.
 #[derive(Default)]
 pub struct Logs {
     pub(crate) limit: LogSizeLimit,
     pub(crate) version: Option<String>,
+    pub(crate) server_log: LogSwitch,
+    pub(crate) operations_log: LogSwitch,
     pub(crate) operations: Option<Mutex<NonBlocking>>,
     pub(crate) input: Option<Mutex<NonBlocking>>,
 }
@@ -79,8 +112,19 @@ impl Logs {
         self.limit.set(max);
     }
 
+    pub fn set_server_log_enabled(&self, on: bool) {
+        self.server_log.set(on);
+    }
+
+    pub fn set_operations_log_enabled(&self, on: bool) {
+        self.operations_log.set(on);
+    }
+
     /// Appends one operation to `operations.log`, as having ended `ago` before now.
     pub fn operation<T: Serialize>(&self, side: Side, ago: Duration, operation: &T) {
+        if !self.operations_log.is_on() {
+            return;
+        }
         let ended = SystemTime::now().checked_sub(ago).unwrap_or(UNIX_EPOCH);
         append(
             &self.operations,
@@ -154,6 +198,12 @@ mod tests {
         assert_eq!(at(0), "1970-01-01T00:00:00.000Z");
         assert_eq!(at(1_709_164_800_007), "2024-02-29T00:00:00.007Z");
         assert_eq!(at(1_704_067_199_999), "2023-12-31T23:59:59.999Z");
+    }
+
+    #[test]
+    fn both_switchable_logs_are_on_by_default() {
+        let logs = Logs::default();
+        assert!(logs.server_log.is_on() && logs.operations_log.is_on());
     }
 
     #[test]

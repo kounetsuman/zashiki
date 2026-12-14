@@ -66,6 +66,8 @@ fn parse_config(input: Option<&serde_json::Value>) -> ConfigView {
         file_size_limits: parse_file_size_limits(obj),
         live_terminal_memory_percent: parse_live_terminal_memory_percent(obj),
         log_file_max_mb: parse_log_file_max_mb(obj),
+        server_log_enabled: field("serverLogEnabled", true),
+        operations_log_enabled: field("operationsLogEnabled", true),
     }
 }
 
@@ -310,6 +312,14 @@ pub fn write_config_live_terminal_memory_percent(
 
 pub fn write_config_log_file_max_mb(path: &Path, max: LogFileMaxMb) -> std::io::Result<()> {
     write_config_field(path, "logFileMaxMb", serde_json::Value::from(max.get()))
+}
+
+pub fn write_config_server_log_enabled(path: &Path, enabled: bool) -> std::io::Result<()> {
+    write_config_field(path, "serverLogEnabled", serde_json::Value::Bool(enabled))
+}
+
+pub fn write_config_operations_log_enabled(path: &Path, enabled: bool) -> std::io::Result<()> {
+    write_config_field(path, "operationsLogEnabled", serde_json::Value::Bool(enabled))
 }
 
 /// Read the live-applied settings along with whether they were read successfully.
@@ -652,6 +662,26 @@ mod tests {
         let path = dir.path().join("config.json");
         write_config_log_file_max_mb(&path, LogFileMaxMb::clamped(20)).unwrap();
         assert_eq!(read_config(&path).log_file_max_mb.get(), 20);
+    }
+
+    #[test]
+    fn server_and_operations_logs_default_on_read_bools_and_round_trip() {
+        let c = parse(json!({}));
+        assert!(c.server_log_enabled && c.operations_log_enabled);
+        let c = parse(json!({ "serverLogEnabled": false, "operationsLogEnabled": "no" }));
+        assert!(!c.server_log_enabled);
+        assert!(c.operations_log_enabled);
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        std::fs::write(&path, r#"{"language": "en"}"#).unwrap();
+        write_config_server_log_enabled(&path, false).unwrap();
+        write_config_operations_log_enabled(&path, false).unwrap();
+        let c = read_config(&path);
+        assert!(!c.server_log_enabled && !c.operations_log_enabled);
+        assert_eq!(c.language, Some("en".into()));
+        write_config_operations_log_enabled(&path, true).unwrap();
+        assert!(read_config(&path).operations_log_enabled);
     }
 
     #[test]
