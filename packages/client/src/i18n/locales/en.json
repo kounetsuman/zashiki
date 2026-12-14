@@ -412,48 +412,85 @@
       "ja": "日本語",
       "en": "English"
     },
-    "save": "Save",
     "close": "Close",
+    "open": "Open",
     "tabGeneral": "General",
     "tabOrganizations": "Organizations",
-    "tabNotifications": "Activity",
+    "tabNotifications": "Notifications",
     "tabClaudeCode": "Claude Code",
-    "tabDeveloper": "Development mode",
+    "tabDeveloper": "Developer",
+    "section": {
+      "display": "Display",
+      "displayDesc": "Change the language, text size, and how tabs appear.",
+      "editor": "External editor",
+      "editorDesc": "The editor used to open files from a diff.",
+      "viewer": "Viewer",
+      "viewerDesc": "How large files are handled when opened.",
+      "footer": "Footer",
+      "footerDesc": "What the bottom bar shows, and the values that change its color.",
+      "backgroundTasks": "Background tasks",
+      "backgroundTasksDesc": "A running task is shown as \"may be stuck\" when any of these applies.",
+      "dashboard": "Dashboard",
+      "dashboardDesc": "A page brought to the front when zashiki starts or the Mac wakes from sleep.",
+      "memory": "Memory",
+      "memoryDesc": "How fast terminals switch, and how much memory they use.",
+      "other": "Other",
+      "otherDesc": "Update checks and the welcome guide.",
+      "orgs": "Organizations",
+      "orgsDesc": "Cockpit Terminals in the sidebar are grouped by organization.",
+      "orgAppearance": "Color and display name",
+      "orgAppearanceDesc": "A color and name to tell organizations apart in the sidebar. A blank display name uses the organization name.",
+      "notificationsGeneral": "General",
+      "notificationsEvents": "Notifications",
+      "integration": "Integration",
+      "cli": "CLI",
+      "cliDesc": "Claude Code CLIs found on this Mac. Cockpit Terminals launch with the one \"In use\".",
+      "terminal": "Terminal",
+      "inspect": "Inspection tools",
+      "logs": "Logs"
+    },
     "fontSize": "Terminal font size",
     "fontSizeDecrease": "Decrease font size",
     "fontSizeIncrease": "Increase font size",
-    "fontSizeReset": "Reset",
-    "orgSection": "Organizations",
-    "addOrg": "Add org",
-    "orgAppearanceLabel": "Color and display name",
+    "fontSizeReset": "Reset to default",
+    "memoEnabled": "Memo tab",
+    "memoEnabledHint": "Pins a writable memo to the front of the tabs.",
+    "clipboardEditModal": "Edit multi-line copies",
+    "clipboardEditModalHint": "When you copy several lines in a terminal, fix them before they go to the clipboard.",
+    "editor": "Launch command",
+    "editorHint": "Run by \"Open in editor\" in a diff. The file path is added at the end.",
+    "accountUsage": "Show account usage",
+    "addOrgName": "Add organization",
+    "addOrgHint": "Pick a folder; its name becomes the organization name.",
+    "addOrg": "Add",
     "orgAppearanceEmpty": "No orgs yet.",
+    "orgColumnOrg": "Organization",
+    "orgColumnColor": "Color",
+    "orgColumnAlias": "Display name",
     "orgColorLabel": "{{org}} color",
     "orgColorReset": "Reset to automatic",
+    "orgColorAuto": "Automatic",
     "orgAliasLabel": "{{org}} display name",
     "orgAliasPlaceholder": "Display name (optional)",
-    "orgAliasSave": "Save display name",
     "unsavedChanges": "You have unsaved changes",
-    "saveAll": "Save all",
+    "saveAll": "Save",
     "discardAll": "Discard",
     "updateSection": "Updates",
-    "checkForUpdates": "Check for updates",
+    "updateHint": "Check whether a newer version is out.",
+    "checkForUpdates": "Check",
     "updateChecking": "Checking…",
     "updateAvailable": "Version {{version}} is available.",
     "updateUpToDate": "You're on the latest version.",
     "updateError": "Couldn't check for updates.",
-    "clipboardEditModal": "Show clipboard edit on copy",
-    "editor": "External editor command",
-    "editorHint": "Command used by \"Open in editor\" in a diff. Arguments are split on spaces and the file path is appended. Leave blank to use ZK_EDITOR, or cursor -g by default.",
-    "accountUsage": "Show account usage in the footer",
-    "memoEnabled": "Show the Memo tab",
-    "notifications": "Activity",
-    "notificationsMaster": "Enable notifications",
-    "notificationsMaxVisibleToasts": "Notifications shown at once (max)",
-    "notificationsShow": "Show",
+    "onboardingSection": "Welcome guide",
+    "showOnboarding": "Show again",
+    "notificationsMaster": "Show notifications",
+    "notificationsMaxVisibleToasts": "Shown at once",
+    "notificationsMaxVisibleToastsHint": "Any more appear once earlier ones clear.",
+    "notificationsEvent": "Event",
+    "notificationsShow": "Notify",
     "notificationsSound": "Sound",
     "notificationsSoundType": "Sound type",
-    "notificationsPreview": "Preview:",
-    "notificationsPreviewPlay": "Play {{name}}",
     "notifyCategory": {
       "waiting": "Awaiting response",
       "done": "Done",
@@ -461,6 +498,86 @@
       "subagentEnd": "Subagent finished",
       "shellStart": "Background shell started",
       "shellEnd": "Background shell finished"
+    },
+    "footerThresholds": {
+      "group": "Color thresholds",
+      "groupHint": "At or above this value, the reading shows in that color. Colors switched off are not used.",
+      "indicator": {
+        "usagePercent": "Account usage",
+        "sessionTokens": "Session tokens",
+        "elapsedMs": "Elapsed time"
+      },
+      "band": {
+        "warn": "Caution",
+        "high": "Warning",
+        "crit": "Danger"
+      },
+      "useBand": "Use {{band}} for {{indicator}}",
+      "unit": {
+        "percent": "%",
+        "tokens": "tokens",
+        "hours": "hours"
+      }
+    },
+    "fileSizeLimits": {
+      "confirm": "Ask before opening over",
+      "confirmHint": "Larger files ask before they open.",
+      "max": "Largest file to open",
+      "maxHint": "Larger files do not open."
+    },
+    "liveTerminalMemory": {
+      "label": "Share kept for background terminals",
+      "amount": "About {{amount}} / {{total}}",
+      "hint": "Keeps recently used terminals running so switching is fast."
+    },
+    "dashboard": {
+      "url": "Page address",
+      "urlHint": "A URL, or the path to a local .html file. Leave blank to show nothing.",
+      "showOn": "When to show",
+      "showOnOption": {
+        "launch": "At launch",
+        "wake": "On wake",
+        "both": "At launch and on wake"
+      },
+      "frequency": "How often",
+      "frequencyOption": {
+        "every_time": "Every time",
+        "once_per_day": "Once a day"
+      }
+    },
+    "hooksIntegration": "Connect Claude Code",
+    "hooksIntegrationHint": "Registers zashiki's hooks and statusLine in ~/.claude/settings.json. Needed for notifications and the footer usage.",
+    "hooksConflictHint": "You already have a statusLine. Turning this on keeps it while registering zashiki's.",
+    "renderer": "Renderer",
+    "rendererHint": "Switch to DOM if the display looks broken.",
+    "rendererWebgl": "WebGL",
+    "rendererDom": "DOM",
+    "devtools": "WebView developer tools",
+    "openDevtools": "Open WebView developer tools",
+    "debugPanel": "Debug panel",
+    "openDebugPanel": "Open debug panel",
+    "logFiles": {
+      "maxSize": "Maximum size per file",
+      "maxSizeHint": "A larger size keeps older records.",
+      "holds": {
+        "server": "Errors, and starts and stops.",
+        "operations": "How long actions took, such as opening a terminal.",
+        "input": "Keys typed into terminals. Passwords are kept too, so switch it off when you are done."
+      }
+    },
+    "stallRules": {
+      "launchLimitMin": "Time since launch",
+      "quietLimitMin": "Time without new output",
+      "repeatLimit": "Same line repeated",
+      "overrides": "Time per command",
+      "overridesHint": "When a command contains the given text, its time since launch is judged here instead.",
+      "match": "Command contains",
+      "add": "Add command",
+      "remove": "Remove",
+      "unit": {
+        "minutes": "min",
+        "times": "times"
+      }
     },
     "soundPreset": {
       "chime": "Chime",
@@ -471,102 +588,16 @@
       "tock": "Tock",
       "marimba": "Marimba",
       "bell": "Bell"
-    },
-    "footerThresholds": {
-      "section": "Footer color thresholds",
-      "hint": "Value at or above which a footer cell takes each color. Uncheck a color to hide it — the reading then falls through to the next lower enabled color.",
-      "indicator": {
-        "usagePercent": "Account usage",
-        "sessionTokens": "Session tokens",
-        "elapsedMs": "Elapsed time"
-      },
-      "band": {
-        "warn": "Warn",
-        "high": "High",
-        "crit": "Critical"
-      },
-      "unit": {
-        "percent": "%",
-        "tokens": "tokens",
-        "hours": "hours"
-      }
-    },
-    "fileSizeLimits": {
-      "section": "File sizes in the Viewer",
-      "hint": "A repo file larger than the first size opens only after you press Open anyway. No file larger than the maximum opens, including files you drop or pick with Open File. Whole MB, 1 to 1024.",
-      "confirm": "Ask before opening files over",
-      "max": "Maximum"
-    },
-    "liveTerminalMemory": {
-      "label": "Memory for background terminals",
-      "amount": "About {{amount}} of this Mac's {{total}}",
-      "hint": "Share of this Mac's memory used to keep recently used terminals ready, so switching to them is instant. Whole percent, 1 to 50. Default 5%."
-    },
-    "dashboard": {
-      "section": "Dashboard on launch / wake",
-      "hint": "Address of a page to show in front of the cockpit. A web address, or the path to a local .html file (it must be self-contained: files it links to are not served). Leave blank to show nothing.",
-      "url": "Dashboard address",
-      "showOn": "Show",
-      "showOnOption": {
-        "launch": "When zashiki starts",
-        "wake": "When the Mac wakes up",
-        "both": "Both"
-      },
-      "frequency": "How often",
-      "frequencyOption": {
-        "every_time": "Every time",
-        "once_per_day": "Once a day"
-      }
-    },
-    "hooksIntegration": "Claude Code integration (notifications & usage footer)",
-    "hooksIntegrationHint": "Registers zashiki's hooks and statusLine in ~/.claude/settings.json so notifications, instant refresh, and the usage footer work.",
-    "hooksConflictHint": "You already have a statusLine — enabling wraps it so it keeps rendering alongside zashiki.",
-    "onboardingSection": "Welcome guide",
-    "showOnboarding": "Show welcome guide",
-    "renderer": "Terminal renderer",
-    "rendererWebgl": "WebGL",
-    "rendererDom": "DOM",
-    "openDevtools": "Open DevTools",
-    "openDebugPanel": "Open debug panel",
-    "logFiles": {
-      "recordInput": "Record typed input",
-      "recordInputHint": "Keeps the keys and text typed into terminals in input.log, to find out why an input went wrong. It can include passwords, so switch it off once you are done. The file stays on this Mac.",
-      "maxSize": "Maximum log file size",
-      "maxSizeHelpName": "About the maximum log file size",
-      "maxSizeHelp": "The size one log file can reach before a new one is started. A larger size keeps older records, which helps find the cause of a problem. It uses more disk space.",
-      "holds": {
-        "server": "Errors, and starts and stops",
-        "operations": "How long things took, such as opening a terminal",
-        "input": "Text typed into terminals, only while recording is on"
-      }
-    },
-    "stallRules": {
-      "section": "Stalled background tasks",
-      "hint": "A running background task counts as stalled once any limit is passed. Per-command launch limits apply when the command contains the text.",
-      "launchLimitMin": "Since launch",
-      "quietLimitMin": "Output unchanged",
-      "repeatLimit": "Same last line",
-      "overrides": "Launch limit per command",
-      "match": "Command contains",
-      "add": "Add command",
-      "remove": "Remove",
-      "unit": {
-        "minutes": "min",
-        "times": "times"
-      }
     }
   },
   "runtime": {
-    "section": "Claude Code CLI",
-    "sectionHint": "Every Claude Code CLI found on this machine. The active one launches Cockpit Terminals; the rest are leftovers.",
     "empty": "Scanning for Claude Code installations…",
-    "active": "Active",
-    "leftover": "Leftover",
+    "active": "In use",
     "versionUnknown": "version unavailable",
-    "refresh": "Rescan",
-    "update": "Update",
+    "refresh": "Search again",
+    "update": "Update the CLI in use",
     "updateRunning": "Updating…",
-    "updateDone": "Updated. Rescan to see the new version.",
+    "updateDone": "Updated. Search again to see the new version.",
     "updateFailed": "Update failed. {{detail}}",
     "updateUnsupported": "In-app update supports the native install only.",
     "method": {
@@ -580,7 +611,8 @@
       "npm_global": "Update with: npm update -g @anthropic-ai/claude-code",
       "homebrew": "Update with: brew upgrade",
       "unknown": "Update using the tool that installed this binary."
-    }
+    },
+    "inactive": "Not in use"
   },
   "account": {
     "notSignedIn": "Not signed in",

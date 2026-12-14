@@ -5,11 +5,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { DashboardSettingsField } from "./DashboardSettingsField.js";
 
+import { SaveBarWrapper } from "./save-bar-wrapper.testing.js";
+
 afterEach(cleanup);
 
 const saveButton = () => screen.getByRole("button", { name: "保存" });
 const addressInput = () =>
-  screen.getByLabelText("ダッシュボードのアドレス") as HTMLInputElement;
+  screen.getByLabelText("ページのアドレス") as HTMLInputElement;
 
 describe("DashboardSettingsField", () => {
   it("offers every moment and frequency the setting accepts", () => {
@@ -18,6 +20,7 @@ describe("DashboardSettingsField", () => {
         value={DEFAULT_DASHBOARD_SETTINGS}
         onSave={() => {}}
       />,
+      { wrapper: SaveBarWrapper },
     );
     const [showOn, frequency] = screen.getAllByRole(
       "combobox",
@@ -33,13 +36,14 @@ describe("DashboardSettingsField", () => {
     ]);
   });
 
-  it("keeps Save disabled until an edit, then sends the whole object", () => {
+  it("keeps the save bar disabled until an edit, then sends the whole object", () => {
     const onSave = vi.fn();
     render(
       <DashboardSettingsField
         value={DEFAULT_DASHBOARD_SETTINGS}
         onSave={onSave}
       />,
+      { wrapper: SaveBarWrapper },
     );
     expect(saveButton().hasAttribute("disabled")).toBe(true);
 
@@ -69,6 +73,7 @@ describe("DashboardSettingsField", () => {
         value={DEFAULT_DASHBOARD_SETTINGS}
         onSave={onSave}
       />,
+      { wrapper: SaveBarWrapper },
     );
     fireEvent.change(addressInput(), {
       target: { value: "  https://dash.example/board  " },
@@ -98,6 +103,7 @@ describe("DashboardSettingsField", () => {
         value={DEFAULT_DASHBOARD_SETTINGS}
         onSave={() => {}}
       />,
+      { wrapper: SaveBarWrapper },
     );
     rerender(
       <DashboardSettingsField

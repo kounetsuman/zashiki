@@ -412,55 +412,172 @@
       "ja": "日本語",
       "en": "English"
     },
-    "save": "保存",
     "close": "閉じる",
+    "open": "開く",
     "tabGeneral": "一般",
     "tabOrganizations": "組織",
-    "tabNotifications": "アクティビティ",
+    "tabNotifications": "通知",
     "tabClaudeCode": "Claude Code",
-    "tabDeveloper": "開発モード",
+    "tabDeveloper": "開発者向け",
+    "section": {
+      "display": "表示",
+      "displayDesc": "言語、文字の大きさ、タブの出し方を変えます。",
+      "editor": "外部エディタ",
+      "editorDesc": "差分からファイルを開く時に使うエディタです。",
+      "viewer": "ビューア",
+      "viewerDesc": "大きなファイルを開く時の扱いです。",
+      "footer": "フッタ",
+      "footerDesc": "画面の下に出す情報と、その色が変わる値です。",
+      "backgroundTasks": "バックグラウンドタスク",
+      "backgroundTasksDesc": "実行中のタスクが次のどれかに当てはまると、「止まっている可能性」と表示します。",
+      "dashboard": "ダッシュボード",
+      "dashboardDesc": "zashikiの起動時やMacのスリープ解除時に、前面に出すページです。",
+      "memory": "メモリ",
+      "memoryDesc": "ターミナルを切り替える速さと、使うメモリの量です。",
+      "other": "その他",
+      "otherDesc": "アップデートの確認と、はじめての案内です。",
+      "orgs": "組織",
+      "orgsDesc": "サイドバーのCockpit Terminalは組織ごとにまとまります。",
+      "orgAppearance": "色と表示名",
+      "orgAppearanceDesc": "サイドバーで組織を見分けるための色と名前です。表示名が空欄なら組織名を使います。",
+      "notificationsGeneral": "一般",
+      "notificationsEvents": "通知",
+      "integration": "連携",
+      "cli": "CLI",
+      "cliDesc": "このMacで見つかったClaude Code CLIです。「使用中」のCLIでCockpit Terminalを起動します。",
+      "terminal": "ターミナル",
+      "inspect": "調査用の画面",
+      "logs": "ログ"
+    },
     "fontSize": "ターミナルの文字サイズ",
     "fontSizeDecrease": "文字を小さく",
     "fontSizeIncrease": "文字を大きく",
-    "fontSizeReset": "リセット",
-    "orgSection": "組織",
-    "addOrg": "組織を追加",
-    "orgAppearanceLabel": "色と表示名",
+    "fontSizeReset": "既定に戻す",
+    "memoEnabled": "メモタブ",
+    "memoEnabledHint": "タブの先頭に、書き込めるメモを固定します。",
+    "clipboardEditModal": "複数行のコピーで編集画面を出す",
+    "clipboardEditModalHint": "ターミナルで複数行をコピーした時、クリップボードに入れる前に内容を直せます。",
+    "editor": "起動コマンド",
+    "editorHint": "差分の「エディタで開く」で実行します。ファイルのパスは末尾に付きます。",
+    "accountUsage": "アカウントの使用率を表示",
+    "addOrgName": "組織を追加",
+    "addOrgHint": "フォルダを選ぶと、そのフォルダ名が組織名になります。",
+    "addOrg": "追加する",
     "orgAppearanceEmpty": "組織がまだありません。",
+    "orgColumnOrg": "組織",
+    "orgColumnColor": "色",
+    "orgColumnAlias": "表示名",
     "orgColorLabel": "{{org}} の色",
     "orgColorReset": "自動に戻す",
+    "orgColorAuto": "自動",
     "orgAliasLabel": "{{org}} の表示名",
     "orgAliasPlaceholder": "表示名（任意）",
-    "orgAliasSave": "表示名を保存",
-    "unsavedChanges": "編集が保存されていません",
-    "saveAll": "すべて保存",
+    "unsavedChanges": "保存していない変更があります",
+    "saveAll": "保存",
     "discardAll": "破棄",
     "updateSection": "アップデート",
-    "checkForUpdates": "アップデートを確認",
+    "updateHint": "新しいバージョンがあるか確認します。",
+    "checkForUpdates": "確認する",
     "updateChecking": "確認中…",
     "updateAvailable": "バージョン {{version}} が利用できます。",
     "updateUpToDate": "最新バージョンです。",
     "updateError": "アップデートを確認できませんでした。",
-    "clipboardEditModal": "コピー時にクリップボード編集を表示",
-    "editor": "外部エディタコマンド",
-    "editorHint": "差分の「エディタで開く」で使うコマンド。引数は空白で分割し、末尾にファイルパスを追加します。空欄にするとZK_EDITOR、未設定ならcursor -gを使います。",
-    "accountUsage": "フッタにアカウント使用率を表示",
-    "memoEnabled": "メモタブを表示",
-    "notifications": "アクティビティ",
-    "notificationsMaster": "通知を有効にする",
-    "notificationsMaxVisibleToasts": "同時に表示する通知の最大件数",
+    "onboardingSection": "はじめての案内",
+    "showOnboarding": "もう一度見る",
+    "notificationsMaster": "通知を表示",
+    "notificationsMaxVisibleToasts": "同時に表示する件数",
+    "notificationsMaxVisibleToastsHint": "これより多い通知は、前のものが消えてから表示します。",
+    "notificationsEvent": "できごと",
     "notificationsShow": "通知",
     "notificationsSound": "音",
     "notificationsSoundType": "音の種類",
-    "notificationsPreview": "試聴:",
-    "notificationsPreviewPlay": "{{name}} を再生",
     "notifyCategory": {
       "waiting": "応答待ち",
       "done": "完了",
-      "subagentStart": "サブエージェント開始",
-      "subagentEnd": "サブエージェント終了",
-      "shellStart": "バックグラウンドシェル開始",
-      "shellEnd": "バックグラウンドシェル終了"
+      "subagentStart": "サブエージェントの開始",
+      "subagentEnd": "サブエージェントの終了",
+      "shellStart": "バックグラウンドシェルの開始",
+      "shellEnd": "バックグラウンドシェルの終了"
+    },
+    "footerThresholds": {
+      "group": "色が変わる値",
+      "groupHint": "値がこの数値以上になると、その色で表示します。オフにした色は使いません。",
+      "indicator": {
+        "usagePercent": "アカウントの使用率",
+        "sessionTokens": "セッションのトークン数",
+        "elapsedMs": "経過時間"
+      },
+      "band": {
+        "warn": "注意",
+        "high": "警告",
+        "crit": "危険"
+      },
+      "useBand": "{{indicator}} {{band}}を使う",
+      "unit": {
+        "percent": "%",
+        "tokens": "トークン",
+        "hours": "時間"
+      }
+    },
+    "fileSizeLimits": {
+      "confirm": "確認してから開くサイズ",
+      "confirmHint": "これより大きいファイルは、開く前に確認します。",
+      "max": "開けるサイズの上限",
+      "maxHint": "これより大きいファイルは開きません。"
+    },
+    "liveTerminalMemory": {
+      "label": "裏で残しておくターミナルの割合",
+      "amount": "約{{amount}} / {{total}}",
+      "hint": "最近使ったターミナルを起動したまま残し、切り替えを速くします。"
+    },
+    "dashboard": {
+      "url": "ページのアドレス",
+      "urlHint": "URLか、ローカルの.htmlファイルのパス。空欄なら表示しません。",
+      "showOn": "表示するタイミング",
+      "showOnOption": {
+        "launch": "起動時",
+        "wake": "スリープ解除時",
+        "both": "起動時とスリープ解除時"
+      },
+      "frequency": "表示する頻度",
+      "frequencyOption": {
+        "every_time": "毎回",
+        "once_per_day": "1日1回"
+      }
+    },
+    "hooksIntegration": "Claude Codeと連携",
+    "hooksIntegrationHint": "~/.claude/settings.json にzashikiのhooksとstatusLineを登録します。通知とフッタの使用率に必要です。",
+    "hooksConflictHint": "すでにstatusLineがあります。オンにすると、それも残したまま登録します。",
+    "renderer": "描画方式",
+    "rendererHint": "表示が崩れる時はDOMに切り替えてください。",
+    "rendererWebgl": "WebGL",
+    "rendererDom": "DOM",
+    "devtools": "WebViewの開発者ツール",
+    "openDevtools": "WebViewの開発者ツールを開く",
+    "debugPanel": "デバッグパネル",
+    "openDebugPanel": "デバッグパネルを開く",
+    "logFiles": {
+      "maxSize": "1ファイルの最大サイズ",
+      "maxSizeHint": "大きくすると、より古い記録まで残ります。",
+      "holds": {
+        "server": "エラーと、起動・終了の記録。",
+        "operations": "ターミナルを開くなどの操作にかかった時間。",
+        "input": "ターミナルに入力したキー。パスワードも残るので、調べ終わったらオフにしてください。"
+      }
+    },
+    "stallRules": {
+      "launchLimitMin": "起動してからの時間",
+      "quietLimitMin": "出力が増えない時間",
+      "repeatLimit": "同じ行が続いた回数",
+      "overrides": "コマンドごとの時間",
+      "overridesHint": "コマンドに指定の文字が含まれる時は、起動してからの時間をこちらで判定します。",
+      "match": "コマンドに含む文字",
+      "add": "コマンドを追加",
+      "remove": "削除",
+      "unit": {
+        "minutes": "分",
+        "times": "回"
+      }
     },
     "soundPreset": {
       "chime": "チャイム",
@@ -471,102 +588,16 @@
       "tock": "トック",
       "marimba": "マリンバ",
       "bell": "ベル"
-    },
-    "footerThresholds": {
-      "section": "フッタの色分け閾値",
-      "hint": "フッタの各セルがその色になる下限値です。色のチェックを外すと非表示になり、1つ下の有効な色に落ちて表示されます。",
-      "indicator": {
-        "usagePercent": "アカウント使用率",
-        "sessionTokens": "セッションのトークン数",
-        "elapsedMs": "経過時間"
-      },
-      "band": {
-        "warn": "警告",
-        "high": "高",
-        "crit": "危険"
-      },
-      "unit": {
-        "percent": "%",
-        "tokens": "トークン",
-        "hours": "時間"
-      }
-    },
-    "fileSizeLimits": {
-      "section": "ビューアで開くファイルのサイズ",
-      "hint": "リポジトリのファイルが 1 つ目のサイズより大きいと、「それでも開く」を押してから開きます。上限より大きいファイルは、ドロップやファイルを開くで選んだものも含めて開きません。1〜1024 の整数（MB）で指定します。",
-      "confirm": "確認するサイズ",
-      "max": "上限"
-    },
-    "liveTerminalMemory": {
-      "label": "バックグラウンドのターミナルに使うメモリ",
-      "amount": "このMacのメモリ{{total}}のうち約{{amount}}",
-      "hint": "最近使ったターミナルを準備したままにしておくために使う、このMacのメモリの割合です。切り替えがすぐに終わります。1〜50の整数（%）で指定します。既定は5%です。"
-    },
-    "dashboard": {
-      "section": "起動時・スリープ復帰時のダッシュボード",
-      "hint": "コックピットの前面に表示するページのアドレス。Web のアドレスか、ローカルの .html ファイルのパス（リンク先のファイルは配信しないため単体で完結したものにしてください）。空欄なら何も表示しません。",
-      "url": "ダッシュボードのアドレス",
-      "showOn": "表示するタイミング",
-      "showOnOption": {
-        "launch": "zashiki の起動時",
-        "wake": "Mac のスリープ復帰時",
-        "both": "両方"
-      },
-      "frequency": "表示する頻度",
-      "frequencyOption": {
-        "every_time": "毎回",
-        "once_per_day": "1 日 1 回"
-      }
-    },
-    "hooksIntegration": "Claude Code 連携（通知・使用率フッタ）",
-    "hooksIntegrationHint": "zashiki の hooks と statusLine を ~/.claude/settings.json に登録し、通知・即時更新・使用率フッタを有効にします。",
-    "hooksConflictHint": "既存の statusLine があります。有効化すると、それをラップして zashiki と併存させます。",
-    "onboardingSection": "はじめての案内",
-    "showOnboarding": "案内をもう一度見る",
-    "renderer": "ターミナルレンダラ",
-    "rendererWebgl": "WebGL",
-    "rendererDom": "DOM",
-    "openDevtools": "DevTools を開く",
-    "openDebugPanel": "デバッグパネルを開く",
-    "logFiles": {
-      "recordInput": "入力した文字を記録する",
-      "recordInputHint": "端末に入力したキーと文字をinput.logに残します。文字が正しく入らない原因を調べるときに使います。パスワードも記録されることがあるので、調べ終わったらオフにしてください。ファイルはこのMacの外には出ません。",
-      "maxSize": "ログファイルの最大サイズ",
-      "maxSizeHelpName": "ログファイルの最大サイズについて",
-      "maxSizeHelp": "ログファイル1つの最大サイズです。大きくすると古い記録まで残るので、不具合の原因を調べるときに役立ちます。その分、ディスクの容量を使います。",
-      "holds": {
-        "server": "エラー、起動・終了の記録",
-        "operations": "端末を開くなどの操作にかかった時間",
-        "input": "端末に入力した文字（記録がオンの間だけ）"
-      }
-    },
-    "stallRules": {
-      "section": "止まっていそうなバックグラウンドタスク",
-      "hint": "実行中のバックグラウンドタスクは、どれか1つの上限を超えると「止まっていそう」になります。コマンドごとの起動上限は、コマンドに文字列が含まれる時に使います。",
-      "launchLimitMin": "起動から",
-      "quietLimitMin": "出力の無更新",
-      "repeatLimit": "末尾の同じ行",
-      "overrides": "コマンドごとの起動上限",
-      "match": "コマンドに含む文字列",
-      "add": "コマンドを追加",
-      "remove": "削除",
-      "unit": {
-        "minutes": "分",
-        "times": "回"
-      }
     }
   },
   "runtime": {
-    "section": "Claude Code CLI",
-    "sectionHint": "この PC で見つかった Claude Code CLI の一覧です。現役のものが Cockpit Terminal を起動します。残りは残骸です。",
     "empty": "Claude Code のインストールを検出中…",
-    "active": "現役",
-    "leftover": "残骸",
+    "active": "使用中",
     "versionUnknown": "バージョン不明",
-    "refresh": "再スキャン",
-    "update": "更新",
+    "refresh": "もう一度探す",
+    "update": "使用中のCLIを更新",
     "updateRunning": "更新中…",
-    "updateDone": "更新しました。再スキャンで新しいバージョンを確認できます。",
+    "updateDone": "更新しました。「もう一度探す」で新しいバージョンを確認できます。",
     "updateFailed": "更新に失敗しました。{{detail}}",
     "updateUnsupported": "アプリ内更新はネイティブ版のみ対応しています。",
     "method": {
@@ -580,7 +611,8 @@
       "npm_global": "更新コマンド: npm update -g @anthropic-ai/claude-code",
       "homebrew": "更新コマンド: brew upgrade",
       "unknown": "このバイナリを入れたツールで更新してください。"
-    }
+    },
+    "inactive": "未使用"
   },
   "account": {
     "notSignedIn": "未ログイン",

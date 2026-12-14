@@ -13,30 +13,33 @@ afterEach(cleanup);
 const noop = () => {};
 
 describe("NotificationSettingsField sound presets", () => {
-  it("renders one preview button per preset and auditions on click", () => {
+  it("plays a preset once when it is chosen for an event, and saves it", () => {
     const previewSound = vi.fn();
+    const onChange = vi.fn();
+    render(
+      <NotificationSettingsField
+        value={DEFAULT_NOTIFICATION_SETTINGS}
+        onChange={onChange}
+        previewSound={previewSound}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("完了 — 音の種類"), {
+      target: { value: "bell" },
+    });
+    expect(previewSound).toHaveBeenCalledOnce();
+    expect(previewSound).toHaveBeenCalledWith("bell");
+    expect(onChange.mock.calls[0]?.[0].categories.done.soundType).toBe("bell");
+  });
+
+  it("has no separate preview row", () => {
     render(
       <NotificationSettingsField
         value={DEFAULT_NOTIFICATION_SETTINGS}
         onChange={noop}
-        previewSound={previewSound}
+        previewSound={noop}
       />,
     );
-    fireEvent.click(screen.getByLabelText("ベル を再生"));
-    expect(previewSound).toHaveBeenCalledWith("bell");
-  });
-
-  it("preview auditions regardless of the master switch", () => {
-    const previewSound = vi.fn();
-    render(
-      <NotificationSettingsField
-        value={{ ...DEFAULT_NOTIFICATION_SETTINGS, enabled: false }}
-        onChange={noop}
-        previewSound={previewSound}
-      />,
-    );
-    fireEvent.click(screen.getByLabelText("チャイム を再生"));
-    expect(previewSound).toHaveBeenCalledWith("chime");
+    expect(screen.queryByRole("button")).toBeNull();
   });
 
   it("disables the per-category sound-preset select while the master is off", () => {
@@ -93,7 +96,7 @@ describe("NotificationSettingsField sound presets", () => {
 });
 
 describe("NotificationSettingsField max visible toasts", () => {
-  const label = "同時に表示する通知の最大件数";
+  const label = "同時に表示する件数";
 
   it("offers 3 to 10 and shows the current value", () => {
     render(
@@ -147,12 +150,22 @@ describe("NotificationSettingsField max visible toasts", () => {
   });
 
   it("keeps its select at 16px on touch screens so iOS does not zoom in", () => {
+    render(
+      <NotificationSettingsField
+        value={DEFAULT_NOTIFICATION_SETTINGS}
+        onChange={noop}
+        previewSound={noop}
+      />,
+    );
+    expect(
+      screen.getByLabelText(label).classList.contains("settings-select"),
+    ).toBe(true);
     const css = readFileSync(
       join(import.meta.dirname, "SettingsModal.css"),
       "utf8",
     );
     expect(css).toMatch(
-      /@media \(any-pointer: coarse\) \{\s*\.notifications-max-visible-toasts-select \{\s*font-size: 16px;/,
+      /@media \(any-pointer: coarse\) \{\s*\.settings-input,\s*\.settings-select,\s*\.settings-number-input \{\s*font-size: 16px;/,
     );
   });
 });

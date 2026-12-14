@@ -64,8 +64,11 @@ function Field({
   );
 }
 
+const button = (name: string) =>
+  screen.getByRole("button", { name }) as HTMLButtonElement;
+
 describe("UnsavedChangesBar", () => {
-  it("stays hidden until a field is dirty, then saves or discards every dirty field", () => {
+  it("stays in place with its buttons disabled until a field is dirty, then saves every dirty field", () => {
     const onSave = vi.fn();
     render(
       <UnsavedChangesProvider>
@@ -75,19 +78,24 @@ describe("UnsavedChangesBar", () => {
       </UnsavedChangesProvider>,
     );
 
-    expect(screen.queryByText("編集が保存されていません")).toBeNull();
+    expect(screen.getByRole("status").textContent).not.toContain(
+      "保存していない変更",
+    );
+    expect(button("保存").disabled).toBe(true);
+    expect(button("破棄").disabled).toBe(true);
 
     fireEvent.change(screen.getByLabelText("one"), { target: { value: "a1" } });
     fireEvent.change(screen.getByLabelText("two"), { target: { value: "b1" } });
-    expect(screen.getByText("編集が保存されていません")).toBeTruthy();
+    expect(screen.getByText("保存していない変更があります")).toBeTruthy();
+    expect(button("保存").disabled).toBe(false);
 
-    fireEvent.click(screen.getByRole("button", { name: "すべて保存" }));
+    fireEvent.click(button("保存"));
     expect(onSave).toHaveBeenCalledTimes(2);
     expect(onSave).toHaveBeenCalledWith("a1");
     expect(onSave).toHaveBeenCalledWith("b1");
   });
 
-  it("discards edits and hides once every field is clean again", () => {
+  it("discards edits and disables its buttons once every field is clean again", () => {
     render(
       <UnsavedChangesProvider>
         <Field id="one" initial="a" onSave={vi.fn()} />
@@ -97,10 +105,11 @@ describe("UnsavedChangesBar", () => {
 
     const box = screen.getByLabelText("one") as HTMLInputElement;
     fireEvent.change(box, { target: { value: "edited" } });
-    expect(screen.getByText("編集が保存されていません")).toBeTruthy();
+    expect(screen.getByText("保存していない変更があります")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "破棄" }));
+    fireEvent.click(button("破棄"));
     expect(box.value).toBe("a");
-    expect(screen.queryByText("編集が保存されていません")).toBeNull();
+    expect(screen.queryByText("保存していない変更があります")).toBeNull();
+    expect(button("破棄").disabled).toBe(true);
   });
 });
