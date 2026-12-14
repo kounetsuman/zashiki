@@ -307,8 +307,27 @@ describe("selectedRowsOf", () => {
     expect(selectedRowsOf(term)?.map((r) => r.inToolOutput)).toEqual([
       true,
       true,
+      true,
       false,
-      false,
+    ]);
+  });
+
+  it("keeps a tool's output going across a blank row, also when looking above the selection", () => {
+    const term = fakeTerm(
+      [
+        { cells: cellsOf("  ⎿  a.ts", 20) },
+        { cells: cellsOf("", 20) },
+        { cells: cellsOf("     b.ts", 20) },
+        { cells: cellsOf("", 20) },
+        { cells: cellsOf("     c.ts", 20) },
+      ],
+      { start: { x: 0, y: 2 }, end: { x: 9, y: 4 } },
+      20,
+    );
+    expect(selectedRowsOf(term)?.map((r) => r.inToolOutput)).toEqual([
+      true,
+      true,
+      true,
     ]);
   });
 

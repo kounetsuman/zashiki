@@ -100,11 +100,12 @@ const LOOK_BACK_ROWS = 1000;
 
 /**
  * Whether a tool's output goes on at `row`: it opens at `⎿` and goes on while rows are indented under
- * it. `carried` is what held for the row above; null when `row` alone does not settle it.
+ * it, across blank rows. `carried` is what held for the row above; null when `row` alone does not
+ * settle it.
  */
 function toolOutputAfter(row: string, carried: boolean | null): boolean | null {
   const head = row.trimStart();
-  if (head === "") return false;
+  if (head === "") return carried;
   if (head.startsWith("⎿")) return true;
   if (row.length - head.length < TOOL_OUTPUT_INDENT) return false;
   return carried;
