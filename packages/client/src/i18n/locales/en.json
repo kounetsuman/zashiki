@@ -225,12 +225,12 @@
     "delete": "Delete",
     "deleteSelected": "Delete selected",
     "confirmDelete": "Delete {{count}} notification(s)?",
-    "waiting": "⏳ Awaiting response",
-    "done": "✅ Done",
-    "subagentStart": "🤖 Subagent started",
-    "subagentEnd": "🤖 Subagent finished",
-    "shellStart": "🐚 Background shell started",
-    "shellEnd": "🐚 Background shell finished",
+    "waiting": "Awaiting response",
+    "done": "Done",
+    "subagentStart": "Subagent started",
+    "subagentEnd": "Subagent finished",
+    "shellStart": "Background shell started",
+    "shellEnd": "Background shell finished",
     "activate": "Open this session"
   },
   "quickOpen": {

@@ -167,7 +167,7 @@ describe("BackgroundTaskView", () => {
     fireEvent.click(filter("すべて 4"));
     expect(rowOf("ok").textContent).toContain("終了 0");
     expect(rowOf("ok").textContent).toContain("2m 前に終了");
-    expect(rowOf("ok").className).toContain("background-task-ok");
+    expect(rowOf("ok").className).toContain("background-task-muted");
     expect(rowOf("bad").className).toContain("background-task-failed");
     expect(rowOf("pending").textContent).toContain("終了（完了通知なし）");
     expect(rowOf("cut").textContent).toContain("切断");
@@ -175,6 +175,26 @@ describe("BackgroundTaskView", () => {
       "セッション終了で切れた（完了通知なし）",
     );
     expect(document.querySelector(".background-task-reason")).toBeNull();
+  });
+
+  it("shows a finished task in the same gray as an interrupted one", () => {
+    renderView([
+      task({ taskId: "ok", phase: "ended", exitCode: 0 }),
+      task({ taskId: "killed", phase: "ended", endStatus: "killed" }),
+    ]);
+    fireEvent.click(filter("すべて 2"));
+    expect(rowOf("killed").textContent).toContain("中断");
+    expect(rowOf("ok").className).toBe(rowOf("killed").className);
+  });
+
+  it("gives every selected filter chip the same look", () => {
+    renderView([task({ taskId: "x" })]);
+    const pressed = Array.from(
+      document.querySelectorAll(".background-task-filter[aria-pressed='true']"),
+    );
+    expect(pressed.length).toBeGreaterThan(1);
+    const classes = new Set(pressed.map((el) => el.className));
+    expect(classes).toEqual(new Set(["background-task-filter is-active"]));
   });
 
   it("starts on stalled + running, toggles statuses one by one, and All shows every row", () => {

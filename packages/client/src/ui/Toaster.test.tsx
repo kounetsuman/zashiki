@@ -9,7 +9,7 @@ import {
 } from "@testing-library/react";
 import type { Notification } from "@zashiki/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Toaster, visibleToasts } from "./Toaster.js";
+import { Toaster, toastTitleText, visibleToasts } from "./Toaster.js";
 import { TOAST_ENTER_MS, TOAST_EXIT_MS } from "./toast-motion.js";
 
 afterEach(cleanup);
@@ -46,7 +46,36 @@ describe("visibleToasts", () => {
   });
 });
 
+describe("toastTitleText", () => {
+  it.each([
+    ["⚠️ エディタを起動できません", "エディタを起動できません"],
+    [
+      "🆕 新しいバージョン 1.2.3 が利用できます",
+      "新しいバージョン 1.2.3 が利用できます",
+    ],
+    ["✅ 完了 repo-a", "完了 repo-a"],
+    ["internal", "internal"],
+    ["PTY 🙂 inside", "PTY 🙂 inside"],
+    ["👍🏽 ok", "ok"],
+    ["© 2026 notice", "© 2026 notice"],
+    ["⚠️", "⚠️"],
+  ])("drops the leading emoji from %j", (title, expected) => {
+    expect(toastTitleText(title)).toBe(expected);
+  });
+});
+
 describe("Toaster", () => {
+  it("shows a server title without its leading emoji", () => {
+    render(
+      <Toaster
+        notifications={[note({ title: "⚠️ エディタを起動できません" })]}
+      />,
+    );
+    expect(document.querySelector(".toast-title")?.textContent).toBe(
+      "エディタを起動できません",
+    );
+  });
+
   it("renders nothing when there are zero notifications", () => {
     const { container } = render(<Toaster notifications={[]} />);
     expect(container.querySelector(".toaster")).toBeNull();
