@@ -390,12 +390,56 @@ describe("App", () => {
     fireEvent.change(screen.getByLabelText("表示言語"), {
       target: { value: "en" },
     });
-    // The editor field has its own "保存" button; the language Save is the first in document order.
-    const [languageSave] = screen.getAllByRole("button", { name: "保存" });
-    if (!languageSave) throw new Error("language save button missing");
-    fireEvent.click(languageSave);
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
     expect(control.sent).toContainEqual({ t: "config.update", language: "en" });
     expect(i18n.language).toBe("en");
+  });
+
+  it("saving several org display names at once sends them to the server one at a time", async () => {
+    const control = createFakeAppControl();
+    const { session } = fakeAppSession();
+    const pending: (() => void)[] = [];
+    const setAlias = vi.fn(
+      () => new Promise<void>((resolve) => pending.push(resolve)),
+    );
+    render(
+      <App
+        control={control}
+        session={session}
+        gitApi={fakeGitApi}
+        fsApi={fakeFsApi}
+        filesApi={fakeFilesApi}
+        filesListApi={fakeFilesListApi}
+        reposApi={{ ...fakeReposApi, setAlias }}
+      />,
+    );
+    act(() =>
+      control.emit({
+        t: "state.sync",
+        cockpitTerminals: [],
+        orgs: ["kilo", "delta"],
+        orgColors: {},
+        orgAliases: {},
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "設定" }));
+    fireEvent.click(screen.getByRole("tab", { name: "組織" }));
+    fireEvent.change(screen.getByLabelText("kilo の表示名"), {
+      target: { value: "K" },
+    });
+    fireEvent.change(screen.getByLabelText("delta の表示名"), {
+      target: { value: "D" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+
+    await act(async () => {});
+    expect(setAlias).toHaveBeenCalledTimes(1);
+    await act(async () => pending[0]?.());
+    expect(setAlias).toHaveBeenCalledTimes(2);
+    expect(setAlias.mock.calls.map((call) => call)).toEqual([
+      ["kilo", "K"],
+      ["delta", "D"],
+    ]);
   });
 
   it("on state.sync, renders cockpitTerminals grouped by org in the session list view", () => {
