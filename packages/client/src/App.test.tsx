@@ -1928,36 +1928,35 @@ describe("App welcome onboarding", () => {
     return { control };
   }
 
-  it("greets a first run and flows from welcome into the Claude Code setup step", () => {
-    renderApp(memoryStorage());
-    expect(
-      screen.getByRole("dialog", { name: "zashiki へようこそ" }),
-    ).toBeTruthy();
+  function finishTour(): void {
+    fireEvent.click(screen.getByRole("button", { name: "9枚目を表示" }));
     fireEvent.click(screen.getByRole("button", { name: "はじめる" }));
+  }
+
+  it("greets a first run and flows from the tour into the Claude Code setup step", () => {
+    renderApp(memoryStorage());
+    expect(screen.getByRole("dialog", { name: "zashikiの案内" })).toBeTruthy();
+    finishTour();
     expect(
-      screen.getByRole("dialog", { name: "Claude Code 連携をセットアップ" }),
+      screen.getByRole("dialog", { name: "Claude Codeとつなぐ" }),
     ).toBeTruthy();
   });
 
   it("remembers dismissal so it does not reappear on a later launch", () => {
     const storage = memoryStorage();
     renderApp(storage);
-    fireEvent.click(screen.getByRole("button", { name: "スキップ" }));
-    expect(
-      screen.queryByRole("dialog", { name: "zashiki へようこそ" }),
-    ).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "案内を閉じる" }));
+    expect(screen.queryByRole("dialog", { name: "zashikiの案内" })).toBeNull();
     expect(storage.getItem(ONBOARDING_SEEN_KEY)).toBe("1");
 
     cleanup();
     renderApp(storage);
-    expect(
-      screen.queryByRole("dialog", { name: "zashiki へようこそ" }),
-    ).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "zashikiの案内" })).toBeNull();
   });
 
   it("does not reopen the setup wizard after the welcome is skipped", () => {
     const { control } = renderApp(memoryStorage());
-    fireEvent.click(screen.getByRole("button", { name: "スキップ" }));
+    fireEvent.click(screen.getByRole("button", { name: "案内を閉じる" }));
     // The server pushes hooks.status on connect; an unregistered status must not resurrect the
     // standalone setup wizard the user just skipped.
     act(() =>
@@ -1969,18 +1968,18 @@ describe("App welcome onboarding", () => {
       }),
     );
     expect(
-      screen.queryByRole("dialog", { name: "Claude Code 連携をセットアップ" }),
+      screen.queryByRole("dialog", { name: "Claude Codeとつなぐ" }),
     ).toBeNull();
   });
 
   it("registers the integration when enabled from the setup step, then finishes", () => {
     const storage = memoryStorage();
     const { control } = renderApp(storage);
-    fireEvent.click(screen.getByRole("button", { name: "はじめる" }));
-    fireEvent.click(screen.getByRole("button", { name: "有効化" }));
+    finishTour();
+    fireEvent.click(screen.getByRole("button", { name: "つなぐ" }));
     expect(control.sent.some((m) => m.t === "hooks.register")).toBe(true);
     expect(
-      screen.queryByRole("dialog", { name: "Claude Code 連携をセットアップ" }),
+      screen.queryByRole("dialog", { name: "Claude Codeとつなぐ" }),
     ).toBeNull();
     expect(storage.getItem(ONBOARDING_SEEN_KEY)).toBe("1");
   });
@@ -1989,9 +1988,7 @@ describe("App welcome onboarding", () => {
     const storage = memoryStorage();
     storage.setItem(ONBOARDING_SEEN_KEY, "1");
     renderApp(storage);
-    expect(
-      screen.queryByRole("dialog", { name: "zashiki へようこそ" }),
-    ).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "zashikiの案内" })).toBeNull();
   });
 
   it("reopens the welcome from Settings on demand", () => {
@@ -2004,9 +2001,7 @@ describe("App welcome onboarding", () => {
       ),
     );
     fireEvent.click(screen.getByRole("button", { name: "もう一度見る" }));
-    expect(
-      screen.getByRole("dialog", { name: "zashiki へようこそ" }),
-    ).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "zashikiの案内" })).toBeTruthy();
   });
 });
 

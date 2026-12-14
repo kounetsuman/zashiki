@@ -1,13 +1,22 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { FirstRunSetupWizard } from "./FirstRunSetupWizard.js";
 
 afterEach(cleanup);
 
+const CONFLICT_NOTE =
+  "既存のstatusLineは保持されます（ラップして表示を維持します）。";
+
 describe("FirstRunSetupWizard", () => {
-  it("enables and dismisses via the action buttons", () => {
+  it("connects and defers via Connect and Later", () => {
     const onEnable = vi.fn();
     const onDismiss = vi.fn();
     render(
@@ -17,10 +26,47 @@ describe("FirstRunSetupWizard", () => {
         onDismiss={onDismiss}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "有効化" }));
-    expect(onEnable).toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "後で" }));
-    expect(onDismiss).toHaveBeenCalled();
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Claude Codeとつなぐ" }),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "つなぐ" }));
+    expect(onEnable).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "あとで" }));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it("lists what connecting adds, each tagged with the setting it uses", () => {
+    render(
+      <FirstRunSetupWizard
+        statusLineConflict={false}
+        onEnable={() => {}}
+        onDismiss={() => {}}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "zashikiの設定を~/.claude/settings.jsonに足します。今ある設定はそのまま残ります。",
+      ),
+    ).toBeTruthy();
+    const rows = within(screen.getByRole("list")).getAllByRole("listitem");
+    expect(rows.map((row) => row.textContent)).toEqual([
+      "待ちになった時の通知hooks",
+      "セッションの状態をすぐ反映hooks",
+      "アカウントの使用率をフッタに表示statusLine",
+    ]);
+  });
+
+  it("shows the get-pinged clip on top", () => {
+    const { container } = render(
+      <FirstRunSetupWizard
+        statusLineConflict={false}
+        onEnable={() => {}}
+        onDismiss={() => {}}
+      />,
+    );
+    expect(
+      container.querySelector(".onboarding-clip-media")?.getAttribute("src"),
+    ).toContain("2-get-pinged");
   });
 
   it("shows the wrap notice only when a statusLine conflicts", () => {
@@ -31,11 +77,7 @@ describe("FirstRunSetupWizard", () => {
         onDismiss={() => {}}
       />,
     );
-    expect(
-      screen.queryByText(
-        "既存の statusLine は保持されます（ラップして表示を維持します）。",
-      ),
-    ).toBeNull();
+    expect(screen.queryByText(CONFLICT_NOTE)).toBeNull();
     rerender(
       <FirstRunSetupWizard
         statusLineConflict={true}
@@ -43,11 +85,7 @@ describe("FirstRunSetupWizard", () => {
         onDismiss={() => {}}
       />,
     );
-    expect(
-      screen.getByText(
-        "既存の statusLine は保持されます（ラップして表示を維持します）。",
-      ),
-    ).toBeTruthy();
+    expect(screen.getByText(CONFLICT_NOTE)).toBeTruthy();
   });
 
   it("stays open on Escape and a backdrop click (dismiss is button-only)", () => {
