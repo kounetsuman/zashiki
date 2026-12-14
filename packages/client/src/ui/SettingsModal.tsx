@@ -9,13 +9,7 @@ import type {
   StallRules,
   UpdateCheckResultMessage,
 } from "@zashiki/shared";
-import {
-  type CSSProperties,
-  type ReactNode,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { type Locale, SUPPORTED_LOCALES } from "../i18n/detect.js";
@@ -31,11 +25,13 @@ import { RuntimeInfoView } from "./RuntimeInfoView.js";
 import { StallRulesField } from "./StallRulesField.js";
 import "./SettingsModal.css";
 import {
-  SettingsPage,
-  SettingsRow,
-  SettingsSection,
-  Switch,
-} from "./settings-layout.js";
+  type ModalTab,
+  ModalTabNav,
+  ModalTabPanel,
+  TABBED_MODAL_CLASS,
+  useModalTabs,
+} from "./modal-tabs.js";
+import { SettingsRow, SettingsSection, Switch } from "./settings-layout.js";
 import {
   UnsavedChangesBar,
   UnsavedChangesProvider,
@@ -171,14 +167,6 @@ function toLocale(lang: string): Locale {
   return lang === "ja" ? "ja" : "en";
 }
 
-const PANEL_FADE_MS = 150;
-
-function prefersMotion(): boolean {
-  return !(
-    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true
-  );
-}
-
 /**
  * Settings modal opened from the footer gear. A right-side menu switches between the General,
  * Organizations, Notifications, Claude Code, and Developer panels; the active-tab background slides to
@@ -272,7 +260,7 @@ export function SettingsModal({
     onRefreshRuntime !== undefined && onUpdateRuntime !== undefined;
   const hasIntegration =
     onSetHooksRegistered !== undefined && hooksStatus !== undefined;
-  const tabs: { id: SettingsTab; label: string }[] = [
+  const tabs: ModalTab<SettingsTab>[] = [
     { id: "general", label: t("settings.tabGeneral") },
     { id: "organizations", label: t("settings.tabOrganizations") },
     { id: "notifications", label: t("settings.tabNotifications") },
@@ -282,82 +270,34 @@ export function SettingsModal({
     { id: "developer", label: t("settings.tabDeveloper") },
   ];
 
-  const [tab, setTab] = useState<SettingsTab>("general");
-  const [leaving, setLeaving] = useState<SettingsTab | null>(null);
-  const leaveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
-    undefined,
-  );
-  useEffect(() => () => clearTimeout(leaveTimer.current), []);
-  const selectTab = (next: SettingsTab): void => {
-    if (next === tab) return;
-    clearTimeout(leaveTimer.current);
-    if (prefersMotion()) {
-      setLeaving(tab);
-      leaveTimer.current = setTimeout(() => setLeaving(null), PANEL_FADE_MS);
-    } else {
-      setLeaving(null);
-    }
-    setTab(next);
-  };
-  const activeIndex = tabs.findIndex((entry) => entry.id === tab);
+  const tabState = useModalTabs<SettingsTab>("general");
 
-  const panel = (id: SettingsTab, content: ReactNode) => {
-    const label = tabs.find((entry) => entry.id === id)?.label ?? "";
-    const isLeaving = id === leaving && id !== tab;
-    const isEntering = id === tab && leaving !== null;
-    return (
-      <div
-        className={`modal-body scrollbar-persistent settings-panel${isLeaving ? " is-leaving" : ""}${isEntering ? " is-entering" : ""}`}
-        role="tabpanel"
-        id={`settings-panel-${id}`}
-        aria-labelledby={`settings-tab-${id}`}
-        aria-hidden={isLeaving ? true : undefined}
-        hidden={id !== tab && !isLeaving}
-      >
-        <SettingsPage title={label}>{content}</SettingsPage>
-      </div>
-    );
-  };
+  const panel = (id: SettingsTab, content: ReactNode) => (
+    <ModalTabPanel
+      title={tabs.find((entry) => entry.id === id)?.label ?? ""}
+      tab={{ id, state: tabState, idPrefix: "settings" }}
+      keepMounted
+    >
+      {content}
+    </ModalTabPanel>
+  );
 
   return (
     <Modal
       title={t("view.settings")}
       closeLabel={t("settings.close")}
       onClose={onClose}
-      className="settings-modal"
+      className={`${TABBED_MODAL_CLASS} settings-modal`}
     >
       <UnsavedChangesProvider>
         <div className="modal-main">
-          <div
-            className="modal-nav settings-nav"
-            role="tablist"
-            aria-orientation="vertical"
-          >
-            <span
-              className="settings-nav-indicator"
-              aria-hidden="true"
-              style={
-                {
-                  "--settings-tab-index": Math.max(activeIndex, 0),
-                } as CSSProperties
-              }
-            />
-            {tabs.map((entry) => (
-              <button
-                key={entry.id}
-                type="button"
-                role="tab"
-                id={`settings-tab-${entry.id}`}
-                aria-selected={tab === entry.id}
-                aria-controls={`settings-panel-${entry.id}`}
-                className={`modal-nav-item${tab === entry.id ? " is-active" : ""}`}
-                onClick={() => selectTab(entry.id)}
-              >
-                {entry.label}
-              </button>
-            ))}
-          </div>
-          <div className="settings-panels">
+          <ModalTabNav
+            tabs={tabs}
+            active={tabState.active}
+            idPrefix="settings"
+            onSelect={(id) => tabState.select(id)}
+          />
+          <div className="modal-tab-panels">
             {panel(
               "general",
               <>
