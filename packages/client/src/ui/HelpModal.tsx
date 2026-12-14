@@ -10,6 +10,13 @@ import {
 } from "../help/help-model.js";
 import { Highlighted, MarkdownView } from "../help/MarkdownView.js";
 import { Modal } from "./Modal.js";
+import {
+  ModalSection,
+  ModalTabNav,
+  ModalTabPanel,
+  TABBED_MODAL_CLASS,
+  useModalTabs,
+} from "./modal-tabs.js";
 import "./HelpModal.css";
 
 export interface HelpModalProps {
@@ -21,12 +28,29 @@ export interface HelpModalProps {
   onClose(): void;
 }
 
+function TopicList({
+  topics,
+  query,
+}: {
+  topics: readonly HelpTopic[];
+  query: string;
+}) {
+  return topics.map((topic) => (
+    <ModalSection
+      key={topic.id}
+      heading={<Highlighted text={topic.title} query={query} />}
+    >
+      <MarkdownView source={topic.body} query={query} />
+    </ModalSection>
+  ));
+}
+
 /**
- * User-facing help as a modal, reusing the Settings tabbed layout: the left tabs are the help
- * categories and the body shows the selected category's topics (from content/<locale>/*.md).
- * A non-empty search box replaces the tab selection with the cross-category matches. Filtering
- * commits per keystroke, except mid-IME-composition it holds until `compositionend` so the query
- * reflects confirmed text rather than intermediate romaji/kana.
+ * User-facing help as a modal in the Settings layout: the right-hand tabs are the help categories and
+ * each page lists the selected category's topics (from content/<locale>/*.md), titled on the left with
+ * the body on the right. A non-empty search box, above the pages, replaces the category page with the
+ * cross-category matches. Filtering commits per keystroke, except mid-IME-composition it holds until
+ * `compositionend` so the query reflects confirmed text rather than intermediate romaji/kana.
  */
 export function HelpModal({
   topics,
@@ -38,98 +62,90 @@ export function HelpModal({
     () => topics ?? getHelpTopics(i18n.language),
     [topics, i18n.language],
   );
-  const tabs = useMemo(
+  const groups = useMemo(
     () => groupTopics(localizedTopics, categories),
     [localizedTopics, categories],
   );
-  const [activeId, setActiveId] = useState<string | null>(null);
+  const tabs = groups.map((g) => ({ id: g.id, label: t(g.titleKey) }));
+  const tabState = useModalTabs<string>(groups[0]?.id ?? "");
   const [input, setInput] = useState("");
   const [query, setQuery] = useState("");
   const composing = useRef(false);
   const searching = query.trim() !== "";
 
-  const activeTab = tabs.find((g) => g.id === activeId) ?? tabs[0];
-  const shownTopics = searching
-    ? filterTopics(localizedTopics, query)
-    : (activeTab?.topics ?? []);
-
-  const clearSearch = () => {
+  const selectCategory = (id: string) => {
     setInput("");
     setQuery("");
+    tabState.select(id, !searching);
   };
+
+  const results = searching ? filterTopics(localizedTopics, query) : [];
 
   return (
     <Modal
       title={t("view.help")}
       closeLabel={t("help.close")}
       onClose={onClose}
-      className="help-modal"
+      className={`${TABBED_MODAL_CLASS} help-modal`}
     >
-      <div className="modal-main help-modal-main">
-        <div className="modal-nav" role="tablist" aria-orientation="vertical">
-          {tabs.map((g) => {
-            const active = !searching && activeTab?.id === g.id;
-            return (
-              <button
-                key={g.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                className={`modal-nav-item${active ? " is-active" : ""}`}
-                onClick={() => {
-                  clearSearch();
-                  setActiveId(g.id);
-                }}
+      <div className="modal-main">
+        <ModalTabNav
+          tabs={tabs}
+          active={searching ? null : tabState.active}
+          idPrefix="help"
+          onSelect={selectCategory}
+        />
+        <div className="help-content">
+          <div className="help-search-bar">
+            <input
+              className="help-search"
+              type="text"
+              aria-label={t("help.search")}
+              placeholder={t("help.search")}
+              value={input}
+              onChange={(e) => {
+                const value = e.target.value;
+                setInput(value);
+                if (!composing.current) setQuery(value);
+              }}
+              onCompositionStart={() => {
+                composing.current = true;
+              }}
+              onCompositionEnd={(e) => {
+                composing.current = false;
+                const value = e.currentTarget.value;
+                setInput(value);
+                setQuery(value);
+              }}
+            />
+          </div>
+          <div className="modal-tab-panels">
+            {searching ? (
+              <ModalTabPanel
+                title={
+                  <span aria-live="polite">
+                    {t("help.resultCount", { count: results.length })}
+                  </span>
+                }
               >
-                {t(g.titleKey)}
-              </button>
-            );
-          })}
-        </div>
-        <div
-          className="modal-body help-modal-body scrollbar-persistent"
-          role="tabpanel"
-        >
-          <input
-            className="help-search"
-            type="text"
-            aria-label={t("help.search")}
-            placeholder={t("help.search")}
-            value={input}
-            onChange={(e) => {
-              const value = e.target.value;
-              setInput(value);
-              if (!composing.current) setQuery(value);
-            }}
-            onCompositionStart={() => {
-              composing.current = true;
-            }}
-            onCompositionEnd={(e) => {
-              composing.current = false;
-              const value = e.currentTarget.value;
-              setInput(value);
-              setQuery(value);
-            }}
-          />
-          {searching && (
-            <p className="help-result-count" aria-live="polite">
-              {t("help.resultCount", { count: shownTopics.length })}
-            </p>
-          )}
-          {shownTopics.length === 0 ? (
-            <p className="help-empty">{t("help.noResults")}</p>
-          ) : (
-            <div className="help-topics">
-              {shownTopics.map((topic) => (
-                <section key={topic.id} aria-label={topic.title}>
-                  <h3 className="help-topic-title">
-                    <Highlighted text={topic.title} query={query} />
-                  </h3>
-                  <MarkdownView source={topic.body} query={query} />
-                </section>
-              ))}
-            </div>
-          )}
+                {results.length === 0 ? (
+                  <p className="help-empty">{t("help.noResults")}</p>
+                ) : (
+                  <TopicList topics={results} query={query} />
+                )}
+              </ModalTabPanel>
+            ) : (
+              groups.map((g) => (
+                <ModalTabPanel
+                  key={g.id}
+                  title={t(g.titleKey)}
+                  tab={{ id: g.id, state: tabState, idPrefix: "help" }}
+                >
+                  <TopicList topics={g.topics} query="" />
+                </ModalTabPanel>
+              ))
+            )}
+          </div>
         </div>
       </div>
     </Modal>

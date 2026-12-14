@@ -1,15 +1,25 @@
-.help-modal-body {
-  gap: 14px;
+.help-content {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.help-search-bar {
+  flex: none;
+  padding: 24px 48px 0;
 }
 
 .help-search {
-  align-self: stretch;
+  box-sizing: border-box;
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
   background: var(--modal-control-bg);
   border: 1px solid var(--modal-border);
   border-radius: var(--modal-radius);
   color: var(--modal-text);
   font: inherit;
-  padding: 6px 9px;
 }
 
 .help-search:focus {
@@ -17,28 +27,13 @@
   border-color: var(--modal-accent);
 }
 
-.help-result-count {
-  margin: -6px 0 0;
-  font-size: 12px;
-  color: var(--modal-text-muted);
+@media (any-pointer: coarse) {
+  .help-search {
+    font-size: 16px;
+  }
 }
 
 .help-empty {
   margin: 0;
   color: var(--modal-text-muted);
-}
-
-.help-topics {
-  display: flex;
-  flex-direction: column;
-  gap: 26px;
-}
-
-.help-topic-title {
-  margin: 0 0 10px;
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--modal-border);
-  font-size: 17px;
-  font-weight: 700;
-  color: #fff;
 }

@@ -54,13 +54,13 @@ function Block({ block, query }: { block: MarkdownBlock; query: string }) {
   switch (block.kind) {
     case "heading":
       return block.level === 1 ? (
-        <h3 className="help-md-h1">
+        <h5 className="help-md-h1">
           <Inline spans={block.spans} query={query} />
-        </h3>
+        </h5>
       ) : (
-        <h4 className="help-md-h2">
+        <h6 className="help-md-h2">
           <Inline spans={block.spans} query={query} />
-        </h4>
+        </h6>
       );
     case "paragraph":
       return (
