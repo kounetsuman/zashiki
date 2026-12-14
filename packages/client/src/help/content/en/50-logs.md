@@ -8,5 +8,5 @@ When something is slow or goes wrong, what is needed to find out why is in the l
 
 Two settings are under **Development mode** in Settings (`Ctrl+Alt+S`).
 
-- **Record typed input**: switch it on when typed text sometimes arrives wrong (extra or missing characters) or typing sometimes does nothing until you click, use zashiki as usual until it happens again, then switch it off. Everything typed into a terminal is kept, which can include passwords.
+- **Record typed input**: switch it on when typed text sometimes arrives wrong (extra or missing characters) or typing sometimes does nothing until you click, use zashiki as usual until it happens again, then switch it off. Everything typed into a terminal is kept, and so are keys pressed while no text field has focus, which can include passwords.
 - **Maximum log file size**: the size one file can reach before a new one is started, from 1 to 100 MB (10 MB by default). Three older files are kept of each log, compressed. A larger size keeps older records and uses more disk space.
