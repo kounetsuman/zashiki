@@ -513,6 +513,7 @@
         "high": "警告",
         "crit": "危険"
       },
+      "useBand": "{{indicator}} {{band}}を使う",
       "unit": {
         "percent": "%",
         "tokens": "トークン",

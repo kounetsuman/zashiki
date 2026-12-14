@@ -108,11 +108,15 @@ export function FooterThresholdsField({
             <div className="footer-thresholds-bands">
               {ind.bands.map((band) => {
                 const b = bandOf(draft, ind.key, band);
-                const label = `${indicatorName} ${t(`settings.footerThresholds.band.${band}`)}`;
+                const bandName = t(`settings.footerThresholds.band.${band}`);
+                const label = `${indicatorName} ${bandName}`;
                 return (
                   <div key={band} className="footer-thresholds-band">
                     <Switch
-                      aria-label={label}
+                      aria-label={t("settings.footerThresholds.useBand", {
+                        indicator: indicatorName,
+                        band: bandName,
+                      })}
                       checked={b.enabled}
                       onChange={(e) =>
                         setDraft((d) =>
@@ -126,9 +130,7 @@ export function FooterThresholdsField({
                       className={`footer-thresholds-dot is-${band}`}
                       aria-hidden="true"
                     />
-                    <span className="footer-thresholds-level">
-                      {t(`settings.footerThresholds.band.${band}`)}
-                    </span>
+                    <span className="footer-thresholds-level">{bandName}</span>
                     <NumberInput
                       unit={t(`settings.footerThresholds.unit.${ind.unit}`)}
                       min={0}

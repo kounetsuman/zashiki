@@ -513,6 +513,7 @@
         "high": "Warning",
         "crit": "Danger"
       },
+      "useBand": "Use {{band}} for {{indicator}}",
       "unit": {
         "percent": "%",
         "tokens": "tokens",
