@@ -30,6 +30,7 @@ import {
   popOutUrl,
 } from "./lib/pop-out.js";
 import { serverBase } from "./lib/server-base.js";
+import { keepTerminalFocus } from "./lib/terminal-focus-keeper.js";
 import { resolveToken, stripTokenFromSearch } from "./lib/token.js";
 import { controlWsUrl, termWsUrl } from "./lib/url.js";
 import { PopOutAwareSession } from "./session/pop-out-aware-session.js";
@@ -87,6 +88,7 @@ if (token === null) {
   attachFocusLog(document, window, clientLog, () =>
     isImeInputLogEnabled(readLocalStorage()),
   );
+  keepTerminalFocus(document, window);
   control.connect();
   const generateOpId = () => crypto.randomUUID();
   const terminalSession = new TerminalSession({
