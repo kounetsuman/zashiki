@@ -160,10 +160,11 @@ export function TerminalView({
   const previewRef = useRef<HTMLDivElement | null>(null);
   const termRef = useRef<Terminal | null>(null);
   const searchRef = useRef<SearchAddon | null>(null);
-  const [clipEdit, setClipEdit] = useState<{ open: boolean; text: string }>({
-    open: false,
-    text: "",
-  });
+  const [clipEdit, setClipEdit] = useState<{
+    open: boolean;
+    text: string;
+    joined: string | null;
+  }>({ open: false, text: "", joined: null });
 
   const find = useTerminalFind(termRef, searchRef);
   const pastePreview = usePastePreview({
@@ -211,9 +212,12 @@ export function TerminalView({
     termRef.current?.focus();
   }, []);
 
-  const openClipboardEdit = useCallback((text: string): void => {
-    setClipEdit({ open: true, text });
-  }, []);
+  const openClipboardEdit = useCallback(
+    (text: string, joined: string | null): void => {
+      setClipEdit({ open: true, text, joined });
+    },
+    [],
+  );
 
   const [pendingExit, setPendingExit] = useState<{
     key: ExitKey;
@@ -395,10 +399,11 @@ export function TerminalView({
       {clipEdit.open && (
         <ClipboardEditModal
           text={clipEdit.text}
+          joinedText={clipEdit.joined}
           enabled={clipboardEditEnabled}
           onSetEnabled={(v) => onSetClipboardEditEnabled?.(v)}
           onClose={() => {
-            setClipEdit({ open: false, text: "" });
+            setClipEdit({ open: false, text: "", joined: null });
             termRef.current?.focus();
           }}
         />

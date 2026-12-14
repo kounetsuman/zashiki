@@ -39,13 +39,18 @@ beforeEach(() => {
 afterEach(cleanup);
 
 function renderModal(
-  overrides: Partial<{ enabled: boolean; text: string }> = {},
+  overrides: Partial<{
+    enabled: boolean;
+    text: string;
+    joinedText: string | null;
+  }> = {},
 ) {
   const onClose = vi.fn();
   const onSetEnabled = vi.fn();
   const utils = render(
     <ClipboardEditModal
       text={overrides.text ?? "claude \\\n  --flag"}
+      joinedText={overrides.joinedText ?? null}
       enabled={overrides.enabled ?? true}
       onSetEnabled={onSetEnabled}
       onClose={onClose}
@@ -148,5 +153,34 @@ describe("ClipboardEditModal", () => {
     share.canShareText.mockReturnValue(false);
     renderModal();
     expect(screen.queryByRole("button", { name: "共有" })).toBeNull();
+  });
+
+  it("offers no join when nothing was wrapped", () => {
+    renderModal();
+    expect(
+      screen.queryByRole("button", { name: "折り返しをつなぐ" }),
+    ).toBeNull();
+  });
+
+  it("swaps the text for the joined one and back", () => {
+    const { container } = renderModal({
+      text: "  gh api repos/acme/\n  app/pulls",
+      joinedText: "  gh api repos/acme/app/pulls",
+    });
+    const view = EditorView.findFromDOM(
+      container.querySelector(".cm-editor") as HTMLElement,
+    );
+    if (view === null) throw new Error("editor not mounted");
+    fireEvent.click(screen.getByRole("button", { name: "折り返しをつなぐ" }));
+    expect(view.state.doc.toString()).toBe("  gh api repos/acme/app/pulls");
+    fireEvent.click(screen.getByRole("button", { name: "つなぐ前に戻す" }));
+    expect(view.state.doc.toString()).toBe("  gh api repos/acme/\n  app/pulls");
+  });
+
+  it("offers no join when joining changes only the padding at row ends", () => {
+    renderModal({ text: "echo hi   ", joinedText: "echo hi" });
+    expect(
+      screen.queryByRole("button", { name: "折り返しをつなぐ" }),
+    ).toBeNull();
   });
 });

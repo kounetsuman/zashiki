@@ -105,6 +105,7 @@
   gap: 8px;
 }
 
+.clip-edit-join,
 .clip-edit-share,
 .clip-edit-close {
   padding: 5px 16px;
@@ -117,7 +118,12 @@
   cursor: pointer;
 }
 
+.clip-edit-join:hover,
 .clip-edit-share:hover,
 .clip-edit-close:hover {
   border-color: #4a7;
+}
+
+.clip-edit-join {
+  margin-right: auto;
 }

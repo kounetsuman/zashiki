@@ -25,6 +25,8 @@ const SPACE_COUNT_OPTIONS = Array.from(
 export interface ClipboardEditModalProps {
   /** The just-copied selection, prefilled into the editable editor. */
   text: string;
+  /** The selection with the line breaks Claude Code made at the terminal width joined back, if any. */
+  joinedText?: string | null;
   /** Current setting; the in-modal switch reflects and flips it (checked = "don't show again"). */
   enabled: boolean;
   onSetEnabled(enabled: boolean): void;
@@ -87,6 +89,7 @@ function ClipboardCodeMirror({
  */
 export function ClipboardEditModal({
   text,
+  joinedText = null,
   enabled,
   onSetEnabled,
   onClose,
@@ -94,7 +97,26 @@ export function ClipboardEditModal({
   const { t } = useTranslation();
   const { setting, setSetting } = useClipboardIndentSetting();
   const [initialDoc] = useState(() => trimLineEndWhitespace(text));
+  const [joinedDoc] = useState(() =>
+    joinedText === null ? null : trimLineEndWhitespace(joinedText),
+  );
+  const [showingJoined, setShowingJoined] = useState(false);
   const viewRef = useRef<EditorView | null>(null);
+  const canJoin = joinedDoc !== null && joinedDoc !== initialDoc;
+
+  const toggleJoined = (): void => {
+    const view = viewRef.current;
+    if (view === null || joinedDoc === null) return;
+    view.dispatch({
+      changes: {
+        from: 0,
+        to: view.state.doc.length,
+        insert: showingJoined ? initialDoc : joinedDoc,
+      },
+    });
+    setShowingJoined(!showingJoined);
+    view.focus();
+  };
 
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: overlay only captures outside clicks (Escape is handled by the dialog onKeyDown)
@@ -174,6 +196,18 @@ export function ClipboardEditModal({
           <span>{t("clipboardEdit.neverShow")}</span>
         </label>
         <div className="clip-edit-actions">
+          {canJoin && (
+            <button
+              type="button"
+              className="clip-edit-join"
+              aria-pressed={showingJoined}
+              onClick={toggleJoined}
+            >
+              {showingJoined
+                ? t("clipboardEdit.unjoinWraps")
+                : t("clipboardEdit.joinWraps")}
+            </button>
+          )}
           {canShareText() && (
             <button
               type="button"
