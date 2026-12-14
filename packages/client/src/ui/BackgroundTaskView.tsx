@@ -42,7 +42,7 @@ export interface BackgroundTaskViewProps {
   >;
 }
 
-type Tone = "stalled" | "running" | "ok" | "failed" | "muted";
+type Tone = "stalled" | "running" | "failed" | "muted";
 
 function toneOf(status: BackgroundTaskStatus): Tone {
   switch (status.kind) {
@@ -53,7 +53,7 @@ function toneOf(status: BackgroundTaskStatus): Tone {
     case "disconnected":
       return "muted";
     case "ended":
-      if (status.exitCode === 0) return "ok";
+      if (status.exitCode === 0) return "muted";
       if (status.exitCode !== undefined || status.endStatus === "failed")
         return "failed";
       return "muted";
@@ -215,7 +215,7 @@ export function BackgroundTaskView({
               key={f}
               type="button"
               aria-pressed={selected}
-              className={`background-task-filter background-task-filter-${f}${selected ? " is-active" : ""}`}
+              className={`background-task-filter${selected ? " is-active" : ""}`}
               onClick={() => setSelection((s) => toggleFilter(s, f))}
             >
               {t(`backgroundTasks.filter.${f}`)} {counts[f]}

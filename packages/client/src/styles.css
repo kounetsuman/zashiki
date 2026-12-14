@@ -3280,13 +3280,9 @@ textarea {
 }
 
 .background-task-filter.is-active {
-  border-color: #0e639c;
-  color: #eaeaea;
-}
-
-.background-task-filter-stalled.is-active {
-  border-color: #f0b429;
-  color: #f0b429;
+  border-color: var(--ui-border);
+  background: var(--ui-active-bg);
+  color: var(--ui-text);
 }
 
 .background-task-list {
@@ -3322,10 +3318,6 @@ textarea {
 
 .background-task-running {
   --task-tone: #5aa9e6;
-}
-
-.background-task-ok {
-  --task-tone: #4caf7d;
 }
 
 .background-task-failed {
