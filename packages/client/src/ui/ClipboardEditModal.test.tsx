@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 
+import { undo } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
 import {
+  act,
   cleanup,
   createEvent,
   fireEvent,
@@ -175,6 +177,24 @@ describe("ClipboardEditModal", () => {
     expect(view.state.doc.toString()).toBe("  gh api repos/acme/app/pulls");
     fireEvent.click(screen.getByRole("button", { name: "つなぐ前に戻す" }));
     expect(view.state.doc.toString()).toBe("  gh api repos/acme/\n  app/pulls");
+  });
+
+  it("keeps the join button in step with the text after Cmd+Z", () => {
+    const { container } = renderModal({
+      text: "  gh api repos/acme/\n  app/pulls",
+      joinedText: "  gh api repos/acme/app/pulls",
+    });
+    const view = EditorView.findFromDOM(
+      container.querySelector(".cm-editor") as HTMLElement,
+    );
+    if (view === null) throw new Error("editor not mounted");
+    fireEvent.click(screen.getByRole("button", { name: "折り返しをつなぐ" }));
+    act(() => {
+      undo(view);
+    });
+    expect(view.state.doc.toString()).toBe("  gh api repos/acme/\n  app/pulls");
+    fireEvent.click(screen.getByRole("button", { name: "折り返しをつなぐ" }));
+    expect(view.state.doc.toString()).toBe("  gh api repos/acme/app/pulls");
   });
 
   it("offers no join when joining changes only the padding at row ends", () => {

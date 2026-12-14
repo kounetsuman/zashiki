@@ -43,14 +43,18 @@ function ClipboardCodeMirror({
   initialDoc,
   setting,
   viewRef,
+  onDocChange,
 }: {
   initialDoc: string;
   setting: IndentSetting;
   viewRef: RefObject<EditorView | null>;
+  onDocChange: (doc: string) => void;
 }) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const settingRef = useRef(setting);
   settingRef.current = setting;
+  const onDocChangeRef = useRef(onDocChange);
+  onDocChangeRef.current = onDocChange;
 
   useEffect(() => {
     const host = hostRef.current;
@@ -62,6 +66,10 @@ function ClipboardCodeMirror({
         extensions: [
           editorIndent(() => settingRef.current),
           editorSearch(),
+          EditorView.updateListener.of((update) => {
+            if (update.docChanged)
+              onDocChangeRef.current(update.state.doc.toString());
+          }),
           basicSetup,
           oneDark,
           EditorView.theme({
@@ -101,6 +109,8 @@ export function ClipboardEditModal({
     joinedText === null ? null : trimLineEndWhitespace(joinedText),
   );
   const [showingJoined, setShowingJoined] = useState(false);
+  const onDocChange = (doc: string): void =>
+    setShowingJoined(doc === joinedDoc);
   const viewRef = useRef<EditorView | null>(null);
   const canJoin = joinedDoc !== null && joinedDoc !== initialDoc;
 
@@ -114,7 +124,6 @@ export function ClipboardEditModal({
         insert: showingJoined ? initialDoc : joinedDoc,
       },
     });
-    setShowingJoined(!showingJoined);
     view.focus();
   };
 
@@ -142,6 +151,7 @@ export function ClipboardEditModal({
             initialDoc={initialDoc}
             setting={setting}
             viewRef={viewRef}
+            onDocChange={onDocChange}
           />
         </div>
         <div className="clip-edit-indent">
