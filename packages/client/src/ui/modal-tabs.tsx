@@ -136,6 +136,7 @@ export function ModalTabPanel<T extends string>({
       {...tabPanelProps}
       className={`modal-body scrollbar-persistent modal-tab-panel${isLeaving ? " is-leaving" : ""}${isEntering ? " is-entering" : ""}`}
       aria-hidden={isLeaving ? true : undefined}
+      inert={isLeaving}
       hidden={!isActive && !isLeaving}
     >
       <h3 className="modal-page-title">{title}</h3>

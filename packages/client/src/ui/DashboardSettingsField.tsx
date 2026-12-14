@@ -43,6 +43,7 @@ export function DashboardSettingsField({
   return (
     <>
       <SettingsRow
+        nameFor="control"
         name={t("settings.dashboard.url")}
         hint={t("settings.dashboard.urlHint")}
       >
@@ -61,7 +62,7 @@ export function DashboardSettingsField({
           />
         )}
       </SettingsRow>
-      <SettingsRow name={t("settings.dashboard.showOn")}>
+      <SettingsRow nameFor="control" name={t("settings.dashboard.showOn")}>
         {({ controlId }) => (
           <select
             id={controlId}
@@ -82,7 +83,7 @@ export function DashboardSettingsField({
           </select>
         )}
       </SettingsRow>
-      <SettingsRow name={t("settings.dashboard.frequency")}>
+      <SettingsRow nameFor="control" name={t("settings.dashboard.frequency")}>
         {({ controlId }) => (
           <select
             id={controlId}

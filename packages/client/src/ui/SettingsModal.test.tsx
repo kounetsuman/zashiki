@@ -1,5 +1,14 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import {
   DEFAULT_DASHBOARD_SETTINGS,
   DEFAULT_FILE_SIZE_LIMITS,
@@ -105,6 +114,35 @@ describe("SettingsModal layout", () => {
     ).toBeTruthy();
   });
 
+  it("points every label at a control that exists", () => {
+    render(
+      <SettingsModal
+        language="ja"
+        onSaveLanguage={noop}
+        onClose={noop}
+        fontSize={13}
+        editor=""
+        onSaveEditor={noop}
+        footerThresholds={DEFAULT_FOOTER_THRESHOLDS}
+        onSaveFooterThresholds={noop}
+        stallRules={DEFAULT_STALL_RULES}
+        onSaveStallRules={noop}
+      />,
+    );
+    const labels = [...document.querySelectorAll("label[for]")];
+    expect(labels.length).toBeGreaterThan(0);
+    for (const label of labels) {
+      const target = label.getAttribute("for") ?? "";
+      expect(
+        document.getElementById(target),
+        label.textContent ?? "",
+      ).not.toBeNull();
+    }
+    expect(
+      screen.getByRole("group", { name: "ターミナルの文字サイズ" }),
+    ).toBeTruthy();
+  });
+
   it("offers one save button, in the save bar, for every draft field", () => {
     render(
       <SettingsModal
@@ -127,7 +165,44 @@ describe("SettingsModal layout", () => {
     );
     expect(screen.getAllByRole("button", { name: "保存" })).toHaveLength(1);
     expect(screen.getByRole("status").textContent).not.toContain(
-      "保存されていません",
+      "保存していない変更",
+    );
+  });
+});
+
+describe("SettingsModal tab switch motion", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("keeps the fading-out panel inert and unclickable until it is hidden", () => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      "matchMedia",
+      (query: string) => ({ matches: false, media: query }) as MediaQueryList,
+    );
+    render(
+      <SettingsModal language="ja" onSaveLanguage={noop} onClose={noop} />,
+    );
+    const general = document.getElementById(
+      "settings-panel-general",
+    ) as HTMLElement;
+    fireEvent.click(screen.getByRole("tab", { name: "組織" }));
+    expect(general.hidden).toBe(false);
+    expect(general.classList.contains("is-leaving")).toBe(true);
+    expect(general.hasAttribute("inert")).toBe(true);
+
+    act(() => vi.advanceTimersByTime(200));
+    expect(general.hidden).toBe(true);
+    expect(general.hasAttribute("inert")).toBe(false);
+
+    const css = readFileSync(
+      join(import.meta.dirname, "modal-tabs.css"),
+      "utf8",
+    );
+    expect(/\.modal-tab-panel\.is-leaving \{([^}]*)\}/.exec(css)?.[1]).toMatch(
+      /pointer-events: none;/,
     );
   });
 });
@@ -182,12 +257,12 @@ describe("SettingsModal General tab", () => {
         onClose={noop}
       />,
     );
-    expect(screen.queryByText("1件の変更が保存されていません")).toBeNull();
+    expect(screen.queryByText("保存していない変更があります")).toBeNull();
 
     fireEvent.change(screen.getByLabelText("表示言語"), {
       target: { value: "en" },
     });
-    expect(screen.getByText("1件の変更が保存されていません")).toBeTruthy();
+    expect(screen.getByText("保存していない変更があります")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "保存" }));
     expect(onSaveLanguage).toHaveBeenCalledWith("en");
@@ -199,11 +274,11 @@ describe("SettingsModal General tab", () => {
     );
     const select = screen.getByLabelText("表示言語") as HTMLSelectElement;
     fireEvent.change(select, { target: { value: "en" } });
-    expect(screen.getByText("1件の変更が保存されていません")).toBeTruthy();
+    expect(screen.getByText("保存していない変更があります")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "破棄" }));
     expect(select.value).toBe("ja");
-    expect(screen.queryByText("1件の変更が保存されていません")).toBeNull();
+    expect(screen.queryByText("保存していない変更があります")).toBeNull();
   });
 
   it("keeps no per-field save button for the language", () => {

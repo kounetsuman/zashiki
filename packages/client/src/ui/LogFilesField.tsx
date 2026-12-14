@@ -36,7 +36,11 @@ export function LogFileRows() {
         name="operations.log"
         hint={t("settings.logFiles.holds.operations")}
       />
-      <SettingsRow name="input.log" hint={t("settings.logFiles.holds.input")}>
+      <SettingsRow
+        nameFor="control"
+        name="input.log"
+        hint={t("settings.logFiles.holds.input")}
+      >
         {({ controlId, hintId }) => (
           <Switch
             id={controlId}
@@ -72,6 +76,7 @@ export function LogFilesField({ maxMb, onSave }: LogFilesFieldProps) {
 
   return (
     <SettingsRow
+      nameFor="control"
       name={t("settings.logFiles.maxSize")}
       hint={t("settings.logFiles.maxSizeHint")}
     >

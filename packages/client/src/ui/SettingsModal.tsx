@@ -305,7 +305,7 @@ export function SettingsModal({
                   heading={t("settings.section.display")}
                   description={t("settings.section.displayDesc")}
                 >
-                  <SettingsRow name={t("settings.language")}>
+                  <SettingsRow nameFor="control" name={t("settings.language")}>
                     {({ controlId }) => (
                       <select
                         id={controlId}
@@ -328,7 +328,7 @@ export function SettingsModal({
                     discard={() => setDraft(current)}
                   />
                   {fontSize !== undefined && (
-                    <SettingsRow name={t("settings.fontSize")}>
+                    <SettingsRow nameFor="group" name={t("settings.fontSize")}>
                       {({ nameId }) => (
                         <fieldset
                           className="font-size-controls"
@@ -371,6 +371,7 @@ export function SettingsModal({
                   )}
                   {onSetMemoEnabled !== undefined && (
                     <SettingsRow
+                      nameFor="control"
                       name={t("settings.memoEnabled")}
                       hint={t("settings.memoEnabledHint")}
                     >
@@ -386,6 +387,7 @@ export function SettingsModal({
                   )}
                   {onSetClipboardEditModal !== undefined && (
                     <SettingsRow
+                      nameFor="control"
                       name={t("settings.clipboardEditModal")}
                       hint={t("settings.clipboardEditModalHint")}
                     >
@@ -408,6 +410,7 @@ export function SettingsModal({
                     description={t("settings.section.editorDesc")}
                   >
                     <SettingsRow
+                      nameFor="control"
                       name={t("settings.editor")}
                       hint={t("settings.editorHint")}
                     >
@@ -454,7 +457,10 @@ export function SettingsModal({
                     description={t("settings.section.footerDesc")}
                   >
                     {onSetAccountUsage !== undefined && (
-                      <SettingsRow name={t("settings.accountUsage")}>
+                      <SettingsRow
+                        nameFor="control"
+                        name={t("settings.accountUsage")}
+                      >
                         {({ controlId }) => (
                           <Switch
                             id={controlId}
@@ -624,6 +630,7 @@ export function SettingsModal({
                       heading={t("settings.section.integration")}
                     >
                       <SettingsRow
+                        nameFor="control"
                         name={t("settings.hooksIntegration")}
                         hint={
                           hooksStatus.statusLineConflict
@@ -668,6 +675,7 @@ export function SettingsModal({
                 {onSetRenderer !== undefined && (
                   <SettingsSection heading={t("settings.section.terminal")}>
                     <SettingsRow
+                      nameFor="control"
                       name={t("settings.renderer")}
                       hint={t("settings.rendererHint")}
                     >

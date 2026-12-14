@@ -101,6 +101,7 @@
 }
 
 .modal-tab-panel.is-leaving {
+  pointer-events: none;
   animation: modal-tab-panel-out 100ms ease-out forwards;
 }
 

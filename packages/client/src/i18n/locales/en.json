@@ -472,8 +472,7 @@
     "orgColorAuto": "Automatic",
     "orgAliasLabel": "{{org}} display name",
     "orgAliasPlaceholder": "Display name (optional)",
-    "unsavedChanges_one": "{{count}} unsaved change",
-    "unsavedChanges_other": "{{count}} unsaved changes",
+    "unsavedChanges": "You have unsaved changes",
     "saveAll": "Save",
     "discardAll": "Discard",
     "updateSection": "Updates",
@@ -513,6 +512,7 @@
         "high": "Warning",
         "crit": "Danger"
       },
+      "useBand": "Use {{band}} for {{indicator}}",
       "unit": {
         "percent": "%",
         "tokens": "tokens",

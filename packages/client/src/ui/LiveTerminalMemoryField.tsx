@@ -51,6 +51,7 @@ export function LiveTerminalMemoryField({
 
   return (
     <SettingsRow
+      nameFor="control"
       name={t("settings.liveTerminalMemory.label")}
       hint={t("settings.liveTerminalMemory.hint")}
     >

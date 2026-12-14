@@ -94,7 +94,7 @@ describe("FooterThresholdsField", () => {
 });
 
 describe("FooterThresholdsField labels", () => {
-  it("names each band caution / warning / danger after its indicator", () => {
+  it("names each band caution / warning / danger after its indicator, the switch apart from the number", () => {
     render(
       <FooterThresholdsField
         value={DEFAULT_FOOTER_THRESHOLDS}
@@ -103,11 +103,19 @@ describe("FooterThresholdsField labels", () => {
       { wrapper: SaveBarWrapper },
     );
     expect(
-      screen.getByRole("switch", { name: "アカウントの使用率 注意" }),
+      screen.getByRole("switch", { name: "アカウントの使用率 注意を使う" }),
     ).toBeTruthy();
     expect(
-      screen.getByRole("switch", { name: "アカウントの使用率 警告" }),
+      screen.getByRole("spinbutton", { name: "アカウントの使用率 注意" }),
     ).toBeTruthy();
-    expect(screen.getByRole("switch", { name: "経過時間 危険" })).toBeTruthy();
+    expect(
+      screen.getByRole("switch", { name: "アカウントの使用率 警告を使う" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("switch", { name: "経過時間 危険を使う" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("spinbutton", { name: "経過時間 危険" }),
+    ).toBeTruthy();
   });
 });
