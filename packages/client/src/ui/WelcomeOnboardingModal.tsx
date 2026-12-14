@@ -1,3 +1,4 @@
+import type React from "react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -31,14 +32,14 @@ export function WelcomeOnboardingModal({
 
   useModalEscape(onSkip);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === "ArrowRight") setIndex((i) => Math.min(i + 1, LAST_SLIDE));
-      else if (e.key === "ArrowLeft") setIndex((i) => Math.max(i - 1, 0));
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  const onArrowKey = (e: React.KeyboardEvent): void => {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if (e.key === "ArrowRight") setIndex((i) => Math.min(i + 1, LAST_SLIDE));
+    else if (e.key === "ArrowLeft") setIndex((i) => Math.max(i - 1, 0));
+  };
+
+  // A drag that starts inside the card and ends on the backdrop still fires a backdrop click.
+  const pressedOnBackdrop = useRef(false);
 
   const primaryRef = useRef<HTMLButtonElement>(null);
   useEffect(() => primaryRef.current?.focus(), []);
@@ -50,8 +51,11 @@ export function WelcomeOnboardingModal({
     // biome-ignore lint/a11y/noStaticElementInteractions: receiver for outside clicks, not an interactive widget
     <div
       className="onboarding-backdrop"
+      onMouseDown={(e) => {
+        pressedOnBackdrop.current = e.target === e.currentTarget;
+      }}
       onClick={(e) => {
-        if (e.target === e.currentTarget) onSkip();
+        if (e.target === e.currentTarget && pressedOnBackdrop.current) onSkip();
       }}
     >
       <div
@@ -59,6 +63,7 @@ export function WelcomeOnboardingModal({
         role="dialog"
         aria-modal="true"
         aria-label={t("onboarding.title")}
+        onKeyDown={onArrowKey}
       >
         <OnboardingClip key={slide.id} clip={slide.clip} />
         <h2 className="onboarding-title">

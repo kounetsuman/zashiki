@@ -76,18 +76,28 @@ describe("WelcomeOnboardingModal", () => {
 
   it("moves between slides with the left and right arrow keys", () => {
     const { onStart } = renderTour();
-    fireEvent.keyDown(window, { key: "ArrowLeft" });
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "ArrowLeft" });
     expect(currentTitle()).toBe(SLIDE_TITLES[0]);
-    fireEvent.keyDown(window, { key: "ArrowRight" });
-    fireEvent.keyDown(window, { key: "ArrowRight" });
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "ArrowRight" });
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "ArrowRight" });
     expect(currentTitle()).toBe(SLIDE_TITLES[2]);
-    fireEvent.keyDown(window, { key: "ArrowLeft" });
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "ArrowLeft" });
     expect(currentTitle()).toBe(SLIDE_TITLES[1]);
     for (let i = 0; i < 20; i++) {
-      fireEvent.keyDown(window, { key: "ArrowRight" });
+      fireEvent.keyDown(screen.getByRole("dialog"), { key: "ArrowRight" });
     }
     expect(currentTitle()).toBe(SLIDE_TITLES[8]);
     expect(onStart).not.toHaveBeenCalled();
+  });
+
+  it("ignores arrow keys with a modifier or from outside the tour", () => {
+    renderTour();
+    fireEvent.keyDown(screen.getByRole("dialog"), {
+      key: "ArrowRight",
+      metaKey: true,
+    });
+    fireEvent.keyDown(window, { key: "ArrowRight" });
+    expect(currentTitle()).toBe(SLIDE_TITLES[0]);
   });
 
   it("jumps to a slide from its step dot and marks the current one", () => {
@@ -115,9 +125,14 @@ describe("WelcomeOnboardingModal", () => {
 
     fireEvent.click(screen.getByRole("dialog"));
     expect(onSkip).toHaveBeenCalledTimes(2);
-    fireEvent.click(
-      container.querySelector(".onboarding-backdrop") as HTMLElement,
-    );
+    const backdrop = container.querySelector(
+      ".onboarding-backdrop",
+    ) as HTMLElement;
+    fireEvent.mouseDown(screen.getByRole("dialog"));
+    fireEvent.click(backdrop);
+    expect(onSkip).toHaveBeenCalledTimes(2);
+    fireEvent.mouseDown(backdrop);
+    fireEvent.click(backdrop);
     expect(onSkip).toHaveBeenCalledTimes(3);
     expect(onStart).not.toHaveBeenCalled();
   });
