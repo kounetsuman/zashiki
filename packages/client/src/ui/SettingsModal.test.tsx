@@ -165,7 +165,7 @@ describe("SettingsModal layout", () => {
     );
     expect(screen.getAllByRole("button", { name: "保存" })).toHaveLength(1);
     expect(screen.getByRole("status").textContent).not.toContain(
-      "保存されていません",
+      "保存していない変更",
     );
   });
 });
@@ -257,12 +257,12 @@ describe("SettingsModal General tab", () => {
         onClose={noop}
       />,
     );
-    expect(screen.queryByText("1件の変更が保存されていません")).toBeNull();
+    expect(screen.queryByText("保存していない変更があります")).toBeNull();
 
     fireEvent.change(screen.getByLabelText("表示言語"), {
       target: { value: "en" },
     });
-    expect(screen.getByText("1件の変更が保存されていません")).toBeTruthy();
+    expect(screen.getByText("保存していない変更があります")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "保存" }));
     expect(onSaveLanguage).toHaveBeenCalledWith("en");
@@ -274,11 +274,11 @@ describe("SettingsModal General tab", () => {
     );
     const select = screen.getByLabelText("表示言語") as HTMLSelectElement;
     fireEvent.change(select, { target: { value: "en" } });
-    expect(screen.getByText("1件の変更が保存されていません")).toBeTruthy();
+    expect(screen.getByText("保存していない変更があります")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "破棄" }));
     expect(select.value).toBe("ja");
-    expect(screen.queryByText("1件の変更が保存されていません")).toBeNull();
+    expect(screen.queryByText("保存していない変更があります")).toBeNull();
   });
 
   it("keeps no per-field save button for the language", () => {

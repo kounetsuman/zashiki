@@ -79,15 +79,14 @@ describe("UnsavedChangesBar", () => {
     );
 
     expect(screen.getByRole("status").textContent).not.toContain(
-      "保存されていません",
+      "保存していない変更",
     );
     expect(button("保存").disabled).toBe(true);
     expect(button("破棄").disabled).toBe(true);
 
     fireEvent.change(screen.getByLabelText("one"), { target: { value: "a1" } });
-    expect(screen.getByText("1件の変更が保存されていません")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("two"), { target: { value: "b1" } });
-    expect(screen.getByText("2件の変更が保存されていません")).toBeTruthy();
+    expect(screen.getByText("保存していない変更があります")).toBeTruthy();
     expect(button("保存").disabled).toBe(false);
 
     fireEvent.click(button("保存"));
@@ -106,11 +105,11 @@ describe("UnsavedChangesBar", () => {
 
     const box = screen.getByLabelText("one") as HTMLInputElement;
     fireEvent.change(box, { target: { value: "edited" } });
-    expect(screen.getByText("1件の変更が保存されていません")).toBeTruthy();
+    expect(screen.getByText("保存していない変更があります")).toBeTruthy();
 
     fireEvent.click(button("破棄"));
     expect(box.value).toBe("a");
-    expect(screen.queryByText("1件の変更が保存されていません")).toBeNull();
+    expect(screen.queryByText("保存していない変更があります")).toBeNull();
     expect(button("破棄").disabled).toBe(true);
   });
 });

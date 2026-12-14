@@ -135,8 +135,8 @@ export function UnsavedField({
 }
 
 /**
- * The bar docked under the settings panels: the one place to save or discard drafts. It says how many
- * fields hold unsaved edits, and its buttons are disabled while there are none.
+ * The bar docked under the settings panels: the one place to save or discard drafts. It says when any
+ * field holds unsaved edits, and its buttons are disabled while none does.
  */
 export function UnsavedChangesBar() {
   const { t } = useTranslation();
@@ -149,7 +149,7 @@ export function UnsavedChangesBar() {
       aria-live="polite"
     >
       <span className="unsaved-bar-message">
-        {!clean && t("settings.unsavedChanges", { count: dirtyCount })}
+        {!clean && t("settings.unsavedChanges")}
       </span>
       <div className="unsaved-bar-actions">
         <button
