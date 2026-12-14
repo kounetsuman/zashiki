@@ -198,10 +198,10 @@ describe("SettingsModal tab switch motion", () => {
     expect(general.hasAttribute("inert")).toBe(false);
 
     const css = readFileSync(
-      join(import.meta.dirname, "SettingsModal.css"),
+      join(import.meta.dirname, "modal-tabs.css"),
       "utf8",
     );
-    expect(/\.settings-panel\.is-leaving \{([^}]*)\}/.exec(css)?.[1]).toMatch(
+    expect(/\.modal-tab-panel\.is-leaving \{([^}]*)\}/.exec(css)?.[1]).toMatch(
       /pointer-events: none;/,
     );
   });

@@ -1,25 +1,11 @@
 import { type InputHTMLAttributes, type ReactNode, useId } from "react";
 
+import { ModalSection } from "./modal-tabs.js";
+
 export interface SettingsRowIds {
   controlId: string;
   nameId: string;
   hintId: string | undefined;
-}
-
-/** A tab's panel content: the tab name as the page title, then its sections. */
-export function SettingsPage({
-  title,
-  children,
-}: {
-  title: string;
-  children: ReactNode;
-}) {
-  return (
-    <>
-      <h3 className="settings-page-title">{title}</h3>
-      {children}
-    </>
-  );
 }
 
 /** A heading in the left column and its items (after an optional one-line description) in the right. */
@@ -32,19 +18,13 @@ export function SettingsSection({
   description?: string;
   children: ReactNode;
 }) {
-  const headingId = useId();
   return (
-    <section className="settings-section" aria-labelledby={headingId}>
-      <h4 id={headingId} className="settings-section-heading">
-        {heading}
-      </h4>
-      <div className="settings-section-body">
-        {description !== undefined && (
-          <p className="settings-section-description">{description}</p>
-        )}
-        {children}
-      </div>
-    </section>
+    <ModalSection heading={heading}>
+      {description !== undefined && (
+        <p className="settings-section-description">{description}</p>
+      )}
+      {children}
+    </ModalSection>
   );
 }
 
