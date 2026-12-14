@@ -6,6 +6,22 @@
   --severity-warn: #e5c07b;
   --severity-high: #e59f52;
   --severity-crit: #ff6b6b;
+
+  /* Monochrome palette shared by the settings modal and other controls. */
+  --ui-surface: #1c1c1c;
+  --ui-control-bg: #262626;
+  --ui-control-bg-hover: #2e2e2e;
+  --ui-active-bg: #2a2a2a;
+  --ui-border: #3a3a3a;
+  --ui-divider: #2a2a2a;
+  --ui-text: #ededed;
+  --ui-text-secondary: #b5b5b5;
+  --ui-text-dim: #9a9a9a;
+  --ui-text-muted: #8c8c8c;
+  --ui-focus: #8c8c8c;
+  --ui-primary-bg: #ededed;
+  --ui-primary-text: #111111;
+  --ui-radius: 6px;
 }
 
 html,
