@@ -52,12 +52,12 @@ describe("describeFocusTarget", () => {
     );
   });
 
-  it("says whether a terminal's input sits in the shown or a hidden slot", () => {
+  it("says whether a terminal's input sits in a hidden slot", () => {
     expect(describeFocusTarget(slotWithTextarea(false))).toBe(
-      "textarea.xterm-helper-textarea in shown terminal",
+      "textarea.xterm-helper-textarea in terminal slot",
     );
     expect(describeFocusTarget(slotWithTextarea(true))).toBe(
-      "textarea.xterm-helper-textarea in hidden terminal",
+      "textarea.xterm-helper-textarea in hidden terminal slot",
     );
   });
 });
@@ -73,7 +73,7 @@ describe("attachFocusLog", () => {
       expect.objectContaining({
         at: NOW.toISOString(),
         event: "focusout",
-        target: "textarea.xterm-helper-textarea in shown terminal",
+        target: "textarea.xterm-helper-textarea in terminal slot",
         relatedTarget: "button.session-org-new",
       }),
     );
@@ -81,7 +81,7 @@ describe("attachFocusLog", () => {
       expect.objectContaining({
         event: "focusin",
         target: "button.session-org-new",
-        relatedTarget: "textarea.xterm-helper-textarea in shown terminal",
+        relatedTarget: "textarea.xterm-helper-textarea in terminal slot",
       }),
     );
   });
@@ -93,8 +93,8 @@ describe("attachFocusLog", () => {
     window.dispatchEvent(new FocusEvent("blur"));
     window.dispatchEvent(new FocusEvent("focus"));
     expect(entries.map((e) => [e.event, e.target])).toEqual([
-      ["window-blur", "textarea.xterm-helper-textarea in shown terminal"],
-      ["window-focus", "textarea.xterm-helper-textarea in shown terminal"],
+      ["window-blur", "textarea.xterm-helper-textarea in terminal slot"],
+      ["window-focus", "textarea.xterm-helper-textarea in terminal slot"],
     ]);
   });
 

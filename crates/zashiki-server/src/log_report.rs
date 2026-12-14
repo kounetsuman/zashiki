@@ -366,12 +366,12 @@ pub(crate) mod tests {
                 json!({
                     "kind": "input", "at": "2026-01-01T00:00:00.000Z", "event": "focusout",
                     "valueLength": 0, "valueTail": "", "selectionStart": null, "selectionEnd": null,
-                    "target": "textarea.xterm-helper-textarea in shown terminal",
+                    "target": "textarea.xterm-helper-textarea in terminal slot",
                     "relatedTarget": "button.session-org-new",
                 }),
             )
         });
-        assert_eq!(input[0]["target"], "textarea.xterm-helper-textarea in shown terminal");
+        assert_eq!(input[0]["target"], "textarea.xterm-helper-textarea in terminal slot");
         assert_eq!(input[0]["relatedTarget"], "button.session-org-new");
     }
 

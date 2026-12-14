@@ -9,7 +9,8 @@ export function describeFocusTarget(target: EventTarget | null): string {
   const name = [target.tagName.toLowerCase(), ...classes].join(".");
   const slot = target.closest(".terminal-slot");
   if (slot === null) return name;
-  return `${name} in ${slot.closest("[hidden]") ? "hidden" : "shown"} terminal`;
+  // Not "shown": a Memo, Viewer or Diff tab can cover a slot that is not hidden.
+  return `${name} in ${slot.closest("[hidden]") ? "hidden terminal slot" : "terminal slot"}`;
 }
 
 function isTextField(target: EventTarget | null): boolean {
