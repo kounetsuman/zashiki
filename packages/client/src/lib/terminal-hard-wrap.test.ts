@@ -193,6 +193,14 @@ describe("joinHardWraps", () => {
     ).toBe("     src/a.ts:1: short\n     src/b.ts:2: a-much-longer-match");
   });
 
+  it("keeps the break before a selection that ends at the start of the next row", () => {
+    const url = "https://example.com/a/very/long/path";
+    const sel = rows(`  ${url.slice(0, 18)}`, `  ${url.slice(18)}`);
+    const last = sel[1] as SelectedRow;
+    sel[1] = { ...last, text: "" };
+    expect(joinHardWraps(sel, 20)).toBe(`  ${url.slice(0, 18)}\n`);
+  });
+
   it("returns a single row unchanged", () => {
     expect(joinHardWraps(rows("  only"), 20)).toBe("  only");
   });

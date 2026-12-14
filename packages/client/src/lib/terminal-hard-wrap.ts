@@ -87,7 +87,8 @@ export function joinHardWraps(rows: SelectedRow[], cols: number): string {
   for (let i = 1; i < rows.length; i++) {
     const prev = rows[i - 1] as SelectedRow;
     const next = rows[i] as SelectedRow;
-    const sep = breakBetween(prev, next, cols);
+    const edgeLeftBlank = prev.text.trim() === "" || next.text.trim() === "";
+    const sep = edgeLeftBlank ? "\n" : breakBetween(prev, next, cols);
     if (sep === "\n") out += `\n${next.text}`;
     else if (next.softWrapped) out += next.text;
     else out = `${out.replace(/[ \t]+$/, "")}${sep}${next.text.trimStart()}`;
