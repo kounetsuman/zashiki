@@ -95,6 +95,20 @@ describe("joinHardWraps", () => {
     ).toBe("  Run the whole test suite with npm\n  テストが通ることを確認する");
   });
 
+  it("joins with a space an English word moved down after Japanese", () => {
+    const first = "  確認するには";
+    expect(width(first)).toBe(14);
+    expect(joinHardWraps(rows(first, "  pnpm test を実行します"), 18)).toBe(
+      "  確認するには pnpm test を実行します",
+    );
+  });
+
+  it("keeps a break after Japanese where the next word would have fit", () => {
+    expect(joinHardWraps(rows("  確認しました", "  pnpm test"), 40)).toBe(
+      "  確認しました\n  pnpm test",
+    );
+  });
+
   it("keeps a break before a list item, a marker, or an empty row", () => {
     const full = `  ${"x".repeat(18)}`;
     for (const next of [

@@ -72,7 +72,7 @@ function breakBetween(
       widthOf(lastWord) + widthOf(firstWord) > rowRoom
       ? ""
       : " ";
-  if (japaneseEitherSide) return "\n";
+  if (isWide(first)) return "\n";
   const wordMovedDown =
     widthOf(firstWord) <= rowRoom && prev.end + 1 + widthOf(firstWord) > edge;
   return wordMovedDown ? " " : "\n";
