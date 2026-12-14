@@ -1757,7 +1757,7 @@ describe("App", () => {
     expect(screen.getByText(/接続に問題があります/)).toBeTruthy();
   });
 
-  it("opens the debug panel from the Settings developer mode", () => {
+  it("opens the debug panel from the Settings Developer tab", () => {
     const control = createFakeAppControl();
     const { session } = fakeAppSession();
     render(
@@ -1774,7 +1774,7 @@ describe("App", () => {
     );
     expect(screen.queryByRole("region", { name: "デバッグ情報" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "設定" }));
-    fireEvent.click(screen.getByRole("tab", { name: "開発モード" }));
+    fireEvent.click(screen.getByRole("tab", { name: "開発者向け" }));
     fireEvent.click(
       screen.getByRole("button", { name: "デバッグパネルを開く" }),
     );
@@ -1955,7 +1955,7 @@ describe("App welcome onboarding", () => {
         new KeyboardEvent("keydown", { key: "s", ctrlKey: true, altKey: true }),
       ),
     );
-    fireEvent.click(screen.getByRole("button", { name: "案内をもう一度見る" }));
+    fireEvent.click(screen.getByRole("button", { name: "もう一度見る" }));
     expect(
       screen.getByRole("dialog", { name: "zashiki へようこそ" }),
     ).toBeTruthy();

@@ -4,21 +4,23 @@ import { DEFAULT_FOOTER_THRESHOLDS } from "@zashiki/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { FooterThresholdsField } from "./FooterThresholdsField.js";
+import { SaveBarWrapper } from "./save-bar-wrapper.testing.js";
 
 afterEach(cleanup);
 
 const saveButton = () => screen.getByRole("button", { name: "保存" });
 
 describe("FooterThresholdsField", () => {
-  it("renders one toggle and one number input per configurable band", () => {
+  it("renders one switch and one number input per configurable band", () => {
     render(
       <FooterThresholdsField
         value={DEFAULT_FOOTER_THRESHOLDS}
         onSave={() => {}}
       />,
+      { wrapper: SaveBarWrapper },
     );
     // usage warn/high/crit + tokens warn/crit + elapsed crit = 6 bands.
-    expect(screen.getAllByRole("checkbox")).toHaveLength(6);
+    expect(screen.getAllByRole("switch")).toHaveLength(6);
     expect(screen.getAllByRole("spinbutton")).toHaveLength(6);
   });
 
@@ -28,6 +30,7 @@ describe("FooterThresholdsField", () => {
         value={DEFAULT_FOOTER_THRESHOLDS}
         onSave={() => {}}
       />,
+      { wrapper: SaveBarWrapper },
     );
     const inputs = screen.getAllByRole("spinbutton") as HTMLInputElement[];
     expect(inputs[0]?.value).toBe("50"); // usage warn %
@@ -35,13 +38,14 @@ describe("FooterThresholdsField", () => {
     expect(inputs[5]?.value).toBe("24"); // elapsed crit: 86_400_000ms = 24h
   });
 
-  it("keeps Save disabled until an edit, then sends the whole object", () => {
+  it("keeps the save bar disabled until an edit, then sends the whole object", () => {
     const onSave = vi.fn();
     render(
       <FooterThresholdsField
         value={DEFAULT_FOOTER_THRESHOLDS}
         onSave={onSave}
       />,
+      { wrapper: SaveBarWrapper },
     );
     expect(saveButton().hasAttribute("disabled")).toBe(true);
 
@@ -63,6 +67,7 @@ describe("FooterThresholdsField", () => {
         value={DEFAULT_FOOTER_THRESHOLDS}
         onSave={onSave}
       />,
+      { wrapper: SaveBarWrapper },
     );
     const inputs = screen.getAllByRole("spinbutton") as HTMLInputElement[];
     fireEvent.change(inputs[5] as HTMLInputElement, {
@@ -79,10 +84,30 @@ describe("FooterThresholdsField", () => {
         value={DEFAULT_FOOTER_THRESHOLDS}
         onSave={onSave}
       />,
+      { wrapper: SaveBarWrapper },
     );
-    const boxes = screen.getAllByRole("checkbox") as HTMLInputElement[];
+    const boxes = screen.getAllByRole("switch") as HTMLInputElement[];
     fireEvent.click(boxes[2] as HTMLInputElement); // usage crit off
     fireEvent.click(saveButton());
     expect(onSave.mock.calls[0]?.[0].usagePercent.crit.enabled).toBe(false);
+  });
+});
+
+describe("FooterThresholdsField labels", () => {
+  it("names each band caution / warning / danger after its indicator", () => {
+    render(
+      <FooterThresholdsField
+        value={DEFAULT_FOOTER_THRESHOLDS}
+        onSave={() => {}}
+      />,
+      { wrapper: SaveBarWrapper },
+    );
+    expect(
+      screen.getByRole("switch", { name: "アカウントの使用率 注意" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("switch", { name: "アカウントの使用率 警告" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("switch", { name: "経過時間 危険" })).toBeTruthy();
   });
 });

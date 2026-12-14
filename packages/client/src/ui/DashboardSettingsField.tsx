@@ -8,6 +8,7 @@ import {
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { SettingsRow } from "./settings-layout.js";
 import { useUnsavedField } from "./unsaved-changes.js";
 
 export interface DashboardSettingsFieldProps {
@@ -17,7 +18,7 @@ export interface DashboardSettingsFieldProps {
 
 /**
  * Editor for the page shown in front of the cockpit at launch / on wake from sleep. Edits stay local
- * until Save, which pushes the whole object to the server. A blank address turns the feature off.
+ * until saved from the save bar, which pushes the whole object to the server. A blank address turns the feature off.
  */
 export function DashboardSettingsField({
   value,
@@ -40,24 +41,30 @@ export function DashboardSettingsField({
   });
 
   return (
-    <div className="settings-field settings-field-column">
-      <span className="settings-label">{t("settings.dashboard.section")}</span>
-      <span className="settings-hint">{t("settings.dashboard.hint")}</span>
-      <input
-        type="text"
-        className="settings-input"
-        value={draft.url}
-        placeholder="https://example.com/board"
-        spellCheck={false}
-        autoCapitalize="off"
-        autoCorrect="off"
-        aria-label={t("settings.dashboard.url")}
-        onChange={(e) => setDraft((d) => ({ ...d, url: e.target.value }))}
-      />
-      <div className="dashboard-settings-row">
-        <label className="dashboard-settings-choice">
-          <span>{t("settings.dashboard.showOn")}</span>
+    <>
+      <SettingsRow
+        name={t("settings.dashboard.url")}
+        hint={t("settings.dashboard.urlHint")}
+      >
+        {({ controlId, hintId }) => (
+          <input
+            id={controlId}
+            aria-describedby={hintId}
+            type="text"
+            className="settings-input"
+            value={draft.url}
+            placeholder="https://example.com/board"
+            spellCheck={false}
+            autoCapitalize="off"
+            autoCorrect="off"
+            onChange={(e) => setDraft((d) => ({ ...d, url: e.target.value }))}
+          />
+        )}
+      </SettingsRow>
+      <SettingsRow name={t("settings.dashboard.showOn")}>
+        {({ controlId }) => (
           <select
+            id={controlId}
             className="settings-select"
             value={draft.showOn}
             onChange={(e) =>
@@ -73,10 +80,12 @@ export function DashboardSettingsField({
               </option>
             ))}
           </select>
-        </label>
-        <label className="dashboard-settings-choice">
-          <span>{t("settings.dashboard.frequency")}</span>
+        )}
+      </SettingsRow>
+      <SettingsRow name={t("settings.dashboard.frequency")}>
+        {({ controlId }) => (
           <select
+            id={controlId}
             className="settings-select"
             value={draft.frequency}
             onChange={(e) =>
@@ -92,16 +101,8 @@ export function DashboardSettingsField({
               </option>
             ))}
           </select>
-        </label>
-      </div>
-      <button
-        type="button"
-        className="settings-save"
-        disabled={!dirty}
-        onClick={() => onSave(trimmed)}
-      >
-        {t("settings.save")}
-      </button>
-    </div>
+        )}
+      </SettingsRow>
+    </>
   );
 }

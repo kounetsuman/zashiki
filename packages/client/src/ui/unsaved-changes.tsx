@@ -11,7 +11,7 @@ import {
 import { useTranslation } from "react-i18next";
 
 export interface UnsavedFieldActions {
-  /** Persist this field's draft (same effect as its own Save button). */
+  /** Persist this field's draft. */
   save(): void;
   /** Revert this field's draft back to the last persisted value. */
   discard(): void;
@@ -134,26 +134,38 @@ export function UnsavedField({
   return null;
 }
 
-/** Floating bar shown while any registered field is dirty, offering Save-all / Discard-all. */
+/**
+ * The bar docked under the settings panels: the one place to save or discard drafts. It says how many
+ * fields hold unsaved edits, and its buttons are disabled while there are none.
+ */
 export function UnsavedChangesBar() {
   const { t } = useTranslation();
   const { dirtyCount, saveAll, discardAll } = useContext(SummaryContext);
-  if (dirtyCount === 0) return null;
+  const clean = dirtyCount === 0;
   return (
-    <div className="unsaved-bar" role="status" aria-live="polite">
+    <div
+      className={`unsaved-bar${clean ? "" : " is-dirty"}`}
+      role="status"
+      aria-live="polite"
+    >
       <span className="unsaved-bar-message">
-        <span className="unsaved-bar-dot" aria-hidden="true" />
-        {t("settings.unsavedChanges")}
+        {!clean && t("settings.unsavedChanges", { count: dirtyCount })}
       </span>
       <div className="unsaved-bar-actions">
         <button
           type="button"
-          className="unsaved-bar-discard"
+          className="settings-button-ghost"
+          disabled={clean}
           onClick={discardAll}
         >
           {t("settings.discardAll")}
         </button>
-        <button type="button" className="unsaved-bar-save" onClick={saveAll}>
+        <button
+          type="button"
+          className="settings-button-primary"
+          disabled={clean}
+          onClick={saveAll}
+        >
           {t("settings.saveAll")}
         </button>
       </div>

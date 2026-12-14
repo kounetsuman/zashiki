@@ -9,7 +9,13 @@ import type {
   StallRules,
   UpdateCheckResultMessage,
 } from "@zashiki/shared";
-import { useEffect, useState } from "react";
+import {
+  type CSSProperties,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 
 import { type Locale, SUPPORTED_LOCALES } from "../i18n/detect.js";
@@ -17,13 +23,19 @@ import { DashboardSettingsField } from "./DashboardSettingsField.js";
 import { FileSizeLimitsField } from "./FileSizeLimitsField.js";
 import { FooterThresholdsField } from "./FooterThresholdsField.js";
 import { LiveTerminalMemoryField } from "./LiveTerminalMemoryField.js";
-import { LogFilesField, RecordInputField } from "./LogFilesField.js";
+import { LogFileRows, LogFilesField } from "./LogFilesField.js";
 import { Modal } from "./Modal.js";
 import { NotificationSettingsField } from "./NotificationSettingsField.js";
 import { OrgAppearanceEditor } from "./OrgAppearanceEditor.js";
 import { RuntimeInfoView } from "./RuntimeInfoView.js";
 import { StallRulesField } from "./StallRulesField.js";
 import "./SettingsModal.css";
+import {
+  SettingsPage,
+  SettingsRow,
+  SettingsSection,
+  Switch,
+} from "./settings-layout.js";
 import {
   UnsavedChangesBar,
   UnsavedChangesProvider,
@@ -51,7 +63,7 @@ type SettingsTab =
 export interface SettingsModalProps {
   /** Current display language (i18n.language). */
   language: string;
-  /** Apply the language and persist it to config.json (Save). */
+  /** Apply the language and persist it to config.json. */
   onSaveLanguage(language: Locale): void;
   /**
    * Current terminal font size (px). When omitted, the font-size field is not shown
@@ -98,33 +110,33 @@ export interface SettingsModalProps {
   onSetMemoEnabled?(enabled: boolean): void;
   /** Current external editor command (config.json `editor`; empty when unset). Omit to hide the field. */
   editor?: string;
-  /** Persist the editor command (Save). A blank value clears it back to the ZK_EDITOR / cursor -g fallback. */
+  /** Persist the editor command. A blank value clears it back to the ZK_EDITOR / cursor -g fallback. */
   onSaveEditor?(command: string): void;
   /** How large a file the Viewer opens. Omit (with the handler) to hide the section. */
   fileSizeLimits?: FileSizeLimits;
-  /** Persist the Viewer file-size limits (Save). */
+  /** Persist the Viewer file-size limits. */
   onSaveFileSizeLimits?(limits: FileSizeLimits): void;
   /** Share of this machine's memory for terminals kept live in the background. Omit (with the handler) to hide the field. */
   liveTerminalMemoryPercent?: number;
   /** This machine's physical memory; null when unknown. */
   machineMemoryBytes?: number | null;
-  /** Persist the share of memory for background terminals (Save). */
+  /** Persist the share of memory for background terminals. */
   onSaveLiveTerminalMemoryPercent?(percent: number): void;
   /** How large one log file grows, in MB. Omit (with the handler) to hide the field. */
   logFileMaxMb?: number;
-  /** Persist how large one log file grows (Save). */
+  /** Persist how large one log file grows. */
   onSaveLogFileMaxMb?(maxMb: number): void;
   /** Current dashboard page settings. Omit (with the handler) to hide the section. */
   dashboard?: DashboardSettings;
-  /** Persist the dashboard page settings (Save). A blank address turns the feature off. */
+  /** Persist the dashboard page settings. A blank address turns the feature off. */
   onSaveDashboard?(dashboard: DashboardSettings): void;
   /** Current status-footer severity thresholds. Omit (with the handler) to hide the section. */
   footerThresholds?: FooterThresholds;
-  /** Persist the status-footer severity thresholds (Save). */
+  /** Persist the status-footer severity thresholds. */
   onSaveFooterThresholds?(thresholds: FooterThresholds): void;
   /** When a background task counts as stalled. Omit (with the handler) to hide the section. */
   stallRules?: StallRules;
-  /** Persist the stall rules (Save). */
+  /** Persist the stall rules. */
   onSaveStallRules?(rules: StallRules): void;
   /** Current per-category notification switches. Omit (with the handler) to hide the section. */
   notificationSettings?: NotificationSettings;
@@ -159,13 +171,19 @@ function toLocale(lang: string): Locale {
   return lang === "ja" ? "ja" : "en";
 }
 
+const PANEL_FADE_MS = 150;
+
+function prefersMotion(): boolean {
+  return !(
+    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true
+  );
+}
+
 /**
- * Settings modal opened from the footer gear, sized to 80% of the window with a scrollable body. A
- * right-side menu switches between a General panel (display language, terminal font size, updates,
- * integration toggles, external editor), an Organizations panel (add org and per-org color/alias), a
- * Notifications panel (per-category show/sound/preset plus a sound preview), and a
- * Developer mode panel (renderer switch, DevTools, debug panel). All panels stay mounted so unsaved
- * drafts survive a switch.
+ * Settings modal opened from the footer gear. A right-side menu switches between the General,
+ * Organizations, Notifications, Claude Code, and Developer panels; the active-tab background slides to
+ * the chosen tab and the panels cross-fade. All panels stay mounted so unsaved drafts survive a switch,
+ * and the bar at the bottom saves or discards every draft at once.
  */
 export function SettingsModal({
   language,
@@ -250,7 +268,56 @@ export function SettingsModal({
     );
   };
 
+  const hasRuntime =
+    onRefreshRuntime !== undefined && onUpdateRuntime !== undefined;
+  const hasIntegration =
+    onSetHooksRegistered !== undefined && hooksStatus !== undefined;
+  const tabs: { id: SettingsTab; label: string }[] = [
+    { id: "general", label: t("settings.tabGeneral") },
+    { id: "organizations", label: t("settings.tabOrganizations") },
+    { id: "notifications", label: t("settings.tabNotifications") },
+    ...(hasRuntime || hasIntegration
+      ? [{ id: "claudeCode" as const, label: t("settings.tabClaudeCode") }]
+      : []),
+    { id: "developer", label: t("settings.tabDeveloper") },
+  ];
+
   const [tab, setTab] = useState<SettingsTab>("general");
+  const [leaving, setLeaving] = useState<SettingsTab | null>(null);
+  const leaveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
+  useEffect(() => () => clearTimeout(leaveTimer.current), []);
+  const selectTab = (next: SettingsTab): void => {
+    if (next === tab) return;
+    clearTimeout(leaveTimer.current);
+    if (prefersMotion()) {
+      setLeaving(tab);
+      leaveTimer.current = setTimeout(() => setLeaving(null), PANEL_FADE_MS);
+    } else {
+      setLeaving(null);
+    }
+    setTab(next);
+  };
+  const activeIndex = tabs.findIndex((entry) => entry.id === tab);
+
+  const panel = (id: SettingsTab, content: ReactNode) => {
+    const label = tabs.find((entry) => entry.id === id)?.label ?? "";
+    const isLeaving = id === leaving && id !== tab;
+    const isEntering = id === tab && leaving !== null;
+    return (
+      <div
+        className={`modal-body scrollbar-persistent settings-panel${isLeaving ? " is-leaving" : ""}${isEntering ? " is-entering" : ""}`}
+        role="tabpanel"
+        id={`settings-panel-${id}`}
+        aria-labelledby={`settings-tab-${id}`}
+        aria-hidden={isLeaving ? true : undefined}
+        hidden={id !== tab && !isLeaving}
+      >
+        <SettingsPage title={label}>{content}</SettingsPage>
+      </div>
+    );
+  };
 
   return (
     <Modal
@@ -261,420 +328,472 @@ export function SettingsModal({
     >
       <UnsavedChangesProvider>
         <div className="modal-main">
-          <div className="modal-nav" role="tablist" aria-orientation="vertical">
-            <button
-              type="button"
-              role="tab"
-              id="settings-tab-general"
-              aria-selected={tab === "general"}
-              aria-controls="settings-panel-general"
-              className={`modal-nav-item${tab === "general" ? " is-active" : ""}`}
-              onClick={() => setTab("general")}
-            >
-              {t("settings.tabGeneral")}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              id="settings-tab-organizations"
-              aria-selected={tab === "organizations"}
-              aria-controls="settings-panel-organizations"
-              className={`modal-nav-item${tab === "organizations" ? " is-active" : ""}`}
-              onClick={() => setTab("organizations")}
-            >
-              {t("settings.tabOrganizations")}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              id="settings-tab-notifications"
-              aria-selected={tab === "notifications"}
-              aria-controls="settings-panel-notifications"
-              className={`modal-nav-item${tab === "notifications" ? " is-active" : ""}`}
-              onClick={() => setTab("notifications")}
-            >
-              {t("settings.tabNotifications")}
-            </button>
-            {onRefreshRuntime !== undefined &&
-              onUpdateRuntime !== undefined && (
-                <button
-                  type="button"
-                  role="tab"
-                  id="settings-tab-claude-code"
-                  aria-selected={tab === "claudeCode"}
-                  aria-controls="settings-panel-claude-code"
-                  className={`modal-nav-item${tab === "claudeCode" ? " is-active" : ""}`}
-                  onClick={() => setTab("claudeCode")}
-                >
-                  {t("settings.tabClaudeCode")}
-                </button>
-              )}
-            <button
-              type="button"
-              role="tab"
-              id="settings-tab-developer"
-              aria-selected={tab === "developer"}
-              aria-controls="settings-panel-developer"
-              className={`modal-nav-item${tab === "developer" ? " is-active" : ""}`}
-              onClick={() => setTab("developer")}
-            >
-              {t("settings.tabDeveloper")}
-            </button>
-          </div>
           <div
-            className="modal-body scrollbar-persistent"
-            role="tabpanel"
-            id="settings-panel-general"
-            aria-labelledby="settings-tab-general"
-            hidden={tab !== "general"}
+            className="modal-nav settings-nav"
+            role="tablist"
+            aria-orientation="vertical"
           >
-            <label className="settings-field">
-              <span className="settings-label">{t("settings.language")}</span>
-              <select
-                className="settings-select"
-                value={draft}
-                onChange={(e) => setDraft(toLocale(e.target.value))}
-              >
-                {SUPPORTED_LOCALES.map((loc) => (
-                  <option key={loc} value={loc}>
-                    {t(`settings.languageOption.${loc}`)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button
-              type="button"
-              className="settings-save"
-              disabled={draft === current}
-              onClick={() => onSaveLanguage(draft)}
-            >
-              {t("settings.save")}
-            </button>
-            <UnsavedField
-              id="language"
-              dirty={draft !== current}
-              save={() => onSaveLanguage(draft)}
-              discard={() => setDraft(current)}
+            <span
+              className="settings-nav-indicator"
+              aria-hidden="true"
+              style={
+                {
+                  "--settings-tab-index": Math.max(activeIndex, 0),
+                } as CSSProperties
+              }
             />
-            {fontSize !== undefined && (
-              <fieldset className="settings-field font-size-field">
-                <legend className="settings-label">
-                  {t("settings.fontSize")}
-                </legend>
-                <div className="font-size-controls">
-                  <button
-                    type="button"
-                    className="font-size-button"
-                    aria-label={t("settings.fontSizeDecrease")}
-                    title={t("settings.fontSizeDecrease")}
-                    disabled={!canDecreaseFontSize}
-                    onClick={onDecreaseFontSize}
-                  >
-                    A-
-                  </button>
-                  <span className="font-size-value" aria-live="polite">
-                    {fontSize}px
-                  </span>
-                  <button
-                    type="button"
-                    className="font-size-button"
-                    aria-label={t("settings.fontSizeIncrease")}
-                    title={t("settings.fontSizeIncrease")}
-                    disabled={!canIncreaseFontSize}
-                    onClick={onIncreaseFontSize}
-                  >
-                    A+
-                  </button>
-                  <button
-                    type="button"
-                    className="font-size-reset"
-                    disabled={!canResetFontSize}
-                    onClick={onResetFontSize}
-                  >
-                    {t("settings.fontSizeReset")}
-                  </button>
-                </div>
-              </fieldset>
-            )}
-            {onCheckForUpdates !== undefined && (
-              <div className="settings-field">
-                <span className="settings-label">
-                  {t("settings.updateSection")}
-                </span>
-                <button
-                  type="button"
-                  className="settings-save"
-                  disabled={updateCheck.phase === "checking"}
-                  onClick={runUpdateCheck}
+            {tabs.map((entry) => (
+              <button
+                key={entry.id}
+                type="button"
+                role="tab"
+                id={`settings-tab-${entry.id}`}
+                aria-selected={tab === entry.id}
+                aria-controls={`settings-panel-${entry.id}`}
+                className={`modal-nav-item${tab === entry.id ? " is-active" : ""}`}
+                onClick={() => selectTab(entry.id)}
+              >
+                {entry.label}
+              </button>
+            ))}
+          </div>
+          <div className="settings-panels">
+            {panel(
+              "general",
+              <>
+                <SettingsSection
+                  heading={t("settings.section.display")}
+                  description={t("settings.section.displayDesc")}
                 >
-                  {t("settings.checkForUpdates")}
-                </button>
-                {updateCheck.phase !== "idle" && (
-                  <span className="settings-update-status" aria-live="polite">
-                    {updateCheck.phase === "checking" &&
-                      t("settings.updateChecking")}
-                    {updateCheck.phase === "available" &&
-                      t("settings.updateAvailable", {
-                        version: updateCheck.version ?? "",
-                      })}
-                    {updateCheck.phase === "upToDate" &&
-                      t("settings.updateUpToDate")}
-                    {updateCheck.phase === "error" && t("settings.updateError")}
-                  </span>
-                )}
-              </div>
-            )}
-            {onSetClipboardEditModal !== undefined && (
-              <label className="settings-field settings-toggle">
-                <input
-                  type="checkbox"
-                  checked={clipboardEditModal ?? true}
-                  onChange={(e) => onSetClipboardEditModal(e.target.checked)}
-                />
-                <span className="settings-label">
-                  {t("settings.clipboardEditModal")}
-                </span>
-              </label>
-            )}
-            {onSetAccountUsage !== undefined && (
-              <label className="settings-field settings-toggle">
-                <input
-                  type="checkbox"
-                  checked={accountUsage ?? false}
-                  onChange={(e) => onSetAccountUsage(e.target.checked)}
-                />
-                <span className="settings-label">
-                  {t("settings.accountUsage")}
-                </span>
-              </label>
-            )}
-            {onSetMemoEnabled !== undefined && (
-              <label className="settings-field settings-toggle">
-                <input
-                  type="checkbox"
-                  checked={memoEnabled ?? false}
-                  onChange={(e) => onSetMemoEnabled(e.target.checked)}
-                />
-                <span className="settings-label">
-                  {t("settings.memoEnabled")}
-                </span>
-              </label>
-            )}
-            {onSaveEditor !== undefined && (
-              <div className="settings-field">
-                <label className="settings-field">
-                  <span className="settings-label">{t("settings.editor")}</span>
-                  <input
-                    type="text"
-                    className="settings-input"
-                    value={editorDraft}
-                    placeholder="cursor -g"
-                    spellCheck={false}
-                    autoCapitalize="off"
-                    autoCorrect="off"
-                    onChange={(e) => setEditorDraft(e.target.value)}
+                  <SettingsRow name={t("settings.language")}>
+                    {({ controlId }) => (
+                      <select
+                        id={controlId}
+                        className="settings-select"
+                        value={draft}
+                        onChange={(e) => setDraft(toLocale(e.target.value))}
+                      >
+                        {SUPPORTED_LOCALES.map((loc) => (
+                          <option key={loc} value={loc}>
+                            {t(`settings.languageOption.${loc}`)}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </SettingsRow>
+                  <UnsavedField
+                    id="language"
+                    dirty={draft !== current}
+                    save={() => onSaveLanguage(draft)}
+                    discard={() => setDraft(current)}
                   />
-                </label>
-                <span className="settings-hint">
-                  {t("settings.editorHint")}
-                </span>
-                <button
-                  type="button"
-                  className="settings-save"
-                  disabled={editorDraft.trim() === currentEditor}
-                  onClick={() => onSaveEditor(editorDraft.trim())}
-                >
-                  {t("settings.save")}
-                </button>
-                <UnsavedField
-                  id="editor"
-                  dirty={editorDraft.trim() !== currentEditor}
-                  save={() => onSaveEditor(editorDraft.trim())}
-                  discard={() => setEditorDraft(currentEditor)}
-                />
-              </div>
-            )}
-            {onSaveFileSizeLimits !== undefined &&
-              fileSizeLimits !== undefined && (
-                <FileSizeLimitsField
-                  value={fileSizeLimits}
-                  onSave={onSaveFileSizeLimits}
-                />
-              )}
-            {onSaveLiveTerminalMemoryPercent !== undefined &&
-              liveTerminalMemoryPercent !== undefined && (
-                <LiveTerminalMemoryField
-                  value={liveTerminalMemoryPercent}
-                  machineMemoryBytes={machineMemoryBytes}
-                  onSave={onSaveLiveTerminalMemoryPercent}
-                />
-              )}
-            {onSaveDashboard !== undefined && dashboard !== undefined && (
-              <DashboardSettingsField
-                value={dashboard}
-                onSave={onSaveDashboard}
-              />
-            )}
-            {onSaveFooterThresholds !== undefined &&
-              footerThresholds !== undefined && (
-                <FooterThresholdsField
-                  value={footerThresholds}
-                  onSave={onSaveFooterThresholds}
-                />
-              )}
-            {onSaveStallRules !== undefined && stallRules !== undefined && (
-              <StallRulesField value={stallRules} onSave={onSaveStallRules} />
-            )}
-            {onSetHooksRegistered !== undefined &&
-              hooksStatus !== undefined && (
-                <div className="settings-field">
-                  <label className="settings-field settings-toggle">
-                    <input
-                      type="checkbox"
-                      checked={
-                        hooksStatus.hooksRegistered &&
-                        hooksStatus.statusLineRegistered
-                      }
-                      onChange={(e) => onSetHooksRegistered(e.target.checked)}
+                  {fontSize !== undefined && (
+                    <SettingsRow name={t("settings.fontSize")}>
+                      {({ nameId }) => (
+                        <fieldset
+                          className="font-size-controls"
+                          aria-labelledby={nameId}
+                        >
+                          <button
+                            type="button"
+                            className="settings-button font-size-button"
+                            aria-label={t("settings.fontSizeDecrease")}
+                            title={t("settings.fontSizeDecrease")}
+                            disabled={!canDecreaseFontSize}
+                            onClick={onDecreaseFontSize}
+                          >
+                            −
+                          </button>
+                          <span className="font-size-value" aria-live="polite">
+                            {fontSize}px
+                          </span>
+                          <button
+                            type="button"
+                            className="settings-button font-size-button"
+                            aria-label={t("settings.fontSizeIncrease")}
+                            title={t("settings.fontSizeIncrease")}
+                            disabled={!canIncreaseFontSize}
+                            onClick={onIncreaseFontSize}
+                          >
+                            +
+                          </button>
+                          <button
+                            type="button"
+                            className="settings-button-ghost"
+                            disabled={!canResetFontSize}
+                            onClick={onResetFontSize}
+                          >
+                            {t("settings.fontSizeReset")}
+                          </button>
+                        </fieldset>
+                      )}
+                    </SettingsRow>
+                  )}
+                  {onSetMemoEnabled !== undefined && (
+                    <SettingsRow
+                      name={t("settings.memoEnabled")}
+                      hint={t("settings.memoEnabledHint")}
+                    >
+                      {({ controlId, hintId }) => (
+                        <Switch
+                          id={controlId}
+                          aria-describedby={hintId}
+                          checked={memoEnabled ?? false}
+                          onChange={(e) => onSetMemoEnabled(e.target.checked)}
+                        />
+                      )}
+                    </SettingsRow>
+                  )}
+                  {onSetClipboardEditModal !== undefined && (
+                    <SettingsRow
+                      name={t("settings.clipboardEditModal")}
+                      hint={t("settings.clipboardEditModalHint")}
+                    >
+                      {({ controlId, hintId }) => (
+                        <Switch
+                          id={controlId}
+                          aria-describedby={hintId}
+                          checked={clipboardEditModal ?? true}
+                          onChange={(e) =>
+                            onSetClipboardEditModal(e.target.checked)
+                          }
+                        />
+                      )}
+                    </SettingsRow>
+                  )}
+                </SettingsSection>
+                {onSaveEditor !== undefined && (
+                  <SettingsSection
+                    heading={t("settings.section.editor")}
+                    description={t("settings.section.editorDesc")}
+                  >
+                    <SettingsRow
+                      name={t("settings.editor")}
+                      hint={t("settings.editorHint")}
+                    >
+                      {({ controlId, hintId }) => (
+                        <input
+                          id={controlId}
+                          aria-describedby={hintId}
+                          type="text"
+                          className="settings-input"
+                          value={editorDraft}
+                          placeholder="cursor -g"
+                          spellCheck={false}
+                          autoCapitalize="off"
+                          autoCorrect="off"
+                          onChange={(e) => setEditorDraft(e.target.value)}
+                        />
+                      )}
+                    </SettingsRow>
+                    <UnsavedField
+                      id="editor"
+                      dirty={editorDraft.trim() !== currentEditor}
+                      save={() => onSaveEditor(editorDraft.trim())}
+                      discard={() => setEditorDraft(currentEditor)}
                     />
-                    <span className="settings-label">
-                      {t("settings.hooksIntegration")}
-                    </span>
-                  </label>
-                  <span className="settings-hint">
-                    {hooksStatus.statusLineConflict
-                      ? t("settings.hooksConflictHint")
-                      : t("settings.hooksIntegrationHint")}
-                  </span>
-                </div>
-              )}
-            {onShowOnboarding !== undefined && (
-              <div className="settings-field">
-                <span className="settings-label">
-                  {t("settings.onboardingSection")}
-                </span>
-                <button
-                  type="button"
-                  className="settings-save"
-                  onClick={onShowOnboarding}
-                >
-                  {t("settings.showOnboarding")}
-                </button>
-              </div>
+                  </SettingsSection>
+                )}
+                {onSaveFileSizeLimits !== undefined &&
+                  fileSizeLimits !== undefined && (
+                    <SettingsSection
+                      heading={t("settings.section.viewer")}
+                      description={t("settings.section.viewerDesc")}
+                    >
+                      <FileSizeLimitsField
+                        value={fileSizeLimits}
+                        onSave={onSaveFileSizeLimits}
+                      />
+                    </SettingsSection>
+                  )}
+                {(onSetAccountUsage !== undefined ||
+                  (onSaveFooterThresholds !== undefined &&
+                    footerThresholds !== undefined)) && (
+                  <SettingsSection
+                    heading={t("settings.section.footer")}
+                    description={t("settings.section.footerDesc")}
+                  >
+                    {onSetAccountUsage !== undefined && (
+                      <SettingsRow name={t("settings.accountUsage")}>
+                        {({ controlId }) => (
+                          <Switch
+                            id={controlId}
+                            checked={accountUsage ?? false}
+                            onChange={(e) =>
+                              onSetAccountUsage(e.target.checked)
+                            }
+                          />
+                        )}
+                      </SettingsRow>
+                    )}
+                    {onSaveFooterThresholds !== undefined &&
+                      footerThresholds !== undefined && (
+                        <FooterThresholdsField
+                          value={footerThresholds}
+                          onSave={onSaveFooterThresholds}
+                        />
+                      )}
+                  </SettingsSection>
+                )}
+                {onSaveStallRules !== undefined && stallRules !== undefined && (
+                  <SettingsSection
+                    heading={t("settings.section.backgroundTasks")}
+                    description={t("settings.section.backgroundTasksDesc")}
+                  >
+                    <StallRulesField
+                      value={stallRules}
+                      onSave={onSaveStallRules}
+                    />
+                  </SettingsSection>
+                )}
+                {onSaveDashboard !== undefined && dashboard !== undefined && (
+                  <SettingsSection
+                    heading={t("settings.section.dashboard")}
+                    description={t("settings.section.dashboardDesc")}
+                  >
+                    <DashboardSettingsField
+                      value={dashboard}
+                      onSave={onSaveDashboard}
+                    />
+                  </SettingsSection>
+                )}
+                {onSaveLiveTerminalMemoryPercent !== undefined &&
+                  liveTerminalMemoryPercent !== undefined && (
+                    <SettingsSection
+                      heading={t("settings.section.memory")}
+                      description={t("settings.section.memoryDesc")}
+                    >
+                      <LiveTerminalMemoryField
+                        value={liveTerminalMemoryPercent}
+                        machineMemoryBytes={machineMemoryBytes}
+                        onSave={onSaveLiveTerminalMemoryPercent}
+                      />
+                    </SettingsSection>
+                  )}
+                {(onCheckForUpdates !== undefined ||
+                  onShowOnboarding !== undefined) && (
+                  <SettingsSection
+                    heading={t("settings.section.other")}
+                    description={t("settings.section.otherDesc")}
+                  >
+                    {onCheckForUpdates !== undefined && (
+                      <SettingsRow
+                        name={t("settings.updateSection")}
+                        hint={t("settings.updateHint")}
+                      >
+                        <div className="settings-update">
+                          <button
+                            type="button"
+                            className="settings-button"
+                            disabled={updateCheck.phase === "checking"}
+                            onClick={runUpdateCheck}
+                          >
+                            {t("settings.checkForUpdates")}
+                          </button>
+                          {updateCheck.phase !== "idle" && (
+                            <span
+                              className="settings-update-status"
+                              aria-live="polite"
+                            >
+                              {updateCheck.phase === "checking" &&
+                                t("settings.updateChecking")}
+                              {updateCheck.phase === "available" &&
+                                t("settings.updateAvailable", {
+                                  version: updateCheck.version ?? "",
+                                })}
+                              {updateCheck.phase === "upToDate" &&
+                                t("settings.updateUpToDate")}
+                              {updateCheck.phase === "error" &&
+                                t("settings.updateError")}
+                            </span>
+                          )}
+                        </div>
+                      </SettingsRow>
+                    )}
+                    {onShowOnboarding !== undefined && (
+                      <SettingsRow name={t("settings.onboardingSection")}>
+                        <button
+                          type="button"
+                          className="settings-button"
+                          onClick={onShowOnboarding}
+                        >
+                          {t("settings.showOnboarding")}
+                        </button>
+                      </SettingsRow>
+                    )}
+                  </SettingsSection>
+                )}
+              </>,
             )}
-          </div>
-          <div
-            className="modal-body scrollbar-persistent"
-            role="tabpanel"
-            id="settings-panel-organizations"
-            aria-labelledby="settings-tab-organizations"
-            hidden={tab !== "organizations"}
-          >
-            {onAddOrg !== undefined && (
-              <div className="settings-field">
-                <span className="settings-label">
-                  {t("settings.orgSection")}
-                </span>
-                <button
-                  type="button"
-                  className="settings-save"
-                  onClick={onAddOrg}
-                >
-                  {t("settings.addOrg")}
-                </button>
-              </div>
+            {panel(
+              "organizations",
+              <>
+                {onAddOrg !== undefined && (
+                  <SettingsSection
+                    heading={t("settings.section.orgs")}
+                    description={t("settings.section.orgsDesc")}
+                  >
+                    <SettingsRow
+                      name={t("settings.addOrgName")}
+                      hint={t("settings.addOrgHint")}
+                    >
+                      <button
+                        type="button"
+                        className="settings-button"
+                        onClick={onAddOrg}
+                      >
+                        {t("settings.addOrg")}
+                      </button>
+                    </SettingsRow>
+                  </SettingsSection>
+                )}
+                {onSaveColor !== undefined &&
+                  onSaveAlias !== undefined &&
+                  orgs !== undefined && (
+                    <SettingsSection
+                      heading={t("settings.section.orgAppearance")}
+                      description={t("settings.section.orgAppearanceDesc")}
+                    >
+                      <OrgAppearanceEditor
+                        orgs={orgs}
+                        colors={orgColors ?? {}}
+                        aliases={orgAliases ?? {}}
+                        onSaveColor={onSaveColor}
+                        onSaveAlias={onSaveAlias}
+                      />
+                    </SettingsSection>
+                  )}
+              </>,
             )}
-            {onSaveColor !== undefined &&
-              onSaveAlias !== undefined &&
-              orgs !== undefined && (
-                <div className="settings-field settings-field-column">
-                  <span className="settings-label">
-                    {t("settings.orgAppearanceLabel")}
-                  </span>
-                  <OrgAppearanceEditor
-                    orgs={orgs}
-                    colors={orgColors ?? {}}
-                    aliases={orgAliases ?? {}}
-                    onSaveColor={onSaveColor}
-                    onSaveAlias={onSaveAlias}
+            {panel(
+              "notifications",
+              onSetNotifications !== undefined &&
+                notificationSettings !== undefined && (
+                  <NotificationSettingsField
+                    value={notificationSettings}
+                    onChange={onSetNotifications}
                   />
-                </div>
+                ),
+            )}
+            {(hasRuntime || hasIntegration) &&
+              panel(
+                "claudeCode",
+                <>
+                  {hasIntegration && (
+                    <SettingsSection
+                      heading={t("settings.section.integration")}
+                    >
+                      <SettingsRow
+                        name={t("settings.hooksIntegration")}
+                        hint={
+                          hooksStatus.statusLineConflict
+                            ? t("settings.hooksConflictHint")
+                            : t("settings.hooksIntegrationHint")
+                        }
+                      >
+                        {({ controlId, hintId }) => (
+                          <Switch
+                            id={controlId}
+                            aria-describedby={hintId}
+                            checked={
+                              hooksStatus.hooksRegistered &&
+                              hooksStatus.statusLineRegistered
+                            }
+                            onChange={(e) =>
+                              onSetHooksRegistered(e.target.checked)
+                            }
+                          />
+                        )}
+                      </SettingsRow>
+                    </SettingsSection>
+                  )}
+                  {hasRuntime && (
+                    <SettingsSection
+                      heading={t("settings.section.cli")}
+                      description={t("settings.section.cliDesc")}
+                    >
+                      <RuntimeInfoView
+                        installs={runtimeInstalls ?? []}
+                        updateStatus={runtimeUpdateStatus ?? null}
+                        onRefresh={onRefreshRuntime}
+                        onUpdate={onUpdateRuntime}
+                      />
+                    </SettingsSection>
+                  )}
+                </>,
               )}
-          </div>
-          <div
-            className="modal-body scrollbar-persistent"
-            role="tabpanel"
-            id="settings-panel-notifications"
-            aria-labelledby="settings-tab-notifications"
-            hidden={tab !== "notifications"}
-          >
-            {onSetNotifications !== undefined &&
-              notificationSettings !== undefined && (
-                <NotificationSettingsField
-                  value={notificationSettings}
-                  onChange={onSetNotifications}
-                />
-              )}
-          </div>
-          {onRefreshRuntime !== undefined && onUpdateRuntime !== undefined && (
-            <div
-              className="modal-body scrollbar-persistent"
-              role="tabpanel"
-              id="settings-panel-claude-code"
-              aria-labelledby="settings-tab-claude-code"
-              hidden={tab !== "claudeCode"}
-            >
-              <RuntimeInfoView
-                installs={runtimeInstalls ?? []}
-                updateStatus={runtimeUpdateStatus ?? null}
-                onRefresh={onRefreshRuntime}
-                onUpdate={onUpdateRuntime}
-              />
-            </div>
-          )}
-          <div
-            className="modal-body scrollbar-persistent"
-            role="tabpanel"
-            id="settings-panel-developer"
-            aria-labelledby="settings-tab-developer"
-            hidden={tab !== "developer"}
-          >
-            {onSetRenderer !== undefined && (
-              <label className="settings-field">
-                <span className="settings-label">{t("settings.renderer")}</span>
-                <select
-                  className="settings-select"
-                  value={renderer ?? DEFAULT_XTERM_RENDERER}
-                  onChange={(e) =>
-                    onSetRenderer(e.target.value === "dom" ? "dom" : "webgl")
-                  }
-                >
-                  <option value="webgl">{t("settings.rendererWebgl")}</option>
-                  <option value="dom">{t("settings.rendererDom")}</option>
-                </select>
-              </label>
-            )}
-            {onOpenDevtools !== undefined && (
-              <button
-                type="button"
-                className="settings-save"
-                onClick={onOpenDevtools}
-              >
-                {t("settings.openDevtools")}
-              </button>
-            )}
-            {onOpenDebugPanel !== undefined && (
-              <button
-                type="button"
-                className="settings-save"
-                onClick={onOpenDebugPanel}
-              >
-                {t("settings.openDebugPanel")}
-              </button>
-            )}
-            <RecordInputField />
-            {onSaveLogFileMaxMb !== undefined && logFileMaxMb !== undefined && (
-              <LogFilesField maxMb={logFileMaxMb} onSave={onSaveLogFileMaxMb} />
+            {panel(
+              "developer",
+              <>
+                {onSetRenderer !== undefined && (
+                  <SettingsSection heading={t("settings.section.terminal")}>
+                    <SettingsRow
+                      name={t("settings.renderer")}
+                      hint={t("settings.rendererHint")}
+                    >
+                      {({ controlId, hintId }) => (
+                        <select
+                          id={controlId}
+                          aria-describedby={hintId}
+                          className="settings-select"
+                          value={renderer ?? DEFAULT_XTERM_RENDERER}
+                          onChange={(e) =>
+                            onSetRenderer(
+                              e.target.value === "dom" ? "dom" : "webgl",
+                            )
+                          }
+                        >
+                          <option value="webgl">
+                            {t("settings.rendererWebgl")}
+                          </option>
+                          <option value="dom">
+                            {t("settings.rendererDom")}
+                          </option>
+                        </select>
+                      )}
+                    </SettingsRow>
+                  </SettingsSection>
+                )}
+                {(onOpenDevtools !== undefined ||
+                  onOpenDebugPanel !== undefined) && (
+                  <SettingsSection heading={t("settings.section.inspect")}>
+                    {onOpenDevtools !== undefined && (
+                      <SettingsRow name={t("settings.devtools")}>
+                        <button
+                          type="button"
+                          className="settings-button"
+                          aria-label={t("settings.openDevtools")}
+                          onClick={onOpenDevtools}
+                        >
+                          {t("settings.open")}
+                        </button>
+                      </SettingsRow>
+                    )}
+                    {onOpenDebugPanel !== undefined && (
+                      <SettingsRow name={t("settings.debugPanel")}>
+                        <button
+                          type="button"
+                          className="settings-button"
+                          aria-label={t("settings.openDebugPanel")}
+                          onClick={onOpenDebugPanel}
+                        >
+                          {t("settings.open")}
+                        </button>
+                      </SettingsRow>
+                    )}
+                  </SettingsSection>
+                )}
+                <SettingsSection heading={t("settings.section.logs")}>
+                  <LogFileRows />
+                  {onSaveLogFileMaxMb !== undefined &&
+                    logFileMaxMb !== undefined && (
+                      <LogFilesField
+                        maxMb={logFileMaxMb}
+                        onSave={onSaveLogFileMaxMb}
+                      />
+                    )}
+                </SettingsSection>
+              </>,
             )}
           </div>
         </div>

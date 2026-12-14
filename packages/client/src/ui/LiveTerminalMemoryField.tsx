@@ -2,9 +2,10 @@ import {
   LIVE_TERMINAL_MEMORY_PERCENT_MAX,
   LIVE_TERMINAL_MEMORY_PERCENT_MIN,
 } from "@zashiki/shared";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { NumberInput, SettingsRow } from "./settings-layout.js";
 import { useUnsavedField } from "./unsaved-changes.js";
 
 const MIB = 1024 * 1024;
@@ -38,7 +39,6 @@ export function LiveTerminalMemoryField({
   onSave,
 }: LiveTerminalMemoryFieldProps) {
   const { t } = useTranslation();
-  const inputId = useId();
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]);
 
@@ -50,45 +50,35 @@ export function LiveTerminalMemoryField({
   });
 
   return (
-    <div className="settings-field settings-field-column live-terminal-memory">
-      <div className="live-terminal-memory-row">
-        <label className="settings-label" htmlFor={inputId}>
-          {t("settings.liveTerminalMemory.label")}
-        </label>
-        <input
-          id={inputId}
-          type="number"
-          className="live-terminal-memory-input"
-          min={LIVE_TERMINAL_MEMORY_PERCENT_MIN}
-          max={LIVE_TERMINAL_MEMORY_PERCENT_MAX}
-          step={1}
-          value={draft}
-          onChange={(e) => {
-            const n = parseWholePercent(e.target.value);
-            if (n !== null) setDraft(n);
-          }}
-        />
-        <span className="live-terminal-memory-unit">%</span>
-      </div>
-      {machineMemoryBytes !== null && (
-        <span className="settings-hint">
-          {t("settings.liveTerminalMemory.amount", {
-            amount: formatMemorySize((machineMemoryBytes * draft) / 100),
-            total: formatMemorySize(machineMemoryBytes),
-          })}
-        </span>
+    <SettingsRow
+      name={t("settings.liveTerminalMemory.label")}
+      hint={t("settings.liveTerminalMemory.hint")}
+    >
+      {({ controlId, hintId }) => (
+        <div className="live-terminal-memory-control">
+          {machineMemoryBytes !== null && (
+            <span className="settings-value-text">
+              {t("settings.liveTerminalMemory.amount", {
+                amount: formatMemorySize((machineMemoryBytes * draft) / 100),
+                total: formatMemorySize(machineMemoryBytes),
+              })}
+            </span>
+          )}
+          <NumberInput
+            id={controlId}
+            aria-describedby={hintId}
+            unit="%"
+            min={LIVE_TERMINAL_MEMORY_PERCENT_MIN}
+            max={LIVE_TERMINAL_MEMORY_PERCENT_MAX}
+            step={1}
+            value={draft}
+            onChange={(e) => {
+              const n = parseWholePercent(e.target.value);
+              if (n !== null) setDraft(n);
+            }}
+          />
+        </div>
       )}
-      <span className="settings-hint">
-        {t("settings.liveTerminalMemory.hint")}
-      </span>
-      <button
-        type="button"
-        className="settings-save"
-        disabled={!dirty}
-        onClick={save}
-      >
-        {t("settings.save")}
-      </button>
-    </div>
+    </SettingsRow>
   );
 }

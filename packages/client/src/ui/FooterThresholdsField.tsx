@@ -2,6 +2,12 @@ import type { FooterBand, FooterThresholds } from "@zashiki/shared";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import {
+  NumberInput,
+  SettingsGroup,
+  SettingsRow,
+  Switch,
+} from "./settings-layout.js";
 import { useUnsavedField } from "./unsaved-changes.js";
 
 type IndicatorKey = keyof FooterThresholds;
@@ -67,9 +73,9 @@ export interface FooterThresholdsFieldProps {
 }
 
 /**
- * Editor for the status-footer severity thresholds: per indicator, per band a show/hide toggle and a
- * numeric boundary. Edits stay local until Save, which pushes the whole object to the server. Disabling
- * a band lets a reading fall through to the next lower enabled band.
+ * Editor for the status-footer severity thresholds: per indicator, per band an on/off switch and a
+ * numeric boundary. Edits stay local until saved from the save bar, which pushes the whole object to the
+ * server. Disabling a band lets a reading fall through to the next lower enabled band.
  */
 export function FooterThresholdsField({
   value,
@@ -89,69 +95,63 @@ export function FooterThresholdsField({
   });
 
   return (
-    <div className="settings-field settings-field-column footer-thresholds">
-      <span className="settings-label">
-        {t("settings.footerThresholds.section")}
-      </span>
-      <span className="settings-hint">
-        {t("settings.footerThresholds.hint")}
-      </span>
-      {INDICATORS.map((ind) => (
-        <fieldset key={ind.key} className="footer-thresholds-group">
-          <legend>{t(`settings.footerThresholds.indicator.${ind.key}`)}</legend>
-          {ind.bands.map((band) => {
-            const b = bandOf(draft, ind.key, band);
-            return (
-              <div key={band} className="footer-thresholds-row">
-                <label className="footer-thresholds-toggle">
-                  <input
-                    type="checkbox"
-                    checked={b.enabled}
-                    onChange={(e) =>
-                      setDraft((d) =>
-                        withBand(d, ind.key, band, {
-                          enabled: e.target.checked,
-                        }),
-                      )
-                    }
-                  />
-                  <span>{t(`settings.footerThresholds.band.${band}`)}</span>
-                </label>
-                <input
-                  type="number"
-                  className="footer-thresholds-value"
-                  min={0}
-                  step={ind.step}
-                  value={b.value / ind.scale}
-                  aria-label={t(
-                    `settings.footerThresholds.indicator.${ind.key}`,
-                  )}
-                  onChange={(e) => {
-                    const shown = Number.parseFloat(e.target.value);
-                    if (!Number.isFinite(shown) || shown < 0) return;
-                    setDraft((d) =>
-                      withBand(d, ind.key, band, {
-                        value: Math.round(shown * ind.scale),
-                      }),
-                    );
-                  }}
-                />
-                <span className="footer-thresholds-unit">
-                  {t(`settings.footerThresholds.unit.${ind.unit}`)}
-                </span>
-              </div>
-            );
-          })}
-        </fieldset>
-      ))}
-      <button
-        type="button"
-        className="settings-save"
-        disabled={!dirty}
-        onClick={() => onSave(draft)}
-      >
-        {t("settings.save")}
-      </button>
-    </div>
+    <SettingsGroup
+      name={t("settings.footerThresholds.group")}
+      hint={t("settings.footerThresholds.groupHint")}
+    >
+      {INDICATORS.map((ind) => {
+        const indicatorName = t(
+          `settings.footerThresholds.indicator.${ind.key}`,
+        );
+        return (
+          <SettingsRow key={ind.key} name={indicatorName}>
+            <div className="footer-thresholds-bands">
+              {ind.bands.map((band) => {
+                const b = bandOf(draft, ind.key, band);
+                const label = `${indicatorName} ${t(`settings.footerThresholds.band.${band}`)}`;
+                return (
+                  <div key={band} className="footer-thresholds-band">
+                    <Switch
+                      aria-label={label}
+                      checked={b.enabled}
+                      onChange={(e) =>
+                        setDraft((d) =>
+                          withBand(d, ind.key, band, {
+                            enabled: e.target.checked,
+                          }),
+                        )
+                      }
+                    />
+                    <span
+                      className={`footer-thresholds-dot is-${band}`}
+                      aria-hidden="true"
+                    />
+                    <span className="footer-thresholds-level">
+                      {t(`settings.footerThresholds.band.${band}`)}
+                    </span>
+                    <NumberInput
+                      unit={t(`settings.footerThresholds.unit.${ind.unit}`)}
+                      min={0}
+                      step={ind.step}
+                      value={b.value / ind.scale}
+                      aria-label={label}
+                      onChange={(e) => {
+                        const shown = Number.parseFloat(e.target.value);
+                        if (!Number.isFinite(shown) || shown < 0) return;
+                        setDraft((d) =>
+                          withBand(d, ind.key, band, {
+                            value: Math.round(shown * ind.scale),
+                          }),
+                        );
+                      }}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          </SettingsRow>
+        );
+      })}
+    </SettingsGroup>
   );
 }
