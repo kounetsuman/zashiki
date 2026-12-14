@@ -49,17 +49,21 @@ export function SettingsSection({
 }
 
 /**
- * One item: the name and an optional hint on the left, the control on the right. When the control is
- * given as a function it receives ids to wire up, and the name becomes the control's `<label>`.
+ * One item: the name and an optional hint on the left, the control on the right. A control given as a
+ * function receives ids to wire up. `nameFor` says what the name names: "control" makes it the
+ * `<label>` of the element given `controlId`; "group" leaves it plain text for a group that points at
+ * `nameId` itself; "none" is for a row whose control carries its own name.
  */
 export function SettingsRow({
   name,
   hint,
+  nameFor = "none",
   className,
   children,
 }: {
   name: ReactNode;
   hint?: ReactNode;
+  nameFor?: "control" | "group" | "none";
   className?: string;
   children?: ReactNode | ((ids: SettingsRowIds) => ReactNode);
 }) {
@@ -71,11 +75,10 @@ export function SettingsRow({
     nameId,
     hintId: hint === undefined ? undefined : hintId,
   };
-  const labelsControl = typeof children === "function";
   return (
     <div className={className ? `settings-row ${className}` : "settings-row"}>
       <div className="settings-row-text">
-        {labelsControl ? (
+        {nameFor === "control" ? (
           <label id={nameId} htmlFor={controlId} className="settings-row-name">
             {name}
           </label>

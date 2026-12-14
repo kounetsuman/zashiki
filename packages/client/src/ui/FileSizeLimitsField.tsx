@@ -67,6 +67,7 @@ export function FileSizeLimitsField({
   return (
     <>
       <SettingsRow
+        nameFor="control"
         name={t("settings.fileSizeLimits.confirm")}
         hint={t("settings.fileSizeLimits.confirmHint")}
       >
@@ -87,6 +88,7 @@ export function FileSizeLimitsField({
         )}
       </SettingsRow>
       <SettingsRow
+        nameFor="control"
         name={t("settings.fileSizeLimits.max")}
         hint={t("settings.fileSizeLimits.maxHint")}
       >

@@ -114,6 +114,35 @@ describe("SettingsModal layout", () => {
     ).toBeTruthy();
   });
 
+  it("points every label at a control that exists", () => {
+    render(
+      <SettingsModal
+        language="ja"
+        onSaveLanguage={noop}
+        onClose={noop}
+        fontSize={13}
+        editor=""
+        onSaveEditor={noop}
+        footerThresholds={DEFAULT_FOOTER_THRESHOLDS}
+        onSaveFooterThresholds={noop}
+        stallRules={DEFAULT_STALL_RULES}
+        onSaveStallRules={noop}
+      />,
+    );
+    const labels = [...document.querySelectorAll("label[for]")];
+    expect(labels.length).toBeGreaterThan(0);
+    for (const label of labels) {
+      const target = label.getAttribute("for") ?? "";
+      expect(
+        document.getElementById(target),
+        label.textContent ?? "",
+      ).not.toBeNull();
+    }
+    expect(
+      screen.getByRole("group", { name: "ターミナルの文字サイズ" }),
+    ).toBeTruthy();
+  });
+
   it("offers one save button, in the save bar, for every draft field", () => {
     render(
       <SettingsModal

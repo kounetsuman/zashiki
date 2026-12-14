@@ -64,7 +64,11 @@ export function StallRulesField({ value, onSave }: StallRulesFieldProps) {
   return (
     <>
       {NUMBER_FIELDS.map(({ key, unit, max }) => (
-        <SettingsRow key={key} name={t(`settings.stallRules.${key}`)}>
+        <SettingsRow
+          nameFor="control"
+          key={key}
+          name={t(`settings.stallRules.${key}`)}
+        >
           {({ controlId }) => (
             <NumberInput
               id={controlId}

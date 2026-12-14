@@ -56,7 +56,7 @@ export function NotificationSettingsField({
   return (
     <>
       <SettingsSection heading={t("settings.section.notificationsGeneral")}>
-        <SettingsRow name={t("settings.notificationsMaster")}>
+        <SettingsRow nameFor="control" name={t("settings.notificationsMaster")}>
           {({ controlId }) => (
             <Switch
               id={controlId}
@@ -68,6 +68,7 @@ export function NotificationSettingsField({
           )}
         </SettingsRow>
         <SettingsRow
+          nameFor="control"
           name={t("settings.notificationsMaxVisibleToasts")}
           hint={t("settings.notificationsMaxVisibleToastsHint")}
         >
