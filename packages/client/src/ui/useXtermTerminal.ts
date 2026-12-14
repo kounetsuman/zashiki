@@ -42,6 +42,7 @@ import {
   shouldSendResize,
   type TerminalSize,
 } from "../lib/terminal-fit.js";
+import { joinedSelectionOf } from "../lib/terminal-hard-wrap.js";
 import {
   copyTextOfSelection,
   linkHandlerOpeningWith,
@@ -106,7 +107,8 @@ export interface XtermTerminalDeps {
   /** The Cockpit Terminal shown, whose scroll position is remembered when switching away from it. */
   cockpitTerminalId: string | null;
   toggleFind(): void;
-  openClipboardEdit(text: string): void;
+  /** `joined` is the selection with Claude Code's wraps joined back, null when there are none. */
+  openClipboardEdit(text: string, joined: string | null): void;
   confirmClaudeExit(key: ExitKey, claudeTerminalId: string): void;
   resetFind(): void;
   setFindResults(results: SearchResults): void;
@@ -587,7 +589,8 @@ export function useXtermTerminal({
         input: sendTyped,
         clipboardEditEnabled: clipboardEditEnabledRef.current,
         toggleFind,
-        openClipboardEdit,
+        openClipboardEdit: (text) =>
+          openClipboardEdit(text, joinedSelectionOf(term, text)),
         holdClaudeExit: (key) => {
           if (switchPreview.blocksInput()) return true;
           const target = claudeTerminalIdRef.current;

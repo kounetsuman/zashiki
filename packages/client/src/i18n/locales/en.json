@@ -46,13 +46,15 @@
   },
   "clipboardEdit": {
     "title": "Edit clipboard",
-    "description": "Copying a one-liner that was hard-wrapped at the terminal width pulls in line breaks. Remove them here and re-copy the text before closing.",
+    "description": "Copying a one-liner that Claude Code wrapped at the terminal width pulls in line breaks. Join wrapped lines puts them back together; check the result, re-copy the text, then close.",
     "indent": {
       "label": "Indent with",
       "spaces": "Spaces",
       "tab": "Tab",
       "width": "Width"
     },
+    "joinWraps": "Join wrapped lines",
+    "unjoinWraps": "Undo join",
     "share": "Share",
     "close": "Close",
     "neverShow": "Don't show this again"
