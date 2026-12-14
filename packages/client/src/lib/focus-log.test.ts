@@ -149,6 +149,11 @@ describe("attachFocusLog", () => {
     const off = recording(() => false);
     plus.focus();
     terminal.focus();
+    plus.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "a", bubbles: true }),
+    );
+    window.dispatchEvent(new FocusEvent("blur"));
+    window.dispatchEvent(new FocusEvent("focus"));
     expect(off.entries).toEqual([]);
     off.detach();
 
