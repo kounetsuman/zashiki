@@ -1,9 +1,13 @@
-/* Three-step type scale so structure is scannable: topic title (.help-topic-title) > h1 > h2 stand
- * out from body by size, weight, and brightness, while paragraphs/lists sit dimmer and lighter. */
+/* Inside a topic (whose title, .modal-section-heading, sits in the left column): h1 > h2 stand out
+ * from body by size, weight, and brightness, while paragraphs/lists sit dimmer and lighter. */
+.help-md > :first-child {
+  margin-top: 0;
+}
+
 .help-md-h1 {
   font-size: 15px;
   font-weight: 700;
-  color: #fff;
+  color: var(--modal-title);
   margin: 18px 0 6px;
 }
 
@@ -17,7 +21,7 @@
 
 .help-md-p {
   margin: 6px 0;
-  color: #c2c2c2;
+  color: var(--modal-text-secondary);
   font-weight: 400;
   line-height: 1.65;
 }
@@ -25,15 +29,16 @@
 .help-md-ul {
   margin: 6px 0;
   padding-left: 18px;
-  color: #c2c2c2;
+  color: var(--modal-text-secondary);
   font-weight: 400;
   line-height: 1.65;
 }
 
 .help-md-pre {
-  background: #1e1e1e;
-  border: 1px solid #333;
-  padding: 6px 8px;
+  background: var(--modal-nav-bg);
+  border: 1px solid var(--modal-border);
+  border-radius: var(--modal-radius);
+  padding: 8px 10px;
   overflow-x: auto;
   white-space: pre;
 }
@@ -42,17 +47,19 @@
 .help-md-pre code {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11px;
+  color: var(--modal-text);
 }
 
 .help-md-code {
-  background: #2a2a2a;
-  padding: 0 3px;
+  background: var(--modal-control-bg);
+  padding: 0 4px;
   border-radius: 3px;
 }
 
+/* Inverted so a match stands out against the grey body and code backgrounds. */
 .help-md-mark {
-  background: var(--modal-accent);
-  color: #0a0a0a;
+  background: var(--modal-primary-bg);
+  color: var(--modal-primary-text);
   border-radius: 2px;
   padding: 0 1px;
 }
