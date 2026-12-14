@@ -1938,7 +1938,7 @@ describe("App welcome onboarding", () => {
     expect(screen.getByRole("dialog", { name: "zashikiの案内" })).toBeTruthy();
     finishTour();
     expect(
-      screen.getByRole("dialog", { name: "Claude Code 連携をセットアップ" }),
+      screen.getByRole("dialog", { name: "Claude Codeとつなぐ" }),
     ).toBeTruthy();
   });
 
@@ -1968,7 +1968,7 @@ describe("App welcome onboarding", () => {
       }),
     );
     expect(
-      screen.queryByRole("dialog", { name: "Claude Code 連携をセットアップ" }),
+      screen.queryByRole("dialog", { name: "Claude Codeとつなぐ" }),
     ).toBeNull();
   });
 
@@ -1976,10 +1976,10 @@ describe("App welcome onboarding", () => {
     const storage = memoryStorage();
     const { control } = renderApp(storage);
     finishTour();
-    fireEvent.click(screen.getByRole("button", { name: "有効化" }));
+    fireEvent.click(screen.getByRole("button", { name: "つなぐ" }));
     expect(control.sent.some((m) => m.t === "hooks.register")).toBe(true);
     expect(
-      screen.queryByRole("dialog", { name: "Claude Code 連携をセットアップ" }),
+      screen.queryByRole("dialog", { name: "Claude Codeとつなぐ" }),
     ).toBeNull();
     expect(storage.getItem(ONBOARDING_SEEN_KEY)).toBe("1");
   });

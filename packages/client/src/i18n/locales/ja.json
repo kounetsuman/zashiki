@@ -721,12 +721,17 @@
     }
   },
   "firstRun": {
-    "title": "Claude Code 連携をセットアップ",
-    "body": "zashiki の hooks と statusLine を ~/.claude/settings.json に登録し、プッシュ通知・状態の即時更新・アカウント使用率フッタを有効にします。冪等で、既存の設定は保持されます。",
-    "preserveNote": "追加されるのは zashiki のエントリのみで、設定からいつでも削除できます。",
-    "statusLineConflict": "既存の statusLine は保持されます（ラップして表示を維持します）。",
-    "enable": "有効化",
-    "notNow": "後で"
+    "title": "Claude Codeとつなぐ",
+    "body": "zashikiの設定を~/.claude/settings.jsonに足します。今ある設定はそのまま残ります。",
+    "addsLabel": "つなぐと使えるもの",
+    "adds": {
+      "notifications": "待ちになった時の通知",
+      "instantStatus": "セッションの状態をすぐ反映",
+      "usageFooter": "アカウントの使用率をフッタに表示"
+    },
+    "statusLineConflict": "既存のstatusLineは保持されます（ラップして表示を維持します）。",
+    "enable": "つなぐ",
+    "notNow": "あとで"
   },
   "onboarding": {
     "title": "zashikiの案内",

@@ -721,12 +721,17 @@
     }
   },
   "firstRun": {
-    "title": "Set up Claude Code integration",
-    "body": "Register zashiki's hooks and statusLine in ~/.claude/settings.json to enable push notifications, instant state refresh, and the account-usage footer. It is idempotent and preserves your existing settings.",
-    "preserveNote": "Only zashiki's entries are added; you can remove them anytime from Settings.",
+    "title": "Connect Claude Code",
+    "body": "zashiki adds its settings to ~/.claude/settings.json. Your existing settings stay.",
+    "addsLabel": "What connecting adds",
+    "adds": {
+      "notifications": "Notifications when a session is waiting",
+      "instantStatus": "Session status updates instantly",
+      "usageFooter": "Account usage in the footer"
+    },
     "statusLineConflict": "Your existing statusLine will be preserved (wrapped so it still renders).",
-    "enable": "Enable",
-    "notNow": "Not now"
+    "enable": "Connect",
+    "notNow": "Later"
   },
   "onboarding": {
     "title": "zashiki tour",
