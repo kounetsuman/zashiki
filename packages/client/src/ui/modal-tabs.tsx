@@ -55,17 +55,20 @@ export function useModalTabs<T extends string>(initial: T): ModalTabsState<T> {
 
 /**
  * The vertical tab list. One background slides to the active tab rather than being redrawn per item;
- * with no active tab (`active` null) it is hidden.
+ * with no active tab (`active` null) it is hidden. Only tabs whose panel is in the DOM point at it
+ * (`aria-controls`): every tab when the panels are kept mounted, otherwise just the active one.
  */
 export function ModalTabNav<T extends string>({
   tabs,
   active,
   idPrefix,
+  panelsKeptMounted = false,
   onSelect,
 }: {
   tabs: readonly ModalTab<T>[];
   active: T | null;
   idPrefix: string;
+  panelsKeptMounted?: boolean;
   onSelect(id: T): void;
 }) {
   const activeIndex = tabs.findIndex((tab) => tab.id === active);
@@ -90,7 +93,11 @@ export function ModalTabNav<T extends string>({
           role="tab"
           id={`${idPrefix}-tab-${tab.id}`}
           aria-selected={tab.id === active}
-          aria-controls={`${idPrefix}-panel-${tab.id}`}
+          aria-controls={
+            panelsKeptMounted || tab.id === active
+              ? `${idPrefix}-panel-${tab.id}`
+              : undefined
+          }
           className={`modal-nav-item${tab.id === active ? " is-active" : ""}`}
           onClick={() => onSelect(tab.id)}
         >
@@ -117,6 +124,7 @@ export function ModalTabPanel<T extends string>({
   keepMounted?: boolean;
   children: ReactNode;
 }) {
+  const titleId = useId();
   const isActive = tab === undefined || tab.state.active === tab.id;
   const isLeaving =
     tab !== undefined && !isActive && tab.state.leaving === tab.id;
@@ -125,7 +133,7 @@ export function ModalTabPanel<T extends string>({
   if (!isActive && !isLeaving && !keepMounted) return null;
   const tabPanelProps =
     tab === undefined
-      ? {}
+      ? { role: "region", "aria-labelledby": titleId }
       : {
           role: "tabpanel",
           id: `${tab.idPrefix}-panel-${tab.id}`,
@@ -139,7 +147,9 @@ export function ModalTabPanel<T extends string>({
       inert={isLeaving}
       hidden={!isActive && !isLeaving}
     >
-      <h3 className="modal-page-title">{title}</h3>
+      <h3 id={titleId} className="modal-page-title">
+        {title}
+      </h3>
       {children}
     </div>
   );

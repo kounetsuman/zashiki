@@ -115,6 +115,50 @@ describe("HelpModal", () => {
     ).toEqual(["false", "false"]);
   });
 
+  it("names the search results page by its title", () => {
+    render(
+      <HelpModal topics={topics} categories={categories} onClose={noop} />,
+    );
+    fireEvent.change(screen.getByLabelText("ヘルプを検索"), {
+      target: { value: "セッション" },
+    });
+    expect(screen.getByRole("region", { name: "検索結果 1 件" })).toBeTruthy();
+  });
+
+  it("points only the active tab at its panel, since only that panel is in the page", () => {
+    render(
+      <HelpModal topics={topics} categories={categories} onClose={noop} />,
+    );
+    const active = screen.getByRole("tab", { name: "設定ファイル" });
+    const controlled = document.getElementById(
+      active.getAttribute("aria-controls") ?? "",
+    );
+    expect(controlled?.getAttribute("role")).toBe("tabpanel");
+    expect(
+      screen.getByRole("tab", { name: "全般" }).hasAttribute("aria-controls"),
+    ).toBe(false);
+  });
+
+  it("falls back to the first category when the selected one is no longer listed", () => {
+    const { rerender } = render(
+      <HelpModal topics={topics} categories={categories} onClose={noop} />,
+    );
+    fireEvent.click(screen.getByRole("tab", { name: "全般" }));
+    rerender(
+      <HelpModal
+        topics={topics}
+        categories={categories.filter((c) => c.id !== "general")}
+        onClose={noop}
+      />,
+    );
+    expect(
+      screen
+        .getByRole("tab", { name: "設定ファイル" })
+        .getAttribute("aria-selected"),
+    ).toBe("true");
+    expect(screen.getByText("repos.conf と org の色")).toBeTruthy();
+  });
+
   it("shows the empty state when nothing matches the search", () => {
     render(
       <HelpModal topics={topics} categories={categories} onClose={noop} />,

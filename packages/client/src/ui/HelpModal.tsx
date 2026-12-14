@@ -67,7 +67,11 @@ export function HelpModal({
     [localizedTopics, categories],
   );
   const tabs = groups.map((g) => ({ id: g.id, label: t(g.titleKey) }));
-  const tabState = useModalTabs<string>(groups[0]?.id ?? "");
+  const selectedTabState = useModalTabs<string>(groups[0]?.id ?? "");
+  // The selected category can drop out when the topics are reloaded (e.g. a language change).
+  const tabState = groups.some((g) => g.id === selectedTabState.active)
+    ? selectedTabState
+    : { ...selectedTabState, active: groups[0]?.id ?? "" };
   const [input, setInput] = useState("");
   const [query, setQuery] = useState("");
   const composing = useRef(false);

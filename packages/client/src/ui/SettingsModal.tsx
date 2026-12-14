@@ -295,6 +295,7 @@ export function SettingsModal({
             tabs={tabs}
             active={tabState.active}
             idPrefix="settings"
+            panelsKeptMounted
             onSelect={(id) => tabState.select(id)}
           />
           <div className="modal-tab-panels">
