@@ -10,6 +10,8 @@ import {
   LiveTerminalMemoryField,
 } from "./LiveTerminalMemoryField.js";
 
+import { SaveBarWrapper } from "./save-bar-wrapper.testing.js";
+
 afterEach(cleanup);
 
 const GIB = 1024 * 1024 * 1024;
@@ -32,6 +34,7 @@ describe("LiveTerminalMemoryField", () => {
         machineMemoryBytes={32 * GIB}
         onSave={vi.fn()}
       />,
+      { wrapper: SaveBarWrapper },
     );
     expect(input().value).toBe("5");
     expect(screen.getByText(/1\.6 GB/).textContent).toContain("32 GB");
@@ -44,6 +47,7 @@ describe("LiveTerminalMemoryField", () => {
         machineMemoryBytes={null}
         onSave={vi.fn()}
       />,
+      { wrapper: SaveBarWrapper },
     );
     expect(screen.queryByText(/GB/)).toBeNull();
   });
@@ -56,6 +60,7 @@ describe("LiveTerminalMemoryField", () => {
         machineMemoryBytes={32 * GIB}
         onSave={onSave}
       />,
+      { wrapper: SaveBarWrapper },
     );
     expect(saveButton().hasAttribute("disabled")).toBe(true);
     fireEvent.change(input(), { target: { value: "10" } });
@@ -71,6 +76,7 @@ describe("LiveTerminalMemoryField", () => {
         machineMemoryBytes={null}
         onSave={vi.fn()}
       />,
+      { wrapper: SaveBarWrapper },
     );
     fireEvent.change(input(), { target: { value: "80" } });
     expect(input().value).toBe("50");
@@ -85,6 +91,7 @@ describe("LiveTerminalMemoryField", () => {
         machineMemoryBytes={null}
         onSave={vi.fn()}
       />,
+      { wrapper: SaveBarWrapper },
     );
     rerender(
       <LiveTerminalMemoryField
@@ -103,7 +110,7 @@ describe("LiveTerminalMemoryField", () => {
       "utf8",
     );
     expect(css).toMatch(
-      /@media \(any-pointer: coarse\) \{\s*\.live-terminal-memory-input \{\s*font-size: 16px;/,
+      /@media \(any-pointer: coarse\) \{\s*\.settings-input,\s*\.settings-select,\s*\.settings-number-input \{\s*font-size: 16px;/,
     );
   });
 });

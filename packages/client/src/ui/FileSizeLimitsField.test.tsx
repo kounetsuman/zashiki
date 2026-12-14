@@ -6,6 +6,7 @@ import { DEFAULT_FILE_SIZE_LIMITS } from "@zashiki/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { FileSizeLimitsField } from "./FileSizeLimitsField.js";
+import { SaveBarWrapper } from "./save-bar-wrapper.testing.js";
 
 afterEach(cleanup);
 
@@ -19,15 +20,17 @@ describe("FileSizeLimitsField", () => {
   it("shows both sizes in MB", () => {
     render(
       <FileSizeLimitsField value={DEFAULT_FILE_SIZE_LIMITS} onSave={vi.fn()} />,
+      { wrapper: SaveBarWrapper },
     );
     expect(confirmInput().value).toBe("20");
     expect(maxInput().value).toBe("200");
   });
 
-  it("keeps Save disabled until an edit, then sends both sizes in bytes", () => {
+  it("keeps the save bar disabled until an edit, then sends both sizes in bytes", () => {
     const onSave = vi.fn();
     render(
       <FileSizeLimitsField value={DEFAULT_FILE_SIZE_LIMITS} onSave={onSave} />,
+      { wrapper: SaveBarWrapper },
     );
     expect(saveButton().hasAttribute("disabled")).toBe(true);
     fireEvent.change(confirmInput(), { target: { value: "50" } });
@@ -42,6 +45,7 @@ describe("FileSizeLimitsField", () => {
   it("holds each size to whole MB within its range", () => {
     render(
       <FileSizeLimitsField value={DEFAULT_FILE_SIZE_LIMITS} onSave={vi.fn()} />,
+      { wrapper: SaveBarWrapper },
     );
     fireEvent.change(maxInput(), { target: { value: "5000" } });
     expect(maxInput().value).toBe("1024");
@@ -55,6 +59,7 @@ describe("FileSizeLimitsField", () => {
     const onSave = vi.fn();
     render(
       <FileSizeLimitsField value={DEFAULT_FILE_SIZE_LIMITS} onSave={onSave} />,
+      { wrapper: SaveBarWrapper },
     );
     for (const typed of ["5", "50", "500"]) {
       fireEvent.change(maxInput(), { target: { value: typed } });
@@ -71,6 +76,7 @@ describe("FileSizeLimitsField", () => {
     const onSave = vi.fn();
     render(
       <FileSizeLimitsField value={DEFAULT_FILE_SIZE_LIMITS} onSave={onSave} />,
+      { wrapper: SaveBarWrapper },
     );
     fireEvent.change(maxInput(), { target: { value: "10" } });
     expect(confirmInput().value).toBe("20");
@@ -85,6 +91,7 @@ describe("FileSizeLimitsField", () => {
   it("follows the saved sizes when they change elsewhere", () => {
     const { rerender } = render(
       <FileSizeLimitsField value={DEFAULT_FILE_SIZE_LIMITS} onSave={vi.fn()} />,
+      { wrapper: SaveBarWrapper },
     );
     rerender(
       <FileSizeLimitsField
@@ -103,7 +110,7 @@ describe("FileSizeLimitsField", () => {
       "utf8",
     );
     expect(css).toMatch(
-      /@media \(any-pointer: coarse\) \{\s*\.file-size-limits-input \{\s*font-size: 16px;/,
+      /@media \(any-pointer: coarse\) \{\s*\.settings-input,\s*\.settings-select,\s*\.settings-number-input \{\s*font-size: 16px;/,
     );
   });
 });

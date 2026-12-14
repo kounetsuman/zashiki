@@ -3,8 +3,10 @@ import {
   resolveOrgColor,
   resolveOrgName,
 } from "@zashiki/shared";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { useTranslation } from "react-i18next";
+
+import { UnsavedField } from "./unsaved-changes.js";
 
 export interface OrgAppearanceEditorProps {
   /** Orgs to list (display order from state.sync). */
@@ -29,10 +31,10 @@ function toHexInputValue(color: string): string {
 
 /**
  * A per-org appearance editor for the SETTINGS → Organizations tab: one row per org with a native color
- * picker (and a reset-to-automatic button) plus an alias field. Both persist on commit — the color on
- * blur (so dragging across the picker does not fire a write per intermediate value), the alias on its
- * Save button — and reset when their field is cleared. The rendered name and swatch follow the stored
- * values, which update via state.sync.
+ * picker (and a reset-to-automatic button while a color is set) plus an alias field. The color persists
+ * on blur (so dragging across the picker does not fire a write per intermediate value); the alias is a
+ * draft saved from the save bar. Clearing either resets it. The rendered name and swatch follow the
+ * stored values, which update via state.sync.
  */
 export function OrgAppearanceEditor({
   orgs,
@@ -47,20 +49,31 @@ export function OrgAppearanceEditor({
 
   if (orgs.length === 0) {
     return (
-      <span className="settings-hint">{t("settings.orgAppearanceEmpty")}</span>
+      <span className="settings-row-hint">
+        {t("settings.orgAppearanceEmpty")}
+      </span>
     );
   }
   return (
-    <ul className="settings-org-appearance">
+    <div className="settings-org-appearance">
+      <span className="settings-column-label">
+        {t("settings.orgColumnOrg")}
+      </span>
+      <span className="settings-column-label">
+        {t("settings.orgColumnColor")}
+      </span>
+      <span className="settings-column-label">
+        {t("settings.orgColumnAlias")}
+      </span>
       {orgs.map((org) => {
         const name = resolveOrgName(org, aliases);
         const storedAlias = aliases[org] ?? "";
         const aliasDraft = aliasDrafts[org] ?? storedAlias;
-        const aliasDirty = aliasDraft.trim() !== storedAlias;
         const storedColor = toHexInputValue(resolveOrgColor(org, colors));
         const colorValue = colorDrafts[org] ?? storedColor;
+        const automatic = colors[org] === undefined;
         return (
-          <li key={org} className="settings-org-appearance-row">
+          <Fragment key={org}>
             <span
               className="settings-org-appearance-name"
               title={name}
@@ -68,28 +81,36 @@ export function OrgAppearanceEditor({
             >
               {name}
             </span>
-            <input
-              type="color"
-              className="settings-org-color"
-              aria-label={t("settings.orgColorLabel", { org: name })}
-              value={colorValue}
-              onChange={(e) =>
-                setColorDrafts((d) => ({ ...d, [org]: e.target.value }))
-              }
-              onBlur={() => {
-                if (colorValue !== storedColor) onSaveColor(org, colorValue);
-              }}
-            />
-            <button
-              type="button"
-              className="settings-org-color-reset"
-              onClick={() => {
-                setColorDrafts(({ [org]: _drop, ...rest }) => rest);
-                onSaveColor(org, "");
-              }}
-            >
-              {t("settings.orgColorReset")}
-            </button>
+            <span className="settings-org-color-cell">
+              <input
+                type="color"
+                className="settings-org-color"
+                aria-label={t("settings.orgColorLabel", { org: name })}
+                value={colorValue}
+                onChange={(e) =>
+                  setColorDrafts((d) => ({ ...d, [org]: e.target.value }))
+                }
+                onBlur={() => {
+                  if (colorValue !== storedColor) onSaveColor(org, colorValue);
+                }}
+              />
+              {automatic ? (
+                <span className="settings-value-text">
+                  {t("settings.orgColorAuto")}
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  className="settings-button-ghost"
+                  onClick={() => {
+                    setColorDrafts(({ [org]: _drop, ...rest }) => rest);
+                    onSaveColor(org, "");
+                  }}
+                >
+                  {t("settings.orgColorReset")}
+                </button>
+              )}
+            </span>
             <input
               type="text"
               className="settings-input settings-org-alias"
@@ -104,17 +125,17 @@ export function OrgAppearanceEditor({
                 setAliasDrafts((d) => ({ ...d, [org]: e.target.value }))
               }
             />
-            <button
-              type="button"
-              className="settings-save"
-              disabled={!aliasDirty}
-              onClick={() => onSaveAlias(org, aliasDraft.trim())}
-            >
-              {t("settings.orgAliasSave")}
-            </button>
-          </li>
+            <UnsavedField
+              id={`org-alias:${org}`}
+              dirty={aliasDraft.trim() !== storedAlias}
+              save={() => onSaveAlias(org, aliasDraft.trim())}
+              discard={() =>
+                setAliasDrafts(({ [org]: _drop, ...rest }) => rest)
+              }
+            />
+          </Fragment>
         );
       })}
-    </ul>
+    </div>
   );
 }

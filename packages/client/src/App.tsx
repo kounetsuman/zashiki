@@ -78,6 +78,7 @@ import {
   pickAndReadFiles,
 } from "./lib/open-file-dialog.js";
 import type { PopOutApi, ScreenPoint } from "./lib/pop-out.js";
+import { createSerialQueue } from "./lib/serial-queue.js";
 import { canOpenDevtools, openDevtools } from "./lib/tauri-devtools.js";
 import type { TerminalSize } from "./lib/terminal-fit.js";
 import { memoDirty } from "./memo/memo-model.js";
@@ -1343,26 +1344,30 @@ export function App({
     [control],
   );
 
+  // Every repos.conf write goes through one queue: the server rewrites the whole file per request, so
+  // two requests in flight at once (e.g. several display names saved together) would drop one.
+  const enqueueReposConfWrite = useMemo(() => createSerialQueue(), []);
+
   // Persist the org display order after a drag reorder; the server reflects it via state.sync.
   const saveOrgOrder = useCallback(
     (nextOrgs: string[]): void => {
-      void reposApi.setOrgOrder(nextOrgs);
+      void enqueueReposConfWrite(() => reposApi.setOrgOrder(nextOrgs));
     },
-    [reposApi],
+    [reposApi, enqueueReposConfWrite],
   );
 
   // Persist an org color / alias over REST; the server reflects it via state.sync (a blank value resets).
   const saveOrgColor = useCallback(
     (org: string, color: string): void => {
-      void reposApi.setColor(org, color);
+      void enqueueReposConfWrite(() => reposApi.setColor(org, color));
     },
-    [reposApi],
+    [reposApi, enqueueReposConfWrite],
   );
   const saveOrgAlias = useCallback(
     (org: string, alias: string): void => {
-      void reposApi.setAlias(org, alias);
+      void enqueueReposConfWrite(() => reposApi.setAlias(org, alias));
     },
-    [reposApi],
+    [reposApi, enqueueReposConfWrite],
   );
 
   // Track the Claude Code integration status the server pushes (on connect and after each change).

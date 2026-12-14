@@ -7,6 +7,7 @@ import {
   MAX_STALL_REPEAT,
   sanitizeStallRules,
 } from "../lib/stall-rules.js";
+import { NumberInput, SettingsRow } from "./settings-layout.js";
 import { useUnsavedField } from "./unsaved-changes.js";
 
 type NumberKey = "launchLimitMin" | "quietLimitMin" | "repeatLimit";
@@ -33,7 +34,7 @@ export interface StallRulesFieldProps {
 
 /**
  * Editor for when a background task counts as stalled: the three limits, plus per-command launch
- * limits matched by "the command contains this text". Edits stay local until Save.
+ * limits matched by "the command contains this text". Edits stay local until saved from the save bar.
  */
 export function StallRulesField({ value, onSave }: StallRulesFieldProps) {
   const { t } = useTranslation();
@@ -61,100 +62,92 @@ export function StallRulesField({ value, onSave }: StallRulesFieldProps) {
     }));
 
   return (
-    <div className="settings-field settings-field-column stall-rules">
-      <span className="settings-label">{t("settings.stallRules.section")}</span>
-      <span className="settings-hint">{t("settings.stallRules.hint")}</span>
+    <>
       {NUMBER_FIELDS.map(({ key, unit, max }) => (
-        <label key={key} className="stall-rules-row">
-          <span className="stall-rules-name">
-            {t(`settings.stallRules.${key}`)}
-          </span>
-          <input
-            type="number"
-            className="stall-rules-input"
-            min={1}
-            max={max}
-            step={1}
-            value={draft[key]}
-            onChange={(e) => {
-              const n = parseWhole(e.target.value, max);
-              if (n !== null) setDraft((d) => ({ ...d, [key]: n }));
-            }}
-          />
-          <span className="stall-rules-unit">
-            {t(`settings.stallRules.unit.${unit}`)}
-          </span>
-        </label>
-      ))}
-      <fieldset className="stall-rules-overrides">
-        <legend>{t("settings.stallRules.overrides")}</legend>
-        {draft.overrides.map((o, i) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: rows have no identity besides their position while being edited
-          <div key={i} className="stall-rules-row">
-            <input
-              type="text"
-              className="stall-rules-input stall-rules-match"
-              aria-label={t("settings.stallRules.match")}
-              placeholder="make ci"
-              value={o.match}
-              onChange={(e) => setOverride(i, { match: e.target.value })}
-            />
-            <input
-              type="number"
-              className="stall-rules-input"
-              aria-label={t("settings.stallRules.launchLimitMin")}
+        <SettingsRow
+          nameFor="control"
+          key={key}
+          name={t(`settings.stallRules.${key}`)}
+        >
+          {({ controlId }) => (
+            <NumberInput
+              id={controlId}
+              unit={t(`settings.stallRules.unit.${unit}`)}
               min={1}
-              max={MAX_STALL_MINUTES}
+              max={max}
               step={1}
-              value={o.launchLimitMin}
+              value={draft[key]}
               onChange={(e) => {
-                const n = parseWhole(e.target.value, MAX_STALL_MINUTES);
-                if (n !== null) setOverride(i, { launchLimitMin: n });
+                const n = parseWhole(e.target.value, max);
+                if (n !== null) setDraft((d) => ({ ...d, [key]: n }));
               }}
             />
-            <span className="stall-rules-unit">
-              {t("settings.stallRules.unit.minutes")}
-            </span>
-            <button
-              type="button"
-              className="stall-rules-remove"
-              aria-label={t("settings.stallRules.remove")}
-              title={t("settings.stallRules.remove")}
-              onClick={() =>
-                setDraft((d) => ({
-                  ...d,
-                  overrides: d.overrides.filter((_, j) => j !== i),
-                }))
-              }
-            >
-              <span className="material-symbols-outlined">close</span>
-            </button>
-          </div>
-        ))}
-        <button
-          type="button"
-          className="stall-rules-add"
-          onClick={() =>
-            setDraft((d) => ({
-              ...d,
-              overrides: [
-                ...d.overrides,
-                { match: "", launchLimitMin: d.launchLimitMin },
-              ],
-            }))
-          }
-        >
-          {t("settings.stallRules.add")}
-        </button>
-      </fieldset>
-      <button
-        type="button"
-        className="settings-save"
-        disabled={!dirty}
-        onClick={save}
+          )}
+        </SettingsRow>
+      ))}
+      <SettingsRow
+        name={t("settings.stallRules.overrides")}
+        hint={t("settings.stallRules.overridesHint")}
       >
-        {t("settings.save")}
-      </button>
-    </div>
+        <div className="stall-rules-overrides">
+          {draft.overrides.map((o, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: rows have no identity besides their position while being edited
+            <div key={i} className="stall-rules-override">
+              <input
+                type="text"
+                className="settings-input stall-rules-match"
+                aria-label={t("settings.stallRules.match")}
+                placeholder="make ci"
+                value={o.match}
+                onChange={(e) => setOverride(i, { match: e.target.value })}
+              />
+              <NumberInput
+                unit={t("settings.stallRules.unit.minutes")}
+                aria-label={t("settings.stallRules.launchLimitMin")}
+                min={1}
+                max={MAX_STALL_MINUTES}
+                step={1}
+                value={o.launchLimitMin}
+                onChange={(e) => {
+                  const n = parseWhole(e.target.value, MAX_STALL_MINUTES);
+                  if (n !== null) setOverride(i, { launchLimitMin: n });
+                }}
+              />
+              <button
+                type="button"
+                className="settings-icon-button"
+                aria-label={t("settings.stallRules.remove")}
+                title={t("settings.stallRules.remove")}
+                onClick={() =>
+                  setDraft((d) => ({
+                    ...d,
+                    overrides: d.overrides.filter((_, j) => j !== i),
+                  }))
+                }
+              >
+                <span className="material-symbols-outlined" aria-hidden="true">
+                  close
+                </span>
+              </button>
+            </div>
+          ))}
+          <button
+            type="button"
+            className="settings-button"
+            onClick={() =>
+              setDraft((d) => ({
+                ...d,
+                overrides: [
+                  ...d.overrides,
+                  { match: "", launchLimitMin: d.launchLimitMin },
+                ],
+              }))
+            }
+          >
+            {t("settings.stallRules.add")}
+          </button>
+        </div>
+      </SettingsRow>
+    </>
   );
 }

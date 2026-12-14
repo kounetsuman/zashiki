@@ -16,9 +16,9 @@ export interface RuntimeInfoViewProps {
 }
 
 /**
- * Read-only list of the Claude Code CLI installations on this machine (the SETTINGS "Claude Code"
- * tab). Marks the active install and offers an in-app Update only for a native active install; other
- * methods show the command to run by hand.
+ * The Claude Code CLI installations on this machine (the SETTINGS "Claude Code" tab), one row each with
+ * an in use / not in use badge. Offers an in-app update only for a native install in use; other methods
+ * show the command to run by hand.
  */
 export function RuntimeInfoView({
   installs,
@@ -31,74 +31,71 @@ export function RuntimeInfoView({
   const updating = updateStatus?.state === "running";
 
   return (
-    <div className="runtime-info">
-      <div className="settings-field">
-        <span className="settings-label">{t("runtime.section")}</span>
-        <span className="settings-hint">{t("runtime.sectionHint")}</span>
-      </div>
+    <>
       {installs.length === 0 ? (
-        <p className="settings-hint">{t("runtime.empty")}</p>
+        <p className="settings-row-hint">{t("runtime.empty")}</p>
       ) : (
         <ul className="runtime-install-list">
           {installs.map((install) => (
-            <li
-              key={install.path}
-              className={`runtime-install${install.isActive ? " is-active" : ""}`}
-            >
-              <div className="runtime-install-head">
-                <span className="runtime-method">
-                  {t(`runtime.method.${install.method}`)}
+            <li key={install.path} className="settings-row runtime-install">
+              <div className="settings-row-text">
+                <span className="runtime-install-head">
+                  <span className="settings-row-name">
+                    {t(`runtime.method.${install.method}`)}
+                  </span>
+                  <span
+                    className={`runtime-badge${install.isActive ? " is-active" : ""}`}
+                  >
+                    {install.isActive
+                      ? t("runtime.active")
+                      : t("runtime.inactive")}
+                  </span>
                 </span>
-                <span
-                  className={`runtime-badge ${install.isActive ? "runtime-badge-active" : "runtime-badge-leftover"}`}
-                >
-                  {install.isActive
-                    ? t("runtime.active")
-                    : t("runtime.leftover")}
-                </span>
-                <span className="runtime-version">
-                  {install.version ?? t("runtime.versionUnknown")}
-                </span>
+                <code className="runtime-path">{install.path}</code>
               </div>
-              <code className="runtime-path">{install.path}</code>
+              <span className="runtime-version">
+                {install.version ?? t("runtime.versionUnknown")}
+              </span>
             </li>
           ))}
         </ul>
       )}
-      <div className="settings-field">
-        <div className="runtime-actions">
-          <button type="button" className="settings-save" onClick={onRefresh}>
-            {t("runtime.refresh")}
+      <div className="runtime-actions">
+        {active?.method === "native" && (
+          <button
+            type="button"
+            className="settings-button"
+            disabled={updating}
+            onClick={onUpdate}
+          >
+            {t("runtime.update")}
           </button>
-          {active?.method === "native" && (
-            <button
-              type="button"
-              className="settings-save"
-              disabled={updating}
-              onClick={onUpdate}
-            >
-              {t("runtime.update")}
-            </button>
-          )}
-        </div>
-        {active !== undefined && active.method !== "native" && (
-          <span className="settings-hint">
-            {t(
-              `runtime.manualUpdate.${active.method === "volta" ? "npm_global" : active.method}`,
-            )}
-          </span>
         )}
-        {updateStatus !== null && (
-          <span className="settings-update-status" aria-live="polite">
-            {updateStatus.state === "running" && t("runtime.updateRunning")}
-            {updateStatus.state === "done" && t("runtime.updateDone")}
-            {updateStatus.state === "unsupported" &&
-              t("runtime.updateUnsupported")}
-            {updateStatus.state === "failed" &&
-              t("runtime.updateFailed", { detail: updateStatus.detail ?? "" })}
-          </span>
-        )}
+        <button
+          type="button"
+          className="settings-button-ghost"
+          onClick={onRefresh}
+        >
+          {t("runtime.refresh")}
+        </button>
       </div>
-    </div>
+      {active !== undefined && active.method !== "native" && (
+        <span className="settings-row-hint">
+          {t(
+            `runtime.manualUpdate.${active.method === "volta" ? "npm_global" : active.method}`,
+          )}
+        </span>
+      )}
+      {updateStatus !== null && (
+        <span className="settings-update-status" aria-live="polite">
+          {updateStatus.state === "running" && t("runtime.updateRunning")}
+          {updateStatus.state === "done" && t("runtime.updateDone")}
+          {updateStatus.state === "unsupported" &&
+            t("runtime.updateUnsupported")}
+          {updateStatus.state === "failed" &&
+            t("runtime.updateFailed", { detail: updateStatus.detail ?? "" })}
+        </span>
+      )}
+    </>
   );
 }

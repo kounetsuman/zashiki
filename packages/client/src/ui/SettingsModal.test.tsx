@@ -1,14 +1,20 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import {
+  act,
   cleanup,
   fireEvent,
   render,
   screen,
-  within,
 } from "@testing-library/react";
 import {
+  DEFAULT_DASHBOARD_SETTINGS,
+  DEFAULT_FILE_SIZE_LIMITS,
   DEFAULT_FOOTER_THRESHOLDS,
   DEFAULT_NOTIFICATION_SETTINGS,
+  DEFAULT_STALL_RULES,
   type UpdateCheckResultMessage,
 } from "@zashiki/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -20,13 +26,13 @@ afterEach(cleanup);
 const noop = () => {};
 
 describe("SettingsModal shell", () => {
-  it("renders a dialog with General and Development tabs, General active by default", () => {
+  it("renders a dialog with General and Developer tabs, General active by default", () => {
     render(
       <SettingsModal language="ja" onSaveLanguage={noop} onClose={noop} />,
     );
     expect(screen.getByRole("dialog", { name: "設定" })).toBeTruthy();
     const general = screen.getByRole("tab", { name: "一般" });
-    const developer = screen.getByRole("tab", { name: "開発モード" });
+    const developer = screen.getByRole("tab", { name: "開発者向け" });
     expect(general.getAttribute("aria-selected")).toBe("true");
     expect(developer.getAttribute("aria-selected")).toBe("false");
   });
@@ -70,14 +76,14 @@ describe("SettingsModal shell", () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
-  it("keeps an unsaved language draft when switching to Development and back", () => {
+  it("keeps an unsaved language draft when switching to Developer and back", () => {
     render(
       <SettingsModal language="ja" onSaveLanguage={noop} onClose={noop} />,
     );
     fireEvent.change(screen.getByLabelText("表示言語"), {
       target: { value: "en" },
     });
-    fireEvent.click(screen.getByRole("tab", { name: "開発モード" }));
+    fireEvent.click(screen.getByRole("tab", { name: "開発者向け" }));
     fireEvent.click(screen.getByRole("tab", { name: "一般" }));
     const select = screen.getByLabelText("表示言語") as HTMLSelectElement;
     expect(select.value).toBe("en");
@@ -85,6 +91,119 @@ describe("SettingsModal shell", () => {
       (screen.getByRole("button", { name: "保存" }) as HTMLButtonElement)
         .disabled,
     ).toBe(false);
+  });
+});
+
+describe("SettingsModal layout", () => {
+  it("names the tabs General / Organizations / Notifications / Developer and titles each panel with its tab", () => {
+    render(
+      <SettingsModal language="ja" onSaveLanguage={noop} onClose={noop} />,
+    );
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+      "一般",
+      "組織",
+      "通知",
+      "開発者向け",
+    ]);
+    expect(
+      screen.getByRole("heading", { name: "一般", level: 3 }),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "通知" }));
+    expect(
+      screen.getByRole("heading", { name: "通知", level: 3 }),
+    ).toBeTruthy();
+  });
+
+  it("points every label at a control that exists", () => {
+    render(
+      <SettingsModal
+        language="ja"
+        onSaveLanguage={noop}
+        onClose={noop}
+        fontSize={13}
+        editor=""
+        onSaveEditor={noop}
+        footerThresholds={DEFAULT_FOOTER_THRESHOLDS}
+        onSaveFooterThresholds={noop}
+        stallRules={DEFAULT_STALL_RULES}
+        onSaveStallRules={noop}
+      />,
+    );
+    const labels = [...document.querySelectorAll("label[for]")];
+    expect(labels.length).toBeGreaterThan(0);
+    for (const label of labels) {
+      const target = label.getAttribute("for") ?? "";
+      expect(
+        document.getElementById(target),
+        label.textContent ?? "",
+      ).not.toBeNull();
+    }
+    expect(
+      screen.getByRole("group", { name: "ターミナルの文字サイズ" }),
+    ).toBeTruthy();
+  });
+
+  it("offers one save button, in the save bar, for every draft field", () => {
+    render(
+      <SettingsModal
+        language="ja"
+        onSaveLanguage={noop}
+        onClose={noop}
+        editor=""
+        onSaveEditor={noop}
+        fileSizeLimits={DEFAULT_FILE_SIZE_LIMITS}
+        onSaveFileSizeLimits={noop}
+        footerThresholds={DEFAULT_FOOTER_THRESHOLDS}
+        onSaveFooterThresholds={noop}
+        stallRules={DEFAULT_STALL_RULES}
+        onSaveStallRules={noop}
+        dashboard={DEFAULT_DASHBOARD_SETTINGS}
+        onSaveDashboard={noop}
+        liveTerminalMemoryPercent={5}
+        onSaveLiveTerminalMemoryPercent={noop}
+      />,
+    );
+    expect(screen.getAllByRole("button", { name: "保存" })).toHaveLength(1);
+    expect(screen.getByRole("status").textContent).not.toContain(
+      "保存していない変更",
+    );
+  });
+});
+
+describe("SettingsModal tab switch motion", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("keeps the fading-out panel inert and unclickable until it is hidden", () => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      "matchMedia",
+      (query: string) => ({ matches: false, media: query }) as MediaQueryList,
+    );
+    render(
+      <SettingsModal language="ja" onSaveLanguage={noop} onClose={noop} />,
+    );
+    const general = document.getElementById(
+      "settings-panel-general",
+    ) as HTMLElement;
+    fireEvent.click(screen.getByRole("tab", { name: "組織" }));
+    expect(general.hidden).toBe(false);
+    expect(general.classList.contains("is-leaving")).toBe(true);
+    expect(general.hasAttribute("inert")).toBe(true);
+
+    act(() => vi.advanceTimersByTime(200));
+    expect(general.hidden).toBe(true);
+    expect(general.hasAttribute("inert")).toBe(false);
+
+    const css = readFileSync(
+      join(import.meta.dirname, "SettingsModal.css"),
+      "utf8",
+    );
+    expect(/\.settings-panel\.is-leaving \{([^}]*)\}/.exec(css)?.[1]).toMatch(
+      /pointer-events: none;/,
+    );
   });
 });
 
@@ -138,14 +257,14 @@ describe("SettingsModal General tab", () => {
         onClose={noop}
       />,
     );
-    expect(screen.queryByText("編集が保存されていません")).toBeNull();
+    expect(screen.queryByText("保存していない変更があります")).toBeNull();
 
     fireEvent.change(screen.getByLabelText("表示言語"), {
       target: { value: "en" },
     });
-    expect(screen.getByText("編集が保存されていません")).toBeTruthy();
+    expect(screen.getByText("保存していない変更があります")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "すべて保存" }));
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
     expect(onSaveLanguage).toHaveBeenCalledWith("en");
   });
 
@@ -155,11 +274,18 @@ describe("SettingsModal General tab", () => {
     );
     const select = screen.getByLabelText("表示言語") as HTMLSelectElement;
     fireEvent.change(select, { target: { value: "en" } });
-    expect(screen.getByText("編集が保存されていません")).toBeTruthy();
+    expect(screen.getByText("保存していない変更があります")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "破棄" }));
     expect(select.value).toBe("ja");
-    expect(screen.queryByText("編集が保存されていません")).toBeNull();
+    expect(screen.queryByText("保存していない変更があります")).toBeNull();
+  });
+
+  it("keeps no per-field save button for the language", () => {
+    render(
+      <SettingsModal language="ja" onSaveLanguage={noop} onClose={noop} />,
+    );
+    expect(screen.getAllByRole("button", { name: "保存" })).toHaveLength(1);
   });
 
   it("does not render the font-size controls when fontSize is omitted", () => {
@@ -187,7 +313,7 @@ describe("SettingsModal General tab", () => {
     expect(screen.getByText("13px")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "文字を大きく" }));
     fireEvent.click(screen.getByRole("button", { name: "文字を小さく" }));
-    fireEvent.click(screen.getByRole("button", { name: "リセット" }));
+    fireEvent.click(screen.getByRole("button", { name: "既定に戻す" }));
     expect(onIncreaseFontSize).toHaveBeenCalledTimes(1);
     expect(onDecreaseFontSize).toHaveBeenCalledTimes(1);
     expect(onResetFontSize).toHaveBeenCalledTimes(1);
@@ -231,7 +357,7 @@ describe("SettingsModal General tab", () => {
       />,
     );
     expect(
-      (screen.getByRole("button", { name: "リセット" }) as HTMLButtonElement)
+      (screen.getByRole("button", { name: "既定に戻す" }) as HTMLButtonElement)
         .disabled,
     ).toBe(true);
   });
@@ -254,7 +380,7 @@ describe("SettingsModal General tab", () => {
     render(
       <SettingsModal language="ja" onSaveLanguage={noop} onClose={noop} />,
     );
-    expect(screen.queryByText("コピー時にクリップボード編集を表示")).toBeNull();
+    expect(screen.queryByText("複数行のコピーで編集画面を出す")).toBeNull();
   });
 
   it("reflects and toggles the clipboard-edit setting", () => {
@@ -268,8 +394,8 @@ describe("SettingsModal General tab", () => {
         onSetClipboardEditModal={onSetClipboardEditModal}
       />,
     );
-    const box = screen.getByRole("checkbox", {
-      name: "コピー時にクリップボード編集を表示",
+    const box = screen.getByRole("switch", {
+      name: "複数行のコピーで編集画面を出す",
     }) as HTMLInputElement;
     expect(box.checked).toBe(true);
     fireEvent.click(box);
@@ -280,10 +406,10 @@ describe("SettingsModal General tab", () => {
     render(
       <SettingsModal language="ja" onSaveLanguage={noop} onClose={noop} />,
     );
-    expect(screen.queryByText("外部エディタコマンド")).toBeNull();
+    expect(screen.queryByText("起動コマンド")).toBeNull();
   });
 
-  it("reflects the current editor command and disables Save until it changes", () => {
+  it("reflects the current editor command and saves an edit from the save bar", () => {
     const onSaveEditor = vi.fn();
     render(
       <SettingsModal
@@ -295,11 +421,10 @@ describe("SettingsModal General tab", () => {
       />,
     );
     const input = screen.getByRole("textbox", {
-      name: "外部エディタコマンド",
+      name: "起動コマンド",
     }) as HTMLInputElement;
     expect(input.value).toBe("cursor -g");
-    const field = input.closest("div.settings-field") as HTMLElement;
-    const save = within(field).getByRole("button", {
+    const save = screen.getByRole("button", {
       name: "保存",
     }) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
@@ -315,9 +440,7 @@ describe("SettingsModal General tab", () => {
     const { rerender } = render(
       <SettingsModal language="ja" onSaveLanguage={noop} onClose={noop} />,
     );
-    expect(
-      screen.queryByRole("button", { name: "案内をもう一度見る" }),
-    ).toBeNull();
+    expect(screen.queryByRole("button", { name: "もう一度見る" })).toBeNull();
     rerender(
       <SettingsModal
         language="ja"
@@ -326,7 +449,7 @@ describe("SettingsModal General tab", () => {
         onShowOnboarding={onShowOnboarding}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "案内をもう一度見る" }));
+    fireEvent.click(screen.getByRole("button", { name: "もう一度見る" }));
     expect(onShowOnboarding).toHaveBeenCalledOnce();
   });
 
@@ -334,9 +457,7 @@ describe("SettingsModal General tab", () => {
     render(
       <SettingsModal language="ja" onSaveLanguage={noop} onClose={noop} />,
     );
-    expect(
-      screen.queryByRole("button", { name: "アップデートを確認" }),
-    ).toBeNull();
+    expect(screen.queryByRole("button", { name: "確認する" })).toBeNull();
   });
 
   it("runs the check and shows the newer version when one is available", async () => {
@@ -353,7 +474,7 @@ describe("SettingsModal General tab", () => {
         onCheckForUpdates={onCheckForUpdates}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "アップデートを確認" }));
+    fireEvent.click(screen.getByRole("button", { name: "確認する" }));
     expect(onCheckForUpdates).toHaveBeenCalledOnce();
     expect(
       await screen.findByText("バージョン 0.2.0 が利用できます。"),
@@ -373,7 +494,7 @@ describe("SettingsModal General tab", () => {
         } satisfies UpdateCheckResultMessage)}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "アップデートを確認" }));
+    fireEvent.click(screen.getByRole("button", { name: "確認する" }));
     expect(await screen.findByText("最新バージョンです。")).toBeTruthy();
   });
 
@@ -386,7 +507,7 @@ describe("SettingsModal General tab", () => {
         onCheckForUpdates={vi.fn().mockRejectedValue(new Error("offline"))}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "アップデートを確認" }));
+    fireEvent.click(screen.getByRole("button", { name: "確認する" }));
     expect(
       await screen.findByText("アップデートを確認できませんでした。"),
     ).toBeTruthy();
@@ -397,7 +518,7 @@ describe("SettingsModal General tab", () => {
     const { rerender } = render(
       <SettingsModal language="ja" onSaveLanguage={noop} onClose={noop} />,
     );
-    const label = "バックグラウンドのターミナルに使うメモリ";
+    const label = "裏で残しておくターミナルの割合";
     expect(screen.queryByLabelText(label)).toBeNull();
     rerender(
       <SettingsModal
@@ -411,10 +532,9 @@ describe("SettingsModal General tab", () => {
     );
     const field = screen.getByLabelText(label) as HTMLInputElement;
     expect(field.value).toBe("5");
-    expect(screen.getByText("このMacのメモリ16 GBのうち約819 MB")).toBeTruthy();
+    expect(screen.getByText("約819 MB / 16 GB")).toBeTruthy();
     fireEvent.change(field, { target: { value: "25" } });
-    const section = field.closest(".live-terminal-memory") as HTMLElement;
-    fireEvent.click(within(section).getByRole("button", { name: "保存" }));
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
     expect(onSave).toHaveBeenCalledWith(25);
   });
 });
@@ -429,7 +549,7 @@ describe("SettingsModal Organizations tab", () => {
       <SettingsModal language="ja" onSaveLanguage={noop} onClose={noop} />,
     );
     openOrganizations();
-    expect(screen.queryByRole("button", { name: "組織を追加" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "追加する" })).toBeNull();
     rerender(
       <SettingsModal
         language="ja"
@@ -438,7 +558,7 @@ describe("SettingsModal Organizations tab", () => {
         onAddOrg={onAddOrg}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "組織を追加" }));
+    fireEvent.click(screen.getByRole("button", { name: "追加する" }));
     expect(onAddOrg).toHaveBeenCalled();
   });
 
@@ -485,7 +605,7 @@ describe("SettingsModal Organizations tab", () => {
     expect(screen.getByLabelText("Frontend の色")).toBeTruthy();
   });
 
-  it("saves an alias only after it changes from the stored value", () => {
+  it("saves an alias from the save bar only after it changes from the stored value", () => {
     const onSaveAlias = vi.fn();
     render(
       <SettingsModal
@@ -504,7 +624,7 @@ describe("SettingsModal Organizations tab", () => {
     ) as HTMLInputElement;
     expect(aliasField.value).toBe("Frontend");
     const save = screen.getByRole("button", {
-      name: "表示名を保存",
+      name: "保存",
     }) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
 
@@ -515,20 +635,20 @@ describe("SettingsModal Organizations tab", () => {
   });
 });
 
-describe("SettingsModal Development tab", () => {
+describe("SettingsModal Developer tab", () => {
   const openDeveloper = () =>
-    fireEvent.click(screen.getByRole("tab", { name: "開発モード" }));
+    fireEvent.click(screen.getByRole("tab", { name: "開発者向け" }));
 
-  it("keeps the Development tab available even without renderer wiring", () => {
+  it("keeps the Developer tab available even without renderer wiring", () => {
     render(
       <SettingsModal language="ja" onSaveLanguage={noop} onClose={noop} />,
     );
     openDeveloper();
-    expect(screen.getByRole("tab", { name: "開発モード" })).toBeTruthy();
-    expect(screen.queryByLabelText("ターミナルレンダラ")).toBeNull();
+    expect(screen.getByRole("tab", { name: "開発者向け" })).toBeTruthy();
+    expect(screen.queryByLabelText("描画方式")).toBeNull();
   });
 
-  it("switches the renderer via the Development tab dropdown", () => {
+  it("switches the renderer via the Developer tab dropdown", () => {
     const onSetRenderer = vi.fn();
     render(
       <SettingsModal
@@ -540,9 +660,7 @@ describe("SettingsModal Development tab", () => {
       />,
     );
     openDeveloper();
-    const select = screen.getByLabelText(
-      "ターミナルレンダラ",
-    ) as HTMLSelectElement;
+    const select = screen.getByLabelText("描画方式") as HTMLSelectElement;
     expect(select.value).toBe("webgl");
     fireEvent.change(select, { target: { value: "dom" } });
     expect(onSetRenderer).toHaveBeenCalledWith("dom");
@@ -561,7 +679,7 @@ describe("SettingsModal Development tab", () => {
     );
     openDeveloper();
     expect(
-      screen.queryByRole("button", { name: "DevTools を開く" }),
+      screen.queryByRole("button", { name: "WebViewの開発者ツールを開く" }),
     ).toBeNull();
     rerender(
       <SettingsModal
@@ -573,7 +691,9 @@ describe("SettingsModal Development tab", () => {
         onOpenDevtools={onOpenDevtools}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "DevTools を開く" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "WebViewの開発者ツールを開く" }),
+    );
     expect(onOpenDevtools).toHaveBeenCalledOnce();
   });
 
@@ -608,9 +728,27 @@ describe("SettingsModal Claude Code integration", () => {
     render(
       <SettingsModal language="ja" onSaveLanguage={noop} onClose={noop} />,
     );
+    expect(screen.queryByText("Claude Codeと連携")).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Claude Code" })).toBeNull();
+  });
+
+  it("puts the integration switch on the Claude Code tab, not on General", () => {
+    render(
+      <SettingsModal
+        language="ja"
+        onSaveLanguage={noop}
+        onClose={noop}
+        hooksStatus={status}
+        onSetHooksRegistered={noop}
+      />,
+    );
     expect(
-      screen.queryByText("Claude Code 連携（通知・使用率フッタ）"),
+      screen.queryByRole("switch", { name: "Claude Codeと連携" }),
     ).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: "Claude Code" }));
+    expect(
+      screen.getByRole("switch", { name: "Claude Codeと連携" }),
+    ).toBeTruthy();
   });
 
   it("reflects fully-registered as checked and toggles register on/off", () => {
@@ -624,8 +762,9 @@ describe("SettingsModal Claude Code integration", () => {
         onSetHooksRegistered={onSet}
       />,
     );
-    const toggle = screen.getByRole("checkbox", {
-      name: "Claude Code 連携（通知・使用率フッタ）",
+    fireEvent.click(screen.getByRole("tab", { name: "Claude Code" }));
+    const toggle = screen.getByRole("switch", {
+      name: "Claude Codeと連携",
     }) as HTMLInputElement;
     expect(toggle.checked).toBe(false);
     fireEvent.click(toggle);
@@ -646,8 +785,8 @@ describe("SettingsModal Claude Code integration", () => {
     );
     expect(
       (
-        screen.getByRole("checkbox", {
-          name: "Claude Code 連携（通知・使用率フッタ）",
+        screen.getByRole("switch", {
+          name: "Claude Codeと連携",
         }) as HTMLInputElement
       ).checked,
     ).toBe(true);
@@ -665,7 +804,7 @@ describe("SettingsModal Claude Code integration", () => {
     );
     expect(
       screen.getByText(
-        "既存の statusLine があります。有効化すると、それをラップして zashiki と併存させます。",
+        "すでにstatusLineがあります。オンにすると、それも残したまま登録します。",
       ),
     ).toBeTruthy();
   });
@@ -674,7 +813,7 @@ describe("SettingsModal Claude Code integration", () => {
     const { rerender } = render(
       <SettingsModal language="ja" onSaveLanguage={noop} onClose={noop} />,
     );
-    expect(screen.queryByText("フッタの色分け閾値")).toBeNull();
+    expect(screen.queryByText("色が変わる値")).toBeNull();
 
     rerender(
       <SettingsModal
@@ -685,14 +824,14 @@ describe("SettingsModal Claude Code integration", () => {
         onSaveFooterThresholds={noop}
       />,
     );
-    expect(screen.getByText("フッタの色分け閾値")).toBeTruthy();
+    expect(screen.getByText("色が変わる値")).toBeTruthy();
   });
 
   it("shows the notifications section only when its handler is wired", () => {
     const { rerender } = render(
       <SettingsModal language="ja" onSaveLanguage={noop} onClose={noop} />,
     );
-    expect(screen.queryByLabelText("通知を有効にする")).toBeNull();
+    expect(screen.queryByLabelText("通知を表示")).toBeNull();
 
     rerender(
       <SettingsModal
@@ -703,9 +842,9 @@ describe("SettingsModal Claude Code integration", () => {
         onSetNotifications={noop}
       />,
     );
-    expect(screen.getByLabelText("通知を有効にする")).toBeTruthy();
-    expect(screen.getByLabelText("サブエージェント開始 — 通知")).toBeTruthy();
-    expect(screen.getByLabelText("サブエージェント開始 — 音")).toBeTruthy();
+    expect(screen.getByLabelText("通知を表示")).toBeTruthy();
+    expect(screen.getByLabelText("サブエージェントの開始 — 通知")).toBeTruthy();
+    expect(screen.getByLabelText("サブエージェントの開始 — 音")).toBeTruthy();
   });
 
   it("toggling a category's show/sound persists the whole settings object", () => {
@@ -719,7 +858,7 @@ describe("SettingsModal Claude Code integration", () => {
         onSetNotifications={onSetNotifications}
       />,
     );
-    fireEvent.click(screen.getByLabelText("サブエージェント開始 — 音"));
+    fireEvent.click(screen.getByLabelText("サブエージェントの開始 — 音"));
     expect(onSetNotifications).toHaveBeenCalledWith({
       ...DEFAULT_NOTIFICATION_SETTINGS,
       categories: {
@@ -769,7 +908,7 @@ describe("SettingsModal Claude Code integration", () => {
         onSetNotifications={onSetNotifications}
       />,
     );
-    fireEvent.click(screen.getByLabelText("通知を有効にする"));
+    fireEvent.click(screen.getByLabelText("通知を表示"));
     expect(onSetNotifications).toHaveBeenCalledWith({
       ...DEFAULT_NOTIFICATION_SETTINGS,
       enabled: false,

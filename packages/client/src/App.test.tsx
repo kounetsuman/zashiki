@@ -392,12 +392,56 @@ describe("App", () => {
     fireEvent.change(screen.getByLabelText("表示言語"), {
       target: { value: "en" },
     });
-    // The editor field has its own "保存" button; the language Save is the first in document order.
-    const [languageSave] = screen.getAllByRole("button", { name: "保存" });
-    if (!languageSave) throw new Error("language save button missing");
-    fireEvent.click(languageSave);
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
     expect(control.sent).toContainEqual({ t: "config.update", language: "en" });
     expect(i18n.language).toBe("en");
+  });
+
+  it("saving several org display names at once sends them to the server one at a time", async () => {
+    const control = createFakeAppControl();
+    const { session } = fakeAppSession();
+    const pending: (() => void)[] = [];
+    const setAlias = vi.fn(
+      () => new Promise<void>((resolve) => pending.push(resolve)),
+    );
+    render(
+      <App
+        control={control}
+        session={session}
+        gitApi={fakeGitApi}
+        fsApi={fakeFsApi}
+        filesApi={fakeFilesApi}
+        filesListApi={fakeFilesListApi}
+        reposApi={{ ...fakeReposApi, setAlias }}
+      />,
+    );
+    act(() =>
+      control.emit({
+        t: "state.sync",
+        cockpitTerminals: [],
+        orgs: ["kilo", "delta"],
+        orgColors: {},
+        orgAliases: {},
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "設定" }));
+    fireEvent.click(screen.getByRole("tab", { name: "組織" }));
+    fireEvent.change(screen.getByLabelText("kilo の表示名"), {
+      target: { value: "K" },
+    });
+    fireEvent.change(screen.getByLabelText("delta の表示名"), {
+      target: { value: "D" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+
+    await act(async () => {});
+    expect(setAlias).toHaveBeenCalledTimes(1);
+    await act(async () => pending[0]?.());
+    expect(setAlias).toHaveBeenCalledTimes(2);
+    expect(setAlias.mock.calls.map((call) => call)).toEqual([
+      ["kilo", "K"],
+      ["delta", "D"],
+    ]);
   });
 
   it("on state.sync, renders cockpitTerminals grouped by org in the session list view", () => {
@@ -1761,7 +1805,7 @@ describe("App", () => {
     expect(screen.getByText(/接続に問題があります/)).toBeTruthy();
   });
 
-  it("opens the debug panel from the Settings developer mode", () => {
+  it("opens the debug panel from the Settings Developer tab", () => {
     const control = createFakeAppControl();
     const { session } = fakeAppSession();
     render(
@@ -1778,7 +1822,7 @@ describe("App", () => {
     );
     expect(screen.queryByRole("region", { name: "デバッグ情報" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "設定" }));
-    fireEvent.click(screen.getByRole("tab", { name: "開発モード" }));
+    fireEvent.click(screen.getByRole("tab", { name: "開発者向け" }));
     fireEvent.click(
       screen.getByRole("button", { name: "デバッグパネルを開く" }),
     );
@@ -1959,7 +2003,7 @@ describe("App welcome onboarding", () => {
         new KeyboardEvent("keydown", { key: "s", ctrlKey: true, altKey: true }),
       ),
     );
-    fireEvent.click(screen.getByRole("button", { name: "案内をもう一度見る" }));
+    fireEvent.click(screen.getByRole("button", { name: "もう一度見る" }));
     expect(
       screen.getByRole("dialog", { name: "zashiki へようこそ" }),
     ).toBeTruthy();

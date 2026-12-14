@@ -15,7 +15,7 @@ function memoTab(page: Page) {
 
 async function setMemoEnabled(page: Page, enabled: boolean): Promise<void> {
   await page.getByRole("button", { name: "Settings" }).click();
-  await page.getByLabel("Show the Memo tab").setChecked(enabled);
+  await page.getByLabel("Memo tab", { exact: true }).setChecked(enabled);
   await page.keyboard.press("Escape");
 }
 
