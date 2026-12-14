@@ -312,6 +312,7 @@ export function SettingsModal({
         id={`settings-panel-${id}`}
         aria-labelledby={`settings-tab-${id}`}
         aria-hidden={isLeaving ? true : undefined}
+        inert={isLeaving}
         hidden={id !== tab && !isLeaving}
       >
         <SettingsPage title={label}>{content}</SettingsPage>

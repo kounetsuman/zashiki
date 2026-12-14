@@ -102,6 +102,7 @@
 }
 
 .settings-panel.is-leaving {
+  pointer-events: none;
   animation: settings-panel-out 100ms ease-out forwards;
 }
 

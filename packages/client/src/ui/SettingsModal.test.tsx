@@ -1,5 +1,14 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import {
   DEFAULT_DASHBOARD_SETTINGS,
   DEFAULT_FILE_SIZE_LIMITS,
@@ -128,6 +137,43 @@ describe("SettingsModal layout", () => {
     expect(screen.getAllByRole("button", { name: "保存" })).toHaveLength(1);
     expect(screen.getByRole("status").textContent).not.toContain(
       "保存されていません",
+    );
+  });
+});
+
+describe("SettingsModal tab switch motion", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("keeps the fading-out panel inert and unclickable until it is hidden", () => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      "matchMedia",
+      (query: string) => ({ matches: false, media: query }) as MediaQueryList,
+    );
+    render(
+      <SettingsModal language="ja" onSaveLanguage={noop} onClose={noop} />,
+    );
+    const general = document.getElementById(
+      "settings-panel-general",
+    ) as HTMLElement;
+    fireEvent.click(screen.getByRole("tab", { name: "組織" }));
+    expect(general.hidden).toBe(false);
+    expect(general.classList.contains("is-leaving")).toBe(true);
+    expect(general.hasAttribute("inert")).toBe(true);
+
+    act(() => vi.advanceTimersByTime(200));
+    expect(general.hidden).toBe(true);
+    expect(general.hasAttribute("inert")).toBe(false);
+
+    const css = readFileSync(
+      join(import.meta.dirname, "SettingsModal.css"),
+      "utf8",
+    );
+    expect(/\.settings-panel\.is-leaving \{([^}]*)\}/.exec(css)?.[1]).toMatch(
+      /pointer-events: none;/,
     );
   });
 });
