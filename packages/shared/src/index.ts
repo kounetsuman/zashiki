@@ -194,6 +194,8 @@ export {
   configSetLiveTerminalMemoryPercentSchema,
   configSetLogFileMaxMbSchema,
   configSetNotificationsSchema,
+  configSetOperationsLogEnabledSchema,
+  configSetServerLogEnabledSchema,
   configSyncSchema,
   conversationItemKindSchema,
   conversationItemSchema,

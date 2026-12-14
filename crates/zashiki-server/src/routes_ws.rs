@@ -253,6 +253,8 @@ mod ws_control_tests {
                 file_size_limits: Default::default(),
                 live_terminal_memory_percent: Default::default(),
                 log_file_max_mb: Default::default(),
+                server_log_enabled: true,
+                operations_log_enabled: true,
             },
             vec![],
             snapshot("@1"),

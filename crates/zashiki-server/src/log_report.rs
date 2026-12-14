@@ -285,6 +285,19 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn operations_log_switched_off_takes_no_lines_until_it_is_on_again() {
+        let (operations, _) = logged(|logs| {
+            report(logs, with(open(), "opId", json!("op-1")));
+            logs.set_operations_log_enabled(false);
+            report(logs, with(open(), "opId", json!("op-2")));
+            logs.set_operations_log_enabled(true);
+            report(logs, with(open(), "opId", json!("op-3")));
+        });
+        let ids: Vec<_> = operations.iter().map(|line| line["opId"].clone()).collect();
+        assert_eq!(ids, [json!("op-1"), json!("op-3")]);
+    }
+
+    #[test]
     fn an_opening_is_one_line_stamped_with_when_and_which_version() {
         let (operations, input) = logged(|logs| report(logs, open()));
         assert_eq!(operations.len(), 1);

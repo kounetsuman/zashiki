@@ -638,6 +638,14 @@ pub enum ClientMessage {
     /// distributed via config.sync.
     #[serde(rename = "config.setLogFileMaxMb", rename_all = "camelCase")]
     ConfigSetLogFileMaxMb { log_file_max_mb: i64 },
+    /// Whether `server.log` takes new lines, from SETTINGS. Persisted to config.json and distributed
+    /// via config.sync, which applies it.
+    #[serde(rename = "config.setServerLogEnabled", rename_all = "camelCase")]
+    ConfigSetServerLogEnabled { enabled: bool },
+    /// Whether `operations.log` takes new lines, from SETTINGS. Persisted to config.json and
+    /// distributed via config.sync, which applies it.
+    #[serde(rename = "config.setOperationsLogEnabled", rename_all = "camelCase")]
+    ConfigSetOperationsLogEnabled { enabled: bool },
     /// Install zashiki's Claude Code hooks + statusLine into ~/.claude/settings.json (first-run
     /// wizard or SETTINGS). Idempotent merge; the resulting hooks.status is broadcast.
     #[serde(rename = "hooks.register")]
@@ -1166,6 +1174,8 @@ pub enum ServerMessage {
         file_size_limits: FileSizeLimits,
         live_terminal_memory_percent: LiveTerminalMemoryPercent,
         log_file_max_mb: LogFileMaxMb,
+        server_log_enabled: bool,
+        operations_log_enabled: bool,
         /// This machine's physical memory in bytes; null when it cannot be read.
         machine_memory_bytes: Option<u64>,
     },
@@ -1858,6 +1868,8 @@ mod tests {
             },
             live_terminal_memory_percent: LiveTerminalMemoryPercent::clamped(12),
             log_file_max_mb: LogFileMaxMb::clamped(20),
+            server_log_enabled: true,
+            operations_log_enabled: false,
             machine_memory_bytes: Some(34_359_738_368),
         };
         let json = concat!(
@@ -1868,7 +1880,7 @@ mod tests {
             r#""notifications":{"enabled":true,"categories":{"waiting":{"notify":true,"sound":true,"soundType":"descend"},"done":{"notify":true,"sound":true,"soundType":"chime"},"subagentStart":{"notify":false,"sound":false,"soundType":"ping"},"subagentEnd":{"notify":false,"sound":false,"soundType":"pong"},"shellStart":{"notify":false,"sound":false,"soundType":"tick"},"shellEnd":{"notify":false,"sound":false,"soundType":"tock"}},"maxVisibleToasts":3},"#,
             r#""dashboard":{"url":"file:///Users/me/board.html","showOn":"both","frequency":"once_per_day"},"#,
             r#""fileSizeLimits":{"confirmBytes":5242880,"maxBytes":52428800},"#,
-            r#""liveTerminalMemoryPercent":12,"logFileMaxMb":20,"machineMemoryBytes":34359738368"#,
+            r#""liveTerminalMemoryPercent":12,"logFileMaxMb":20,"serverLogEnabled":true,"operationsLogEnabled":false,"machineMemoryBytes":34359738368"#,
             r#"}"#
         );
         assert_eq!(to_json(&msg), json);
@@ -1890,6 +1902,8 @@ mod tests {
             file_size_limits: FileSizeLimits::default(),
             live_terminal_memory_percent: LiveTerminalMemoryPercent::default(),
             log_file_max_mb: LogFileMaxMb::default(),
+            server_log_enabled: false,
+            operations_log_enabled: true,
             machine_memory_bytes: None,
         };
         let json = concat!(
@@ -1900,7 +1914,7 @@ mod tests {
             r#""notifications":{"enabled":true,"categories":{"waiting":{"notify":true,"sound":true,"soundType":"descend"},"done":{"notify":true,"sound":true,"soundType":"chime"},"subagentStart":{"notify":false,"sound":false,"soundType":"ping"},"subagentEnd":{"notify":false,"sound":false,"soundType":"pong"},"shellStart":{"notify":false,"sound":false,"soundType":"tick"},"shellEnd":{"notify":false,"sound":false,"soundType":"tock"}},"maxVisibleToasts":3},"#,
             r#""dashboard":{"url":"","showOn":"launch","frequency":"every_time"},"#,
             r#""fileSizeLimits":{"confirmBytes":20971520,"maxBytes":209715200},"#,
-            r#""liveTerminalMemoryPercent":5,"logFileMaxMb":10,"machineMemoryBytes":null"#,
+            r#""liveTerminalMemoryPercent":5,"logFileMaxMb":10,"serverLogEnabled":false,"operationsLogEnabled":true,"machineMemoryBytes":null"#,
             r#"}"#
         );
         assert_eq!(to_json(&msg), json);
@@ -2043,6 +2057,8 @@ mod tests {
     fn log_report_and_log_file_max_mb_match_the_wire() {
         for json in [
             r#"{"t":"config.setLogFileMaxMb","logFileMaxMb":12}"#,
+            r#"{"t":"config.setServerLogEnabled","enabled":false}"#,
+            r#"{"t":"config.setOperationsLogEnabled","enabled":true}"#,
             r#"{"t":"log.report","records":[{"agoMs":1,"entry":{"kind":"error","message":"x"}}],"dropped":2}"#,
             r#"{"t":"term.select","termId":"t1","cockpitTerminalId":"@1","opId":"op-1"}"#,
         ] {

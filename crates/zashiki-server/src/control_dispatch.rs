@@ -223,6 +223,38 @@ pub(crate) async fn handle_client_message(
             }
             true
         }
+        // Persist whether server.log / operations.log take new lines and broadcast config.sync, which
+        // applies it.
+        ClientMessage::ConfigSetServerLogEnabled { enabled } => {
+            if let Some(path) = &services.config_path {
+                if let Err(e) = crate::config::write_config_server_log_enabled(path, enabled) {
+                    return report_error(
+                        socket,
+                        &services.hub,
+                        "config_write_failed",
+                        &format!("config の書き込みに失敗しました: {e}"),
+                    )
+                    .await;
+                }
+                services.hub.publish_config(crate::config::read_config(path));
+            }
+            true
+        }
+        ClientMessage::ConfigSetOperationsLogEnabled { enabled } => {
+            if let Some(path) = &services.config_path {
+                if let Err(e) = crate::config::write_config_operations_log_enabled(path, enabled) {
+                    return report_error(
+                        socket,
+                        &services.hub,
+                        "config_write_failed",
+                        &format!("config の書き込みに失敗しました: {e}"),
+                    )
+                    .await;
+                }
+                services.hub.publish_config(crate::config::read_config(path));
+            }
+            true
+        }
         ClientMessage::LogReport { records, dropped } => {
             crate::log_report::write(services.hub.logs(), &records, dropped);
             true

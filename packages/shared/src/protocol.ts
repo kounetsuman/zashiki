@@ -455,6 +455,18 @@ export const configSetLogFileMaxMbSchema = z.object({
   logFileMaxMb: logFileMaxMbSchema,
 });
 
+/** Whether server.log takes new lines, from SETTINGS. The server persists it and distributes config.sync. */
+export const configSetServerLogEnabledSchema = z.object({
+  t: z.literal("config.setServerLogEnabled"),
+  enabled: z.boolean(),
+});
+
+/** Whether operations.log takes new lines, from SETTINGS. The server persists it and distributes config.sync. */
+export const configSetOperationsLogEnabledSchema = z.object({
+  t: z.literal("config.setOperationsLogEnabled"),
+  enabled: z.boolean(),
+});
+
 const logCount = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 
 /** One opening of a terminal, from the switch until it can be shown. Times are in milliseconds. */
@@ -639,6 +651,8 @@ export const clientMessageSchema = z.discriminatedUnion("t", [
   configSetFileSizeLimitsSchema,
   configSetLiveTerminalMemoryPercentSchema,
   configSetLogFileMaxMbSchema,
+  configSetServerLogEnabledSchema,
+  configSetOperationsLogEnabledSchema,
   logReportSchema,
   hooksRegisterSchema,
   hooksUnregisterSchema,
@@ -758,6 +772,10 @@ export const configSyncSchema = z.object({
   liveTerminalMemoryPercent: liveTerminalMemoryPercentSchema,
   /** How large one log file may get, in MB (defaults to 10; omitted by old servers). */
   logFileMaxMb: logFileMaxMbSchema,
+  /** Whether server.log takes new lines (defaults on; omitted by old servers). */
+  serverLogEnabled: z.boolean().catch(true).default(true),
+  /** Whether operations.log takes new lines (defaults on; omitted by old servers). */
+  operationsLogEnabled: z.boolean().catch(true).default(true),
   /** This machine's physical memory in bytes (null when the server cannot tell; omitted by old servers). */
   machineMemoryBytes: z
     .number()

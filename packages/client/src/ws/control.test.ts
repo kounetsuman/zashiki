@@ -187,6 +187,8 @@ describe("ControlClient", () => {
         fileSizeLimits: DEFAULT_FILE_SIZE_LIMITS,
         liveTerminalMemoryPercent: DEFAULT_LIVE_TERMINAL_MEMORY_PERCENT,
         logFileMaxMb: 10,
+        serverLogEnabled: true,
+        operationsLogEnabled: true,
         machineMemoryBytes: null,
       },
     ]);
@@ -221,6 +223,8 @@ describe("ControlClient", () => {
         fileSizeLimits: DEFAULT_FILE_SIZE_LIMITS,
         liveTerminalMemoryPercent: DEFAULT_LIVE_TERMINAL_MEMORY_PERCENT,
         logFileMaxMb: 10,
+        serverLogEnabled: true,
+        operationsLogEnabled: true,
         machineMemoryBytes: null,
       },
     ]);

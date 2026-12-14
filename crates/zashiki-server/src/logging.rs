@@ -15,7 +15,7 @@ use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::util::SubscriberInitExt as _;
 use tracing_subscriber::EnvFilter;
 
-use crate::logs::{LogSizeLimit, Logs};
+use crate::logs::{LogSizeLimit, LogSwitch, Logs};
 
 /// How many older files are kept, all but the newest compressed.
 const OLDER_LOG_FILES: usize = 3;
@@ -104,6 +104,25 @@ impl<W: Write> Write for RedactWriter<W> {
 impl<W: Write> Drop for RedactWriter<W> {
     fn drop(&mut self) {
         let _ = self.flush();
+    }
+}
+
+/// Passes writes through only while `on` is on; dropped ones never reach the file or its size count.
+struct SwitchedWriter<W: Write> {
+    inner: W,
+    on: LogSwitch,
+}
+
+impl<W: Write> Write for SwitchedWriter<W> {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        if self.on.is_on() {
+            self.inner.write_all(data)?;
+        }
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.inner.flush()
     }
 }
 
@@ -243,11 +262,14 @@ fn open_log_file(path: &Path, limit: LogSizeLimit) -> io::Result<RotatingFile> {
 
 /// Installs the global `tracing` subscriber, redacting both stderr and the rotating file. Adds the file
 /// when `log_path` is writable, else stays stderr-only so an unwritable log dir never blocks startup.
-/// Also opens the logs beside it. Returns the file workers' guards, held for the process lifetime.
+/// `server_log` turns only the file off; stderr keeps every line. Also opens the logs beside it.
+/// Returns the file workers' guards, held for the process lifetime.
 pub fn init(
     log_path: Option<PathBuf>,
     token: Option<&SecretString>,
     limit: LogSizeLimit,
+    server_log: LogSwitch,
+    operations_log: LogSwitch,
     version: Option<String>,
 ) -> (Logs, Vec<WorkerGuard>) {
     let token = token.map(|t| t.expose_secret().clone());
@@ -266,7 +288,10 @@ pub fn init(
     let side_redactor = Arc::clone(&redactor);
     let (file_layer, guard) = match opened.transpose() {
         Ok(Some(rotate)) => {
-            let (writer, guard) = tracing_appender::non_blocking(RedactWriter::new(rotate, redactor));
+            let (writer, guard) = tracing_appender::non_blocking(SwitchedWriter {
+                inner: RedactWriter::new(rotate, redactor),
+                on: server_log.clone(),
+            });
             let layer = tracing_subscriber::fmt::layer().with_ansi(false).with_writer(writer);
             (Some(layer), Some(guard))
         }
@@ -284,10 +309,12 @@ pub fn init(
         .with(file_layer)
         .try_init();
     let dir = guard.as_ref().and(log_path.as_deref()).and_then(Path::parent);
-    let (logs, mut guards) = match dir {
+    let (mut logs, mut guards) = match dir {
         Some(dir) => open_side_logs(dir, limit, version, Some(side_redactor)),
         None => (Logs { limit, version, ..Logs::default() }, Vec::new()),
     };
+    logs.server_log = server_log;
+    logs.operations_log = operations_log;
     guards.extend(guard);
     (logs, guards)
 }
@@ -316,7 +343,7 @@ pub(crate) fn open_side_logs(
     };
     let operations = open("operations.log");
     let input = open("input.log");
-    (Logs { limit, version, operations, input }, guards)
+    (Logs { limit, version, operations, input, ..Logs::default() }, guards)
 }
 
 /// Reads a panic payload as text, covering the `&str` and `String` shapes that `panic!`/`unwrap`
@@ -620,6 +647,50 @@ mod tests {
             .collect();
         names.sort();
         assert_eq!(names, ["server.log", "server.log.1", "server.log.2.gz", "server.log.3.gz"]);
+    }
+
+    #[test]
+    fn a_switched_off_log_takes_no_lines_until_it_is_on_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("server.log");
+        let on = LogSwitch::default();
+        let mut w = SwitchedWriter {
+            inner: RotatingFile::new(&path, LogSizeLimit::default()),
+            on: on.clone(),
+        };
+        w.write_all(b"one\n").unwrap();
+        on.set(false);
+        w.write_all(b"two\n").unwrap();
+        w.flush().unwrap();
+        let kept = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(kept, "one\n", "the file stays, without new lines");
+        on.set(true);
+        w.write_all(b"three\n").unwrap();
+        w.flush().unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "one\nthree\n");
+    }
+
+    #[test]
+    fn lines_dropped_while_off_do_not_count_toward_the_size_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("server.log");
+        let on = LogSwitch::new(false);
+        let mut w = SwitchedWriter {
+            inner: RotatingFile::new(&path, LogSizeLimit::bytes(10)),
+            on: on.clone(),
+        };
+        w.write_all(&[b'a'; 100]).unwrap();
+        on.set(true);
+        w.write_all(b"first\n").unwrap();
+        w.write_all(b"second line\n").unwrap();
+        w.write_all(b"third\n").unwrap();
+        w.flush().unwrap();
+        let live = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(live, "third\n", "it rotates by what was written");
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("server.log.1")).unwrap(),
+            "first\nsecond line\n"
+        );
     }
 
     #[test]

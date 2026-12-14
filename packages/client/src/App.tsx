@@ -341,6 +341,8 @@ export function App({
   const [logFileMaxMb, setLogFileMaxMb] = useState<number>(
     DEFAULT_LOG_FILE_MAX_MB,
   );
+  const [serverLogEnabled, setServerLogEnabled] = useState(true);
+  const [operationsLogEnabled, setOperationsLogEnabled] = useState(true);
   const [machineMemoryBytes, setMachineMemoryBytes] = useState<number | null>(
     null,
   );
@@ -1223,6 +1225,8 @@ export function App({
       setFileSizeLimits(m.fileSizeLimits);
       setLiveTerminalMemoryPercent(m.liveTerminalMemoryPercent);
       setLogFileMaxMb(m.logFileMaxMb);
+      setServerLogEnabled(m.serverLogEnabled);
+      setOperationsLogEnabled(m.operationsLogEnabled);
       setMachineMemoryBytes(m.machineMemoryBytes);
       // Apply the display language if the config file has one (unset = null keeps browser detection).
       if (m.language) void i18n.changeLanguage(m.language);
@@ -1312,6 +1316,22 @@ export function App({
     (maxMb: number): void => {
       setLogFileMaxMb(maxMb);
       control.send({ t: "config.setLogFileMaxMb", logFileMaxMb: maxMb });
+    },
+    [control],
+  );
+
+  const setServerLogEnabledPref = useCallback(
+    (enabled: boolean): void => {
+      setServerLogEnabled(enabled);
+      control.send({ t: "config.setServerLogEnabled", enabled });
+    },
+    [control],
+  );
+
+  const setOperationsLogEnabledPref = useCallback(
+    (enabled: boolean): void => {
+      setOperationsLogEnabled(enabled);
+      control.send({ t: "config.setOperationsLogEnabled", enabled });
     },
     [control],
   );
@@ -1908,6 +1928,10 @@ export function App({
             onSaveLiveTerminalMemoryPercent={saveLiveTerminalMemoryPercent}
             logFileMaxMb={logFileMaxMb}
             onSaveLogFileMaxMb={saveLogFileMaxMb}
+            serverLogEnabled={serverLogEnabled}
+            operationsLogEnabled={operationsLogEnabled}
+            onSetServerLogEnabled={setServerLogEnabledPref}
+            onSetOperationsLogEnabled={setOperationsLogEnabledPref}
             onSaveFooterThresholds={saveFooterThresholds}
             stallRules={stallRules}
             onSaveStallRules={saveStallRules}
