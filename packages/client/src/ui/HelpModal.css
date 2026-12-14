@@ -37,3 +37,7 @@
   margin: 0;
   color: var(--modal-text-muted);
 }
+
+.help-modal .modal-section-heading {
+  overflow-wrap: anywhere;
+}

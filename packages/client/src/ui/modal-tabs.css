@@ -162,7 +162,6 @@
   font-weight: 700;
   line-height: 24px;
   color: var(--modal-text);
-  overflow-wrap: anywhere;
 }
 
 .modal-section-body {
