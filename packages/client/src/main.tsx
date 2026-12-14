@@ -21,6 +21,8 @@ import {
   describeError,
   reportUncaughtErrors,
 } from "./lib/client-log.js";
+import { attachFocusLog } from "./lib/focus-log.js";
+import { isImeInputLogEnabled, readLocalStorage } from "./lib/ime-input-log.js";
 import {
   createTauriPopOutApi,
   popOutCockpitTerminalId,
@@ -82,6 +84,9 @@ if (token === null) {
   reportUncaughtErrors(window);
   window.addEventListener("pagehide", () => clientLog.flushInput());
   clientLog.connect(control);
+  attachFocusLog(document, window, clientLog, () =>
+    isImeInputLogEnabled(readLocalStorage()),
+  );
   control.connect();
   const generateOpId = () => crypto.randomUUID();
   const terminalSession = new TerminalSession({

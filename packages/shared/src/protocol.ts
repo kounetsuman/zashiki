@@ -521,6 +521,8 @@ export const logEntrySchema = z.discriminatedUnion("kind", [
     valueTail: z.string(),
     selectionStart: logCount.nullable(),
     selectionEnd: logCount.nullable(),
+    target: z.string().optional(),
+    relatedTarget: z.string().optional(),
   }),
 ]);
 
