@@ -129,6 +129,20 @@ describe("attachFocusLog", () => {
     expect(entries).toEqual([]);
   });
 
+  it("records a key that lands in a hidden terminal's input, which the terminal's own record cannot tell apart", () => {
+    const hidden = slotWithTextarea(true);
+    const { entries } = recording();
+    hidden.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "a", bubbles: true }),
+    );
+    expect(entries).toEqual([
+      expect.objectContaining({
+        event: "keydown-elsewhere",
+        target: "textarea.xterm-helper-textarea in hidden terminal slot",
+      }),
+    ]);
+  });
+
   it("records nothing while the switch is off, and nothing once detached", () => {
     const terminal = slotWithTextarea(false);
     const plus = button("session-org-new");
