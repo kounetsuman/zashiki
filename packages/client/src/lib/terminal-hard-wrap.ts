@@ -175,9 +175,14 @@ export function selectedRowsOf(term: SelectionSource): SelectedRow[] | null {
   return rows;
 }
 
+/** The rows as the terminal copies a selection running from row to row. */
+const copiedTextOf = (rows: SelectedRow[]): string =>
+  rows.map((r, i) => (i > 0 && !r.softWrapped ? "\n" : "") + r.text).join("");
+
 /**
- * The terminal's selection with Claude Code's wraps joined back, or null when that changes nothing
- * or `copied` is not the plain selection (a wrapped link already copied whole).
+ * The terminal's selection with Claude Code's wraps joined back, or null when that changes nothing,
+ * `copied` is not the plain selection (a wrapped link already copied whole), or the selection does
+ * not run from row to row (a column selection made with Alt+drag).
  */
 export function joinedSelectionOf(
   term: SelectionSource & Pick<Terminal, "getSelection">,
@@ -185,7 +190,8 @@ export function joinedSelectionOf(
 ): string | null {
   if (copied !== term.getSelection()) return null;
   const rows = selectedRowsOf(term);
-  if (rows === null || rows.length < 2) return null;
+  if (rows === null || rows.length < 2 || copiedTextOf(rows) !== copied)
+    return null;
   const joined = joinHardWraps(rows, term.cols);
   return joined === copied ? null : joined;
 }

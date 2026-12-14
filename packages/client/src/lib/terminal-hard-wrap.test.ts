@@ -352,6 +352,15 @@ describe("selectedRowsOf", () => {
       expect(joinedSelectionOf(term, plain)).toBe(`  ${url}`);
     });
 
+    it("leaves a column selection alone", () => {
+      const column = `${url.slice(5, 10)}\n${url.slice(23, 28)}`;
+      const term = {
+        ...fakeTerm(lines, selection, 20),
+        getSelection: () => column,
+      };
+      expect(joinedSelectionOf(term, column)).toBeNull();
+    });
+
     it("leaves a link that was already copied whole", () => {
       const term = {
         ...fakeTerm(lines, selection, 20),
