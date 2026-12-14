@@ -114,6 +114,14 @@ export interface SettingsModalProps {
   logFileMaxMb?: number;
   /** Persist how large one log file grows (Save). */
   onSaveLogFileMaxMb?(maxMb: number): void;
+  /** Whether server.log takes new lines. */
+  serverLogEnabled?: boolean;
+  /** Whether operations.log takes new lines. */
+  operationsLogEnabled?: boolean;
+  /** Persist whether server.log takes new lines. */
+  onSetServerLogEnabled?(enabled: boolean): void;
+  /** Persist whether operations.log takes new lines. */
+  onSetOperationsLogEnabled?(enabled: boolean): void;
   /** Current dashboard page settings. Omit (with the handler) to hide the section. */
   dashboard?: DashboardSettings;
   /** Persist the dashboard page settings (Save). A blank address turns the feature off. */
@@ -199,6 +207,10 @@ export function SettingsModal({
   onSaveLiveTerminalMemoryPercent,
   logFileMaxMb,
   onSaveLogFileMaxMb,
+  serverLogEnabled,
+  operationsLogEnabled,
+  onSetServerLogEnabled,
+  onSetOperationsLogEnabled,
   dashboard,
   onSaveDashboard,
   footerThresholds,
@@ -674,7 +686,14 @@ export function SettingsModal({
             )}
             <RecordInputField />
             {onSaveLogFileMaxMb !== undefined && logFileMaxMb !== undefined && (
-              <LogFilesField maxMb={logFileMaxMb} onSave={onSaveLogFileMaxMb} />
+              <LogFilesField
+                maxMb={logFileMaxMb}
+                onSave={onSaveLogFileMaxMb}
+                serverLogEnabled={serverLogEnabled}
+                operationsLogEnabled={operationsLogEnabled}
+                onSetServerLogEnabled={onSetServerLogEnabled}
+                onSetOperationsLogEnabled={onSetOperationsLogEnabled}
+              />
             )}
           </div>
         </div>

@@ -83,6 +83,12 @@ export function RecordInputField() {
 export interface LogFilesFieldProps {
   maxMb: number;
   onSave(maxMb: number): void;
+  /** Whether server.log takes new lines. */
+  serverLogEnabled?: boolean;
+  /** Whether operations.log takes new lines. */
+  operationsLogEnabled?: boolean;
+  onSetServerLogEnabled?(enabled: boolean): void;
+  onSetOperationsLogEnabled?(enabled: boolean): void;
 }
 
 /** Editor for how large one log file grows, and what each log file holds. */

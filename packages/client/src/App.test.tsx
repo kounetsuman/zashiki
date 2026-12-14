@@ -366,6 +366,8 @@ describe("App", () => {
         fileSizeLimits: DEFAULT_FILE_SIZE_LIMITS,
         liveTerminalMemoryPercent: DEFAULT_LIVE_TERMINAL_MEMORY_PERCENT,
         logFileMaxMb: 10,
+        serverLogEnabled: true,
+        operationsLogEnabled: true,
         machineMemoryBytes: null,
       }),
     );
@@ -1210,6 +1212,8 @@ describe("App", () => {
       fileSizeLimits: DEFAULT_FILE_SIZE_LIMITS,
       liveTerminalMemoryPercent: DEFAULT_LIVE_TERMINAL_MEMORY_PERCENT,
       logFileMaxMb: 10,
+      serverLogEnabled: true,
+      operationsLogEnabled: true,
       machineMemoryBytes: null,
     });
     act(() => control.emit(configSync(false)));
@@ -2008,6 +2012,8 @@ describe("App dashboard on launch", () => {
     fileSizeLimits: DEFAULT_FILE_SIZE_LIMITS,
     liveTerminalMemoryPercent: DEFAULT_LIVE_TERMINAL_MEMORY_PERCENT,
     logFileMaxMb: 10,
+    serverLogEnabled: true,
+    operationsLogEnabled: true,
     machineMemoryBytes: null,
   });
 
@@ -2281,6 +2287,8 @@ describe("App terminals kept live", () => {
         fileSizeLimits: DEFAULT_FILE_SIZE_LIMITS,
         liveTerminalMemoryPercent: 10,
         logFileMaxMb: 10,
+        serverLogEnabled: true,
+        operationsLogEnabled: true,
         machineMemoryBytes: 1000 * MB,
       }),
     );
