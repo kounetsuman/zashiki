@@ -64,21 +64,29 @@ describe("keepTerminalFocus", () => {
     expect(document.activeElement).toBe(document.body);
   });
 
-  it("returns focus again once the pointer is released", () => {
+  it("returns focus dropped after a press that never sent its release", () => {
     const input = terminalInput();
     input.focus();
     document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
-    document.body.dispatchEvent(new Event("pointerup", { bubbles: true }));
+    vi.runAllTimers();
     input.blur();
     vi.runAllTimers();
     expect(document.activeElement).toBe(input);
+  });
+
+  it("leaves focus off the terminal when the app is no longer focused", () => {
+    const input = terminalInput();
+    input.focus();
+    input.blur();
+    vi.mocked(document.hasFocus).mockReturnValue(false);
+    vi.runAllTimers();
+    expect(document.activeElement).toBe(document.body);
   });
 
   it("leaves focus off the terminal when the window lost focus", () => {
     const input = terminalInput();
     input.focus();
     input.blur();
-    vi.mocked(document.hasFocus).mockReturnValue(false);
     window.dispatchEvent(new Event("blur"));
     vi.runAllTimers();
     expect(document.activeElement).toBe(document.body);

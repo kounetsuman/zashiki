@@ -12,14 +12,15 @@ function isShown(el: Element): boolean {
 /**
  * WebKit sometimes drops focus from a terminal input that is still shown while the terminal redraws,
  * with no script calling blur, leaving typing dead until a click. Returns focus to that input when
- * it went to nothing on its own: no pointer pressed, the window still focused.
+ * it went to nothing on its own: not moved by a press, the window still focused.
  */
 export function keepTerminalFocus(
   doc: Document,
   win: Window,
-  now: () => number = () => Date.now(),
+  now: () => number = () => performance.now(),
 ): { detach(): void } {
-  let pointerPressed = false;
+  // True only for the task a press runs in, when the press itself moves focus.
+  let pressing = false;
   let pending: ReturnType<typeof setTimeout> | null = null;
   let returns: number[] = [];
 
@@ -28,17 +29,17 @@ export function keepTerminalFocus(
     pending = null;
   };
   const onPointerDown = (): void => {
-    pointerPressed = true;
+    pressing = true;
+    setTimeout(() => {
+      pressing = false;
+    }, 0);
     cancel();
-  };
-  const onPointerUp = (): void => {
-    pointerPressed = false;
   };
   const onFocusOut = (e: FocusEvent): void => {
     const input = e.target;
     if (!(input instanceof HTMLElement)) return;
     if (!input.classList.contains(TERMINAL_INPUT_CLASS)) return;
-    if (e.relatedTarget !== null || pointerPressed) return;
+    if (e.relatedTarget !== null || pressing) return;
     cancel();
     pending = setTimeout(() => {
       pending = null;
@@ -54,16 +55,12 @@ export function keepTerminalFocus(
   };
 
   doc.addEventListener("pointerdown", onPointerDown, true);
-  doc.addEventListener("pointerup", onPointerUp, true);
-  doc.addEventListener("pointercancel", onPointerUp, true);
   doc.addEventListener("focusout", onFocusOut, true);
   win.addEventListener("blur", cancel);
   return {
     detach() {
       cancel();
       doc.removeEventListener("pointerdown", onPointerDown, true);
-      doc.removeEventListener("pointerup", onPointerUp, true);
-      doc.removeEventListener("pointercancel", onPointerUp, true);
       doc.removeEventListener("focusout", onFocusOut, true);
       win.removeEventListener("blur", cancel);
     },
