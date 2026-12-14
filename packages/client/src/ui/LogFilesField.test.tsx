@@ -88,6 +88,41 @@ describe("LogFileRows", () => {
     expect(isImeInputLogEnabled(window.localStorage)).toBe(false);
   });
 
+  it("shows whether server.log and operations.log are written, and applies a change at once", () => {
+    const onSetServerLogEnabled = vi.fn();
+    const onSetOperationsLogEnabled = vi.fn();
+    render(
+      <LogFileRows
+        serverLogEnabled={true}
+        operationsLogEnabled={false}
+        onSetServerLogEnabled={onSetServerLogEnabled}
+        onSetOperationsLogEnabled={onSetOperationsLogEnabled}
+      />,
+    );
+    const server = screen.getByRole("switch", {
+      name: "server.log",
+    }) as HTMLInputElement;
+    const operations = screen.getByRole("switch", {
+      name: "operations.log",
+    }) as HTMLInputElement;
+    expect(server.checked).toBe(true);
+    expect(operations.checked).toBe(false);
+    expect(screen.getByText("エラーと、起動・終了の記録。").id).toBe(
+      server.getAttribute("aria-describedby"),
+    );
+
+    fireEvent.click(server);
+    expect(onSetServerLogEnabled).toHaveBeenCalledWith(false);
+    fireEvent.click(operations);
+    expect(onSetOperationsLogEnabled).toHaveBeenCalledWith(true);
+  });
+
+  it("has no server.log or operations.log switch without a handler", () => {
+    render(<LogFileRows serverLogEnabled={true} operationsLogEnabled={true} />);
+    expect(screen.queryByRole("switch", { name: "server.log" })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "operations.log" })).toBeNull();
+  });
+
   it("is on already for someone who had switched it on from the console", () => {
     window.localStorage.setItem("zk.imeInputLog", "on");
     render(<LogFileRows />);

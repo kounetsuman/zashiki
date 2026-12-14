@@ -805,16 +805,17 @@ export function SettingsModal({
                   </SettingsSection>
                 )}
                 <SettingsSection heading={t("settings.section.logs")}>
-                  <LogFileRows />
+                  <LogFileRows
+                    serverLogEnabled={serverLogEnabled}
+                    operationsLogEnabled={operationsLogEnabled}
+                    onSetServerLogEnabled={onSetServerLogEnabled}
+                    onSetOperationsLogEnabled={onSetOperationsLogEnabled}
+                  />
                   {onSaveLogFileMaxMb !== undefined &&
                     logFileMaxMb !== undefined && (
                       <LogFilesField
                         maxMb={logFileMaxMb}
                         onSave={onSaveLogFileMaxMb}
-                        serverLogEnabled={serverLogEnabled}
-                        operationsLogEnabled={operationsLogEnabled}
-                        onSetServerLogEnabled={onSetServerLogEnabled}
-                        onSetOperationsLogEnabled={onSetOperationsLogEnabled}
                       />
                     )}
                 </SettingsSection>

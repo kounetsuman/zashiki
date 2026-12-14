@@ -648,6 +648,31 @@ describe("SettingsModal Developer tab", () => {
     expect(screen.queryByLabelText("描画方式")).toBeNull();
   });
 
+  it("switches server.log and operations.log from the Developer tab", () => {
+    const onSetServerLogEnabled = vi.fn();
+    const onSetOperationsLogEnabled = vi.fn();
+    render(
+      <SettingsModal
+        language="ja"
+        onSaveLanguage={noop}
+        onClose={noop}
+        serverLogEnabled={false}
+        operationsLogEnabled={true}
+        onSetServerLogEnabled={onSetServerLogEnabled}
+        onSetOperationsLogEnabled={onSetOperationsLogEnabled}
+      />,
+    );
+    openDeveloper();
+    const server = screen.getByRole("switch", {
+      name: "server.log",
+    }) as HTMLInputElement;
+    expect(server.checked).toBe(false);
+    fireEvent.click(server);
+    expect(onSetServerLogEnabled).toHaveBeenCalledWith(true);
+    fireEvent.click(screen.getByRole("switch", { name: "operations.log" }));
+    expect(onSetOperationsLogEnabled).toHaveBeenCalledWith(false);
+  });
+
   it("switches the renderer via the Developer tab dropdown", () => {
     const onSetRenderer = vi.fn();
     render(

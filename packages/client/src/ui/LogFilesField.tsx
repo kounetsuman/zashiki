@@ -17,24 +17,71 @@ const parseWholeMb = (text: string): number | null => {
     : null;
 };
 
+/** A log file's row, with a switch for whether it is written when the switch can be changed. */
+function SwitchableLogFileRow({
+  file,
+  hint,
+  enabled,
+  onSetEnabled,
+}: {
+  file: string;
+  hint: string;
+  enabled: boolean | undefined;
+  onSetEnabled: ((enabled: boolean) => void) | undefined;
+}) {
+  if (enabled === undefined || onSetEnabled === undefined) {
+    return <SettingsRow name={file} hint={hint} />;
+  }
+  return (
+    <SettingsRow nameFor="control" name={file} hint={hint}>
+      {({ controlId, hintId }) => (
+        <Switch
+          id={controlId}
+          aria-describedby={hintId}
+          checked={enabled}
+          onChange={(e) => onSetEnabled(e.target.checked)}
+        />
+      )}
+    </SettingsRow>
+  );
+}
+
+export interface LogFileRowsProps {
+  /** Whether server.log takes new lines. */
+  serverLogEnabled?: boolean;
+  /** Whether operations.log takes new lines. */
+  operationsLogEnabled?: boolean;
+  onSetServerLogEnabled?(enabled: boolean): void;
+  onSetOperationsLogEnabled?(enabled: boolean): void;
+}
+
 /**
- * One row per log file saying what it holds. The input.log row carries the switch for recording what is
- * typed into terminals; that choice is this machine's, not the config's.
+ * One row per log file saying what it holds, each with its on/off switch. The input.log switch records
+ * what is typed into terminals; that choice is this machine's, not the config's.
  */
-export function LogFileRows() {
+export function LogFileRows({
+  serverLogEnabled,
+  operationsLogEnabled,
+  onSetServerLogEnabled,
+  onSetOperationsLogEnabled,
+}: LogFileRowsProps) {
   const { t } = useTranslation();
   const [recordInput, setRecordInput] = useState(() =>
     isImeInputLogEnabled(readLocalStorage()),
   );
   return (
     <>
-      <SettingsRow
-        name="server.log"
+      <SwitchableLogFileRow
+        file="server.log"
         hint={t("settings.logFiles.holds.server")}
+        enabled={serverLogEnabled}
+        onSetEnabled={onSetServerLogEnabled}
       />
-      <SettingsRow
-        name="operations.log"
+      <SwitchableLogFileRow
+        file="operations.log"
         hint={t("settings.logFiles.holds.operations")}
+        enabled={operationsLogEnabled}
+        onSetEnabled={onSetOperationsLogEnabled}
       />
       <SettingsRow
         nameFor="control"
@@ -61,12 +108,6 @@ export function LogFileRows() {
 export interface LogFilesFieldProps {
   maxMb: number;
   onSave(maxMb: number): void;
-  /** Whether server.log takes new lines. */
-  serverLogEnabled?: boolean;
-  /** Whether operations.log takes new lines. */
-  operationsLogEnabled?: boolean;
-  onSetServerLogEnabled?(enabled: boolean): void;
-  onSetOperationsLogEnabled?(enabled: boolean): void;
 }
 
 /** Editor for how large one log file grows. */
