@@ -3783,7 +3783,7 @@ textarea {
   gap: 8px;
   padding: 10px 12px;
   border-radius: 6px;
-  border-left: 3px solid #4a6da7;
+  border-left: 3px solid transparent;
   background: #1f1f1f;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
 }
@@ -3791,7 +3791,7 @@ textarea {
 .toast .toast-icon {
   font-size: 18px;
   line-height: 20px;
-  color: #7aa2f7;
+  color: var(--ui-text-dim);
 }
 
 .toast-warn {
@@ -3856,13 +3856,9 @@ textarea {
 
 .session-toast {
   padding: 8px 10px;
-  border-left-color: #7aa2f7;
 }
 .session-toast-waiting {
   border-left-color: #e5c07b;
-}
-.session-toast-done {
-  border-left-color: #98c379;
 }
 
 .session-toast-main {
@@ -3888,7 +3884,7 @@ textarea {
 }
 .session-toast-org {
   font-size: 11px;
-  color: #7aa2f7;
+  color: var(--ui-text-secondary);
 }
 .session-toast-title {
   font-size: 11px;

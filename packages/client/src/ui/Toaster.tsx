@@ -21,6 +21,13 @@ const LEVEL_ICON: Record<NotificationLevel, string> = {
 
 const toastKey = (n: Notification): string => n.id;
 
+const LEADING_EMOJI = /^(?:\p{Extended_Pictographic}|\uFE0F|\u200D)+\s*/u;
+
+/** A toast shows only its level icon, so a server title's leading emoji is dropped. */
+export function toastTitleText(title: string): string {
+  return title.replace(LEADING_EMOJI, "");
+}
+
 /**
  * Notifications that should currently be shown as toasts (pure function, for testing). Any toast is
  * hidden once it is in hidden (auto-dismissed or manually closed via ×); sticky ones differ only in
@@ -110,7 +117,7 @@ export function Toaster({ notifications, autoHideMs = 6000 }: ToasterProps) {
             {LEVEL_ICON[n.level]}
           </span>
           <div className="toast-main">
-            <div className="toast-title">{n.title}</div>
+            <div className="toast-title">{toastTitleText(n.title)}</div>
             {n.body !== null && n.body !== "" && (
               <div className="toast-body">{n.body}</div>
             )}

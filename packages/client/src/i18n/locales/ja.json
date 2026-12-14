@@ -225,12 +225,12 @@
     "delete": "削除",
     "deleteSelected": "選択した通知を削除",
     "confirmDelete": "{{count}} 件の通知を削除しますか？",
-    "waiting": "⏳ 応答待ち",
-    "done": "✅ 完了",
-    "subagentStart": "🤖 サブエージェント開始",
-    "subagentEnd": "🤖 サブエージェント終了",
-    "shellStart": "🐚 バックグラウンドシェル開始",
-    "shellEnd": "🐚 バックグラウンドシェル終了",
+    "waiting": "応答待ち",
+    "done": "完了",
+    "subagentStart": "サブエージェント開始",
+    "subagentEnd": "サブエージェント終了",
+    "shellStart": "バックグラウンドシェル開始",
+    "shellEnd": "バックグラウンドシェル終了",
     "activate": "このセッションを開く"
   },
   "quickOpen": {
