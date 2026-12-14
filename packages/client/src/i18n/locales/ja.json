@@ -729,11 +729,49 @@
     "notNow": "後で"
   },
   "onboarding": {
-    "title": "zashiki へようこそ",
-    "intro": "Claude Code のための1画面コックピット。対応待ちのセッションが一目で分かります。",
-    "note": "次に Claude Code 連携を設定します。設定からいつでも開けます。",
-    "skip": "スキップ",
-    "getStarted": "はじめる"
+    "title": "zashikiの案内",
+    "closeTour": "案内を閉じる",
+    "next": "次へ",
+    "getStarted": "はじめる",
+    "goToSlide": "{{n}}枚目を表示",
+    "slides": {
+      "spotWaiting": {
+        "title": "zashikiへようこそ",
+        "body": "すべてのセッションを見守り、あなたを待っているものを光らせます。"
+      },
+      "getPinged": {
+        "title": "待ちになったら通知",
+        "body": "ほかのセッションに呼ばれたらすぐ通知が出て、クリックでそこへ移れます。"
+      },
+      "usageMeter": {
+        "title": "使用率メーター",
+        "body": "Claude Codeの使用率をいつも表示し、上限に届く前に知らせます。"
+      },
+      "oneScreen": {
+        "title": "1画面で答える",
+        "body": "その場で答えて、そのまま次のセッションへ進めます。"
+      },
+      "backgroundTasks": {
+        "title": "バックグラウンドタスク",
+        "body": "動いている・止まった・終わったタスクと、それぞれのセッションが分かります。"
+      },
+      "sessionStats": {
+        "title": "セッションの統計",
+        "body": "触ったファイル・コマンド・サイトと、すべての手順を時系列で見られます。"
+      },
+      "viewer": {
+        "title": "ビューア",
+        "body": "Markdown・CSV・画像を、読むだけの画面で表示します。"
+      },
+      "sessionLinks": {
+        "title": "セッションのリンク",
+        "body": "PRやissueを今の状態つきで並べ、AIが開けなかったリンクも残します。"
+      },
+      "pastePreview": {
+        "title": "貼り付けのプレビュー",
+        "body": "貼り付けた中身を、Enterを押す前にカーソルを重ねて確かめられます。"
+      }
+    }
   },
   "addOrg": {
     "title": "組織を追加",

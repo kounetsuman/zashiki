@@ -729,11 +729,49 @@
     "notNow": "Not now"
   },
   "onboarding": {
-    "title": "Welcome to zashiki",
-    "intro": "Your one-screen cockpit for Claude Code — see which sessions need you at a glance.",
-    "note": "Next, set up the Claude Code integration. You can reopen this from Settings anytime.",
-    "skip": "Skip",
-    "getStarted": "Get started"
+    "title": "zashiki tour",
+    "closeTour": "Close tour",
+    "next": "Next",
+    "getStarted": "Get started",
+    "goToSlide": "Go to screen {{n}}",
+    "slides": {
+      "spotWaiting": {
+        "title": "Welcome to zashiki",
+        "body": "zashiki watches every session and lights up the one waiting on you."
+      },
+      "getPinged": {
+        "title": "Get pinged",
+        "body": "A toast the moment another session needs you. One click and you're there."
+      },
+      "usageMeter": {
+        "title": "Usage meter",
+        "body": "Your Claude Code limits always in view — warned before you're locked out."
+      },
+      "oneScreen": {
+        "title": "One screen",
+        "body": "Answer right there, then on to the next session."
+      },
+      "backgroundTasks": {
+        "title": "Background tasks",
+        "body": "Running, stalled, ended — and which session owns each."
+      },
+      "sessionStats": {
+        "title": "Session stats",
+        "body": "Files, commands, sites — and every step on a timeline."
+      },
+      "viewer": {
+        "title": "Viewer",
+        "body": "Markdown, CSV and images, rendered read-only."
+      },
+      "sessionLinks": {
+        "title": "Session links",
+        "body": "Every PR and issue with live status — and the links the AI couldn't open."
+      },
+      "pastePreview": {
+        "title": "Paste preview",
+        "body": "Hover a placeholder to check what you pasted before you hit Enter."
+      }
+    }
   },
   "addOrg": {
     "title": "Add org",

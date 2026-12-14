@@ -5,6 +5,14 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   plugins: [react()],
+  resolve: {
+    alias: {
+      // The landing page's feature clips, shared with the welcome tour rather than copied.
+      "@site-media": fileURLToPath(
+        new URL("../../site/media", import.meta.url),
+      ),
+    },
+  },
   build: {
     rollupOptions: {
       input: {
