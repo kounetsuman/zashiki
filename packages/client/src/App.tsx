@@ -1347,6 +1347,14 @@ export function App({
   // Every repos.conf write goes through one queue: the server rewrites the whole file per request, so
   // two requests in flight at once (e.g. several display names saved together) would drop one.
   const enqueueReposConfWrite = useMemo(() => createSerialQueue(), []);
+  const queuedReposApi = useMemo<ReposApi>(
+    () => ({
+      ...reposApi,
+      add: (path, color) =>
+        enqueueReposConfWrite(() => reposApi.add(path, color)),
+    }),
+    [reposApi, enqueueReposConfWrite],
+  );
 
   // Persist the org display order after a drag reorder; the server reflects it via state.sync.
   const saveOrgOrder = useCallback(
@@ -1945,7 +1953,7 @@ export function App({
         )}
         {addOrgOpen && (
           <AddOrgModal
-            api={reposApi}
+            api={queuedReposApi}
             onClose={() => setAddOrgOpen(false)}
             onAdded={(org) => flashCopyToast(t("addOrg.added", { org }))}
           />

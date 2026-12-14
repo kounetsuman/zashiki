@@ -438,7 +438,7 @@ describe("App", () => {
     expect(setAlias).toHaveBeenCalledTimes(1);
     await act(async () => pending[0]?.());
     expect(setAlias).toHaveBeenCalledTimes(2);
-    expect(setAlias.mock.calls.map((call) => call)).toEqual([
+    expect(setAlias.mock.calls).toEqual([
       ["kilo", "K"],
       ["delta", "D"],
     ]);
