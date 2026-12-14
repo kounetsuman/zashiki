@@ -98,8 +98,8 @@ async fn main() {
         config.operations_log_enabled.into(),
         app_version.clone(),
     );
-    // Record panics in server.log (the one sink written in every launch mode); the sidecar discards
-    // stderr, so without this a panic leaves no trace of why the process died (#359).
+    // Record panics in server.log (the one sink written in every launch mode while it is on); the
+    // sidecar discards stderr, so without this a panic leaves no trace of why the process died (#359).
     zashiki_server::logging::install_panic_logger();
 
     // Read the stderr tail before this boot appends its own lines. ZK_SERVER_ERR_LOG overrides the path.
