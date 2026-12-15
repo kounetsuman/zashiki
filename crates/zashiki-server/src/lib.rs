@@ -92,7 +92,6 @@ mod routes_hooks;
 mod routes_sessions;
 mod routes_ws;
 mod security;
-mod width_mismatch;
 mod wire_support;
 
 /// The port the app runs its server on.
