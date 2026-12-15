@@ -9,6 +9,10 @@ import type { NotifyKind } from "./protocol.js";
  * local polling of GitHub Releases) will feed into the same shape. There is no
  * central delivery server.
  */
+export const notificationLevelSchema = z.enum(["info", "warn", "error"]);
+
+export type NotificationLevel = z.infer<typeof notificationLevelSchema>;
+
 /** Session events (Claude Code waiting/done, sub-agent and background shell start/end). */
 export const notifyKindSchema = z.enum([
   "waiting",
@@ -18,10 +22,6 @@ export const notifyKindSchema = z.enum([
   "shell_start",
   "shell_end",
 ]);
-
-export const notificationLevelSchema = z.enum(["info", "warn", "error"]);
-
-export type NotificationLevel = z.infer<typeof notificationLevelSchema>;
 
 export const notificationSchema = z.object({
   /** Deduplication key for the same notification (the unique key for upsert). */
