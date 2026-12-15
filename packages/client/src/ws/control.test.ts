@@ -2,7 +2,6 @@ import {
   DEFAULT_DASHBOARD_SETTINGS,
   DEFAULT_FILE_SIZE_LIMITS,
   DEFAULT_FOOTER_THRESHOLDS,
-  DEFAULT_LIVE_TERMINAL_MEMORY_PERCENT,
   DEFAULT_NOTIFICATION_SETTINGS,
   type ServerMessage,
 } from "@zashiki/shared";
@@ -185,11 +184,9 @@ describe("ControlClient", () => {
         notifications: DEFAULT_NOTIFICATION_SETTINGS,
         dashboard: DEFAULT_DASHBOARD_SETTINGS,
         fileSizeLimits: DEFAULT_FILE_SIZE_LIMITS,
-        liveTerminalMemoryPercent: DEFAULT_LIVE_TERMINAL_MEMORY_PERCENT,
         logFileMaxMb: 10,
         serverLogEnabled: true,
         operationsLogEnabled: true,
-        machineMemoryBytes: null,
       },
     ]);
   });
@@ -221,11 +218,9 @@ describe("ControlClient", () => {
         notifications: DEFAULT_NOTIFICATION_SETTINGS,
         dashboard: DEFAULT_DASHBOARD_SETTINGS,
         fileSizeLimits: DEFAULT_FILE_SIZE_LIMITS,
-        liveTerminalMemoryPercent: DEFAULT_LIVE_TERMINAL_MEMORY_PERCENT,
         logFileMaxMb: 10,
         serverLogEnabled: true,
         operationsLogEnabled: true,
-        machineMemoryBytes: null,
       },
     ]);
   });

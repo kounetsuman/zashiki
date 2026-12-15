@@ -51,7 +51,6 @@ import {
 import {
   type OpeningCause,
   TerminalOpenLog,
-  takeSwitchTime,
 } from "../lib/terminal-open-log.js";
 import {
   createReplaySizedWriter,
@@ -115,23 +114,14 @@ export interface XtermTerminalDeps {
   pastePreview: PastePreviewWiring;
   switchPreview: SwitchPreviewWiring;
   pastScreen: PastScreenWiring;
-  /** Shown to the viewer; a terminal kept live in the background is not. */
+  /** Shown to the viewer: not while no terminal is selected or the selected one is popped out. */
   active: boolean;
-  /** The size to keep to while it cannot be measured (laid out hidden): the size of the one shown. */
-  startSize: TerminalSize | null;
-  /** Its history has been written once since it attached. */
-  onLive?(): void;
-  /** The cells its buffer holds, reported as output arrives. */
-  onCells?(cells: number): void;
-  /** The size it measured to. */
-  onSize?(size: TerminalSize): void;
   /** Whether the program still draws wider than this view after everything to recover from it was tried. */
   onProgramWiderThanView?(unfixed: boolean): void;
   /** The wheel turned up with the whole history already in view: the reader wants what came before it. */
   onScrollPastTop?(): void;
 }
 
-const CELLS_REPORT_INTERVAL_MS = 1000;
 const WIDTH_CHECK_SETTLE_MS = 500;
 /** term.resize and input travel on separate sockets; the wait keeps the redraw behind the resize. */
 const REDRAW_AFTER_RESIZE_MS = 200;
@@ -165,10 +155,6 @@ export function useXtermTerminal({
   switchPreview,
   pastScreen,
   active,
-  startSize,
-  onLive,
-  onCells,
-  onSize,
   onProgramWiderThanView,
   onScrollPastTop,
 }: XtermTerminalDeps): {
@@ -180,15 +166,6 @@ export function useXtermTerminal({
   activeRef.current = active;
   const reassertSizeRef = useRef<() => void>(() => undefined);
   const activateRef = useRef<() => void>(() => undefined);
-  const applySizeRef = useRef<() => void>(() => undefined);
-  const startSizeRef = useRef(startSize);
-  startSizeRef.current = startSize;
-  const onLiveRef = useRef(onLive);
-  onLiveRef.current = onLive;
-  const onCellsRef = useRef(onCells);
-  onCellsRef.current = onCells;
-  const onSizeRef = useRef(onSize);
-  onSizeRef.current = onSize;
   const onProgramWiderThanViewRef = useRef(onProgramWiderThanView);
   onProgramWiderThanViewRef.current = onProgramWiderThanView;
   const onScrollPastTopRef = useRef(onScrollPastTop);
@@ -266,17 +243,15 @@ export function useXtermTerminal({
     const openLog = new TerminalOpenLog(term, (entry) =>
       clientLog.report(entry),
     );
-    const beginUnasked = (
-      cause: OpeningCause,
-      since: number,
-      keptLive: boolean,
-    ): void => {
+    const beginUnasked = (cause: OpeningCause, since: number): void => {
       const shown = shownCockpitTerminalId.current;
       if (shown === null || openLog.isMeasuring()) return;
-      openLog.begin(
-        { opId: crypto.randomUUID(), cockpitTerminalId: shown, cause, since },
-        { keptLive },
-      );
+      openLog.begin({
+        opId: crypto.randomUUID(),
+        cockpitTerminalId: shown,
+        cause,
+        since,
+      });
     };
     const blankWatch = new BlankTerminalWatch({
       isBlank: () =>
@@ -360,12 +335,6 @@ export function useXtermTerminal({
     let started = false;
     let lastCols = 0;
     let lastRows = 0;
-    let reportedSize: TerminalSize | null = null;
-    const reportSize = (size: TerminalSize): void => {
-      if (reportedSize && !shouldSendResize(reportedSize, size)) return;
-      reportedSize = size;
-      onSizeRef.current?.(size);
-    };
 
     // xterm draws nothing while its screen is out of view, and a replay resizes it hundreds of times:
     // drawn, each resize takes WebKit some 35 ms.
@@ -435,9 +404,7 @@ export function useXtermTerminal({
     // are still unsettled, the owned PTY gets pinned to 80x24, causing Claude to flap on
     // re-render (endless footer repetition). So we don't start until an actual size is available.
     const applySize = (): void => {
-      const measured = measure();
-      if (measured) reportSize(measured);
-      const size = measured ?? startSizeRef.current;
+      const size = measure();
       if (!size) return;
       if (!started) {
         started = true;
@@ -469,7 +436,6 @@ export function useXtermTerminal({
       if (!started) return false;
       const size = measure();
       if (!size) return false;
-      reportSize(size);
       if (holdsSize()) {
         if (shouldSendResize({ cols: lastCols, rows: lastRows }, size))
           oweSize();
@@ -483,7 +449,6 @@ export function useXtermTerminal({
       return true;
     };
     reassertSizeRef.current = reassertSize;
-    applySizeRef.current = applySize;
 
     let widthCheckTimer: ReturnType<typeof setTimeout> | null = null;
     let redrawKeyTimer: ReturnType<typeof setTimeout> | null = null;
@@ -554,7 +519,7 @@ export function useXtermTerminal({
         if (shownCockpitTerminalId.current === fixing) sendInput(REDRAW_KEY);
       }, REDRAW_AFTER_RESIZE_MS);
     };
-    // Opened hidden, xterm measures its cells only once it is shown and draws, so fit after that.
+    // Shown again, xterm measures its cells only once it draws, so fit after that.
     activateRef.current = (): void => {
       const shown = shownCockpitTerminalId.current;
       if (replayHidden && shown !== null) switchPreview.coverReplay(shown);
@@ -565,7 +530,7 @@ export function useXtermTerminal({
         replaysInFlight.current === 0 &&
         replayedCockpitTerminalId.current === shown &&
         !openLog.isMeasuring();
-      if (drawnLive) beginUnasked("switch", takeSwitchTime(shown), true);
+      if (drawnLive) beginUnasked("switch", performance.now());
       const fitOnDraw = term.onRender(() => {
         fitOnDraw.dispose();
         if (drawnLive) openLog.end("shown");
@@ -663,11 +628,6 @@ export function useXtermTerminal({
         openLog.end("shown");
       }
     };
-    let cellsReportedAt = Number.NEGATIVE_INFINITY;
-    const reportCells = (): void => {
-      cellsReportedAt = Date.now();
-      onCellsRef.current?.(term.buffer.normal.length * term.cols);
-    };
     // In the packaged Tauri app the webview is WKWebView, whose user agent has no "Safari" token, so
     // xterm's user-agent-based wheel path is skipped and the wheel does not scroll the scrollback
     // (issue #195). Only there do we take over: on the normal buffer, translate the wheel to a line
@@ -705,8 +665,6 @@ export function useXtermTerminal({
       if (restore && term.buffer.active.baseY <= restore.line) {
         restoreRef.current = null;
       }
-      onLiveRef.current?.();
-      reportCells();
       redraw = "ended";
       redrawFor = shownCockpitTerminalId.current;
       if (redrawTimer !== null) clearTimeout(redrawTimer);
@@ -734,7 +692,7 @@ export function useXtermTerminal({
     const offData = session.onData((chunk) => {
       const replayStarts = chunk.includes(RESTORE_START);
       if (replayStarts) {
-        beginUnasked("history_replaced", performance.now(), false);
+        beginUnasked("history_replaced", performance.now());
         blankWatch.rebuilt();
       }
       openLog.received(chunk.length, replayStarts);
@@ -749,8 +707,6 @@ export function useXtermTerminal({
       writeOutput.write(chunk, () => {
         session.notifyWritten(chunk.length);
         scheduleWidthCheck();
-        if (Date.now() - cellsReportedAt >= CELLS_REPORT_INTERVAL_MS)
-          reportCells();
         if (redraw === "awaited") settleRedraw();
         else if (redraw === "ended") redraw = "awaited";
         pastePreview.written(rebuilt);
@@ -847,7 +803,6 @@ export function useXtermTerminal({
       searchRef.current = null;
       reassertSizeRef.current = () => undefined;
       activateRef.current = () => undefined;
-      applySizeRef.current = () => undefined;
       fixProgramWidthRef.current = () => undefined;
       selectionToCopyRef.current = () => "";
     };
@@ -951,10 +906,6 @@ export function useXtermTerminal({
     if (active) activateRef.current();
     else openLogRef.current?.end("left");
   }, [active]);
-
-  useEffect(() => {
-    if (startSize !== null && !active) applySizeRef.current();
-  }, [startSize, active]);
 
   // Apply a font-size change to the live terminal. Not on initial mount (already built with it):
   // the construction effect reads fontSizeRef, so we only handle later changes here. After updating

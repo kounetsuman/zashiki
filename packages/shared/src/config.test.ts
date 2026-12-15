@@ -5,14 +5,12 @@ import {
   DEFAULT_DASHBOARD_SETTINGS,
   DEFAULT_FILE_SIZE_LIMITS,
   DEFAULT_FOOTER_THRESHOLDS,
-  DEFAULT_LIVE_TERMINAL_MEMORY_PERCENT,
   DEFAULT_MAX_VISIBLE_TOASTS,
   DEFAULT_NOTIFICATION_SETTINGS,
   DEFAULT_STARTUP_CONFIG,
   dashboardSettingsSchema,
   fileSizeLimitsSchema,
   footerThresholdsSchema,
-  liveTerminalMemoryPercentSchema,
   logFileMaxMbSchema,
   notificationSettingsSchema,
   parseConfig,
@@ -325,28 +323,6 @@ describe("logFileMaxMbSchema", () => {
 
   it("keeps whole numbers from 1 to 100 and clamps the rest into that range", () => {
     expect([0, 1, 20, 100, 101].map(parse)).toEqual([1, 1, 20, 100, 100]);
-  });
-});
-
-describe("liveTerminalMemoryPercentSchema", () => {
-  const parse = (input: unknown) =>
-    liveTerminalMemoryPercentSchema.parse(input);
-
-  it("is 5 for absent or malformed input", () => {
-    expect(DEFAULT_LIVE_TERMINAL_MEMORY_PERCENT).toBe(5);
-    for (const input of [undefined, null, "10", 7.5, Number.NaN, {}]) {
-      expect(parse(input)).toBe(5);
-    }
-  });
-
-  it("keeps whole percents from 1 to 50 and clamps the rest into that range", () => {
-    expect(parse(1)).toBe(1);
-    expect(parse(12)).toBe(12);
-    expect(parse(50)).toBe(50);
-    expect(parse(0)).toBe(1);
-    expect(parse(-3)).toBe(1);
-    expect(parse(51)).toBe(50);
-    expect(parse(1000)).toBe(50);
   });
 });
 

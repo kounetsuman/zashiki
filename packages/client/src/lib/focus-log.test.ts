@@ -6,10 +6,9 @@ import type { ImeInputLogEntry } from "./ime-input-log.js";
 
 const NOW = new Date("2026-12-14T00:00:00.000Z");
 
-function slotWithTextarea(hidden: boolean): HTMLTextAreaElement {
+function slotWithTextarea(): HTMLTextAreaElement {
   const slot = document.createElement("div");
   slot.className = "terminal-slot";
-  slot.hidden = hidden;
   const textarea = document.createElement("textarea");
   textarea.className = "xterm-helper-textarea";
   slot.append(textarea);
@@ -52,19 +51,16 @@ describe("describeFocusTarget", () => {
     );
   });
 
-  it("says whether a terminal's input sits in a hidden slot", () => {
-    expect(describeFocusTarget(slotWithTextarea(false))).toBe(
+  it("says that a terminal's input sits in the terminal slot", () => {
+    expect(describeFocusTarget(slotWithTextarea())).toBe(
       "textarea.xterm-helper-textarea in terminal slot",
-    );
-    expect(describeFocusTarget(slotWithTextarea(true))).toBe(
-      "textarea.xterm-helper-textarea in hidden terminal slot",
     );
   });
 });
 
 describe("attachFocusLog", () => {
   it("records focus leaving the terminal for a button, with both sides", () => {
-    const terminal = slotWithTextarea(false);
+    const terminal = slotWithTextarea();
     const plus = button("session-org-new");
     terminal.focus();
     const { entries } = recording();
@@ -87,7 +83,7 @@ describe("attachFocusLog", () => {
   });
 
   it("records the window losing and regaining focus, with what had focus", () => {
-    const terminal = slotWithTextarea(false);
+    const terminal = slotWithTextarea();
     terminal.focus();
     const { entries } = recording();
     window.dispatchEvent(new FocusEvent("blur"));
@@ -121,7 +117,7 @@ describe("attachFocusLog", () => {
   });
 
   it("leaves keys on a terminal's input to the terminal's own record", () => {
-    const terminal = slotWithTextarea(false);
+    const terminal = slotWithTextarea();
     const { entries } = recording();
     terminal.dispatchEvent(
       new KeyboardEvent("keydown", { key: "a", bubbles: true }),
@@ -129,22 +125,8 @@ describe("attachFocusLog", () => {
     expect(entries).toEqual([]);
   });
 
-  it("records a key that lands in a hidden terminal's input, which the terminal's own record cannot tell apart", () => {
-    const hidden = slotWithTextarea(true);
-    const { entries } = recording();
-    hidden.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "a", bubbles: true }),
-    );
-    expect(entries).toEqual([
-      expect.objectContaining({
-        event: "keydown-elsewhere",
-        target: "textarea.xterm-helper-textarea in hidden terminal slot",
-      }),
-    ]);
-  });
-
   it("records nothing while the switch is off, and nothing once detached", () => {
-    const terminal = slotWithTextarea(false);
+    const terminal = slotWithTextarea();
     const plus = button("session-org-new");
     const off = recording(() => false);
     plus.focus();
