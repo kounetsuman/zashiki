@@ -318,8 +318,19 @@ pub(crate) async fn handle_client_message(
             tokio::spawn(async move { crate::runtime_update::run_runtime_update(hub).await });
             true
         }
-        ClientMessage::CockpitTerminalNew { org, resume_sid } => {
-            handle_session_new(socket, services, &org, resume_sid.as_deref()).await
+        ClientMessage::CockpitTerminalNew {
+            org,
+            resume_sid,
+            term_id,
+        } => {
+            handle_session_new(
+                socket,
+                services,
+                &org,
+                resume_sid.as_deref(),
+                term_id.as_deref(),
+            )
+            .await
         }
         // close aggregates killpg + reap + deregistration + deleting the kept output, and is idempotent
         // even when absent (the bool is discarded).
@@ -327,8 +338,12 @@ pub(crate) async fn handle_client_message(
             crate::control_session::close_cockpit_terminal(services, &cockpit_terminal_id).await;
             true
         }
-        ClientMessage::CockpitTerminalRestart { cockpit_terminal_id } => {
-            handle_session_restart(socket, services, &cockpit_terminal_id).await
+        ClientMessage::CockpitTerminalRestart {
+            cockpit_terminal_id,
+            term_id,
+        } => {
+            handle_session_restart(socket, services, &cockpit_terminal_id, term_id.as_deref())
+                .await
         }
         ClientMessage::CockpitTerminalReorder { order } => {
             services.sessions.set_order(order).await;
@@ -351,12 +366,13 @@ pub(crate) async fn handle_client_message(
             rows: reported_rows,
         } => {
             let (cols, rows, _) = clamp_terminal_size(reported_cols, reported_rows);
-            if services
-                .terms
-                .lock()
-                .unwrap()
-                .set_size(&term_id, cols, rows)
-            {
+            let known = {
+                let mut terms = services.terms.lock().unwrap();
+                let known = terms.set_size(&term_id, cols, rows);
+                terms.note_view_size(&term_id, reported_cols, reported_rows);
+                known
+            };
+            if known {
                 services.sessions.note_view_size(reported_cols, reported_rows);
                 crate::term_attach_pty::resize_owned_term(
                     services,

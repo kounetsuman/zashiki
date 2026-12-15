@@ -21,8 +21,18 @@ pub(crate) async fn handle_term_open(
         return report_error(socket, &services.hub, "term_exists", &message).await;
     }
     services.sessions.note_view_size(cols, rows);
+    let view_size = crate::session_registry::usable_view_size(cols, rows);
     let (cols, rows, _) = clamp_terminal_size(cols, rows);
-    let ok = open_owned_term(socket, services, term_id, cockpit_terminal_id, cols, rows, op_id).await;
+    let ok = open_owned_term(
+        socket,
+        services,
+        term_id,
+        cockpit_terminal_id,
+        (cols, rows),
+        view_size,
+        op_id,
+    )
+    .await;
     let Some(()) = ok else {
         return false;
     };
@@ -43,12 +53,13 @@ async fn open_owned_term(
     services: &ControlServices,
     term_id: String,
     cockpit_terminal_id: Option<String>,
-    cols: u32,
-    rows: u32,
+    (cols, rows): (u32, u32),
+    view_size: Option<(u16, u16)>,
     op_id: Option<String>,
 ) -> Option<()> {
     let session_id = cockpit_terminal_id.unwrap_or_default();
     let mut entry = TermEntry::new(term_id, session_id, cols, rows);
+    entry.view_size = view_size;
     entry.op_id = op_id.as_deref().and_then(LogId::parse);
     services.terms.lock().unwrap().commit(entry);
     Some(())
