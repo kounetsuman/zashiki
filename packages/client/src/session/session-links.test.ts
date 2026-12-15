@@ -5,7 +5,6 @@ import {
   distinctLinkCount,
   filterChips,
   groupLinks,
-  linkIconColor,
   linksInTab,
   linkText,
   selectableFilter,
@@ -174,34 +173,5 @@ describe("linkText", () => {
       title: "https://",
       detail: "https://",
     });
-  });
-});
-
-describe("linkIconColor", () => {
-  function withState(
-    link: SessionLink,
-    state: "open" | "closed" | "merged" | undefined,
-  ): SessionLink {
-    return { ...link, github: { owner: "o", repo: "r", number: 1, state } };
-  }
-
-  it("colours open pull requests and issues green", () => {
-    expect(linkIconColor(withState(pr(1), "open"))).toBe("#98c379");
-    expect(linkIconColor(withState(issue(1), "open"))).toBe("#98c379");
-  });
-
-  it("colours a merged pull request and a closed issue purple", () => {
-    expect(linkIconColor(withState(pr(1), "merged"))).toBe("#c678dd");
-    expect(linkIconColor(withState(issue(1), "closed"))).toBe("#c678dd");
-  });
-
-  it("colours a closed pull request red", () => {
-    expect(linkIconColor(withState(pr(1), "closed"))).toBe("#e06c75");
-  });
-
-  it("leaves the colour to the stylesheet while the state is unknown and for other links", () => {
-    expect(linkIconColor(pr(1))).toBeUndefined();
-    expect(linkIconColor(withState(issue(1), undefined))).toBeUndefined();
-    expect(linkIconColor(other("https://example.com/"))).toBeUndefined();
   });
 });

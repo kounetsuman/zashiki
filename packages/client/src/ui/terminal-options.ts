@@ -1,5 +1,5 @@
 import type { ITerminalOptions } from "@xterm/xterm";
-
+import { paletteColor } from "../lib/palette.js";
 import { DEFAULT_TERMINAL_FONT_SIZE } from "./terminal-font-size.js";
 
 /**
@@ -51,7 +51,7 @@ export function buildTerminalOptions(
     screenReaderMode: true,
     fontSize,
     fontFamily: TERMINAL_FONT_FAMILY,
-    theme: { background: "#141414" },
+    theme: { background: paletteColor("--ui-app-bg") },
     mouseEventsRequireAlt: true,
     macOptionClickForcesSelection: false,
     rightClickSelectsWord: true,

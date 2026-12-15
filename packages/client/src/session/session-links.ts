@@ -107,22 +107,3 @@ export function linkText(link: SessionLink): { title: string; detail: string } {
     detail: `${url.host}${readableRest(url)}`,
   };
 }
-
-const OPEN_COLOR = "#98c379";
-const MERGED_COLOR = "#c678dd";
-const CLOSED_PR_COLOR = "#e06c75";
-const CLOSED_ISSUE_COLOR = MERGED_COLOR;
-
-/** The icon colour for a known state; otherwise the stylesheet's neutral one applies. */
-export function linkIconColor(link: SessionLink): string | undefined {
-  switch (link.github?.state) {
-    case "open":
-      return OPEN_COLOR;
-    case "merged":
-      return MERGED_COLOR;
-    case "closed":
-      return link.kind === "pr" ? CLOSED_PR_COLOR : CLOSED_ISSUE_COLOR;
-    default:
-      return undefined;
-  }
-}

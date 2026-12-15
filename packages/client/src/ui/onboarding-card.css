@@ -5,14 +5,14 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.6);
+  background: var(--ui-backdrop-strong);
   backdrop-filter: blur(2px);
 }
 
 .onboarding-card {
-  --onboarding-card-bg: #17171a;
-  --onboarding-line: #2a2a30;
-  --onboarding-inset: #0e0e10;
+  --onboarding-card-bg: var(--ui-sunken);
+  --onboarding-line: var(--ui-active-bg);
+  --onboarding-inset: var(--ui-inset);
 
   box-sizing: border-box;
   width: min(520px, 92vw);
@@ -22,7 +22,7 @@
   background: var(--onboarding-card-bg);
   border: 1px solid var(--onboarding-line);
   border-radius: 14px;
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.65);
+  box-shadow: 0 16px 48px var(--ui-shadow-strong);
   color: var(--ui-text);
 }
 
@@ -164,7 +164,7 @@
 }
 
 .onboarding-button-primary:hover {
-  background: #ffffff;
+  background: var(--ui-text-strong);
   color: var(--ui-primary-text);
 }
 

@@ -1,15 +1,15 @@
 .modal-box.tabbed-modal {
   --modal-surface: var(--ui-surface);
-  --modal-header-bg: #1c1c1c;
-  --modal-nav-bg: #181818;
+  --modal-header-bg: var(--ui-surface);
+  --modal-nav-bg: var(--ui-sunken);
   --modal-control-bg: var(--ui-control-bg);
   --modal-control-bg-hover: var(--ui-control-bg-hover);
   --modal-active-bg: var(--ui-active-bg);
   --modal-border: var(--ui-border);
-  --modal-border-strong: #3a3a3a;
+  --modal-border-strong: var(--ui-border);
   --modal-divider: var(--ui-divider);
   --modal-text: var(--ui-text);
-  --modal-title: #ffffff;
+  --modal-title: var(--ui-text-strong);
   --modal-text-secondary: var(--ui-text-secondary);
   --modal-text-dim: var(--ui-text-dim);
   --modal-text-muted: var(--ui-text-muted);

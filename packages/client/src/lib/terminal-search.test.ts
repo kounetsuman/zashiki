@@ -1,3 +1,5 @@
+// @vitest-environment jsdom
+
 import { describe, expect, it } from "vitest";
 
 import {
@@ -42,5 +44,16 @@ describe("buildSearchOptions", () => {
     expect(buildSearchOptions(true).incremental).toBe(true);
     expect(buildSearchOptions(false).incremental).toBe(false);
     expect(buildSearchOptions(true).decorations).toBeDefined();
+  });
+
+  it("takes the highlight colors from the palette", () => {
+    const root = document.documentElement.style;
+    root.setProperty("--find-match-bg", "#123456");
+    root.setProperty("--find-match-active-bg", "#abcdef");
+    const decorations = buildSearchOptions(false).decorations;
+    expect(decorations?.matchBackground).toBe("#123456");
+    expect(decorations?.activeMatchBackground).toBe("#abcdef");
+    root.removeProperty("--find-match-bg");
+    root.removeProperty("--find-match-active-bg");
   });
 });

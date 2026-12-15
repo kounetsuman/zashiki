@@ -6,7 +6,7 @@
   justify-content: center;
   align-items: flex-start;
   padding-top: 8vh;
-  background: rgba(0, 0, 0, 0.4);
+  background: var(--ui-backdrop);
 }
 
 .quickopen-box {
@@ -15,31 +15,31 @@
   width: min(92vw, 700px);
   max-height: 70vh;
   overflow: hidden;
-  background: #1e1e1e;
-  border: 1px solid #444;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border-strong);
   border-radius: 6px;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6);
-  color: #ddd;
+  box-shadow: 0 8px 32px var(--ui-shadow-strong);
+  color: var(--ui-text-body);
 }
 
 .quickopen-input {
   flex: none;
   margin: 8px;
-  background: #252525;
-  border: 1px solid #333;
+  background: var(--ui-raised);
+  border: 1px solid var(--ui-border-subtle);
   border-radius: 4px;
-  color: #ddd;
+  color: var(--ui-text-body);
   font: inherit;
   padding: 6px 10px;
 }
 
 .quickopen-input:focus {
   outline: none;
-  border-color: #4a7;
+  border-color: var(--ui-focus);
 }
 
 .quickopen-empty {
-  color: #888;
+  color: var(--ui-text-muted);
   padding: 8px 14px 12px;
 }
 
@@ -55,7 +55,7 @@
   width: 100%;
   background: transparent;
   border: none;
-  color: #ddd;
+  color: var(--ui-text-body);
   cursor: pointer;
   font: inherit;
   text-align: left;
@@ -65,18 +65,18 @@
 }
 
 .quickopen-row[data-selected="true"] {
-  background: #094771;
+  background: var(--ui-active-bg);
 }
 
 .quickopen-name {
   flex: none;
-  color: #eee;
+  color: var(--ui-text);
 }
 
 .quickopen-dir {
   flex: 1;
   min-width: 0;
-  color: #888;
+  color: var(--ui-text-muted);
   font-size: 0.9em;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -86,7 +86,7 @@
   flex: none;
   margin-left: auto;
   padding-left: 12px;
-  color: #888;
+  color: var(--ui-text-muted);
   font-size: 0.85em;
   display: inline-flex;
   align-items: center;
@@ -95,17 +95,17 @@
 
 .quickopen-hit {
   background: transparent;
-  color: #4da3ff;
+  color: var(--ui-text-strong);
   font-weight: 600;
 }
 
 .quickopen-row[data-selected="true"] .quickopen-hit {
-  color: #9cd2ff;
+  color: var(--ui-text-strong);
 }
 
 .quickopen-truncated {
   flex: none;
-  color: #888;
+  color: var(--ui-text-muted);
   padding: 4px 14px 8px;
   font-size: 0.9em;
 }

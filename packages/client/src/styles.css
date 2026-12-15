@@ -3,25 +3,99 @@
 }
 
 :root {
+  /* Neutrals. Surfaces from darkest to lightest. */
+  --ui-inset: #0e0e10;
+  --ui-app-bg: #141414;
+  --ui-sunken: #171717;
+  --ui-surface: #1c1c1c;
+  --ui-raised: #232323;
+  --ui-control-bg: #262626;
+  --ui-active-bg: #2a2a2a;
+  --ui-control-bg-hover: #2e2e2e;
+  --ui-hover-strong: #333333;
+  --ui-hover-overlay: rgb(255 255 255 / 4%);
+
+  /* Lines. */
+  --ui-divider: #2a2a2a;
+  --ui-border-subtle: #333333;
+  --ui-border: #3a3a3a;
+  --ui-border-strong: #444444;
+  --ui-border-stronger: #555555;
+  --ui-focus: #8c8c8c;
+
+  /* Text, from strongest to faintest. */
+  --ui-text-strong: #ffffff;
+  --ui-text: #ededed;
+  --ui-text-body: #dddddd;
+  --ui-text-soft: #cccccc;
+  --ui-text-secondary: #b5b5b5;
+  --ui-text-dim: #9a9a9a;
+  --ui-text-muted: #8c8c8c;
+  --ui-text-faint: #777777;
+  --ui-text-disabled: #666666;
+  --ui-link: #ededed;
+
+  --ui-primary-bg: #ededed;
+  --ui-primary-bg-hover: #ffffff;
+  --ui-primary-text: #111111;
+
+  --ui-shadow: rgb(0 0 0 / 50%);
+  --ui-shadow-strong: rgb(0 0 0 / 60%);
+  --ui-backdrop: rgb(0 0 0 / 50%);
+  --ui-backdrop-strong: rgb(0 0 0 / 65%);
+  --ui-radius: 6px;
+
+  /* Status: normal events, things that need the user, things that could not be done. */
+  --status-normal: #7aa2f7;
+  --status-success: #98c379;
+  --status-attention: #e5c07b;
+  --status-attention-strong: #f0b429;
+  --status-attention-bg: #24200f;
+  --status-attention-border: #7a5a2a;
+  --status-failure: #e06c75;
+  --status-failure-hover: #ff8088;
+  --status-failure-text: #f2c9cd;
+  --status-failure-bg: #3a2020;
+  --status-failure-border: #6a3a3a;
+  --status-failure-tint: rgb(224 108 117 / 10%);
+  --danger-bg: #c0392b;
+  --danger-bg-hover: #c4443c;
+
   --severity-warn: #e5c07b;
   --severity-high: #e59f52;
   --severity-crit: #ff6b6b;
 
-  /* Monochrome palette shared by the settings modal and other controls. */
-  --ui-surface: #1c1c1c;
-  --ui-control-bg: #262626;
-  --ui-control-bg-hover: #2e2e2e;
-  --ui-active-bg: #2a2a2a;
-  --ui-border: #3a3a3a;
-  --ui-divider: #2a2a2a;
-  --ui-text: #ededed;
-  --ui-text-secondary: #b5b5b5;
-  --ui-text-dim: #9a9a9a;
-  --ui-text-muted: #8c8c8c;
-  --ui-focus: #8c8c8c;
-  --ui-primary-bg: #ededed;
-  --ui-primary-text: #111111;
-  --ui-radius: 6px;
+  /* Session states that have no status meaning of their own. */
+  --state-watching: #c678dd;
+  --state-menu: #9aa5ce;
+  --state-api-error: #d19a66;
+
+  --diff-added: #7ee787;
+  --diff-removed: #f85149;
+
+  --find-match-bg: #4d4423;
+  --find-match-active-bg: #d7a100;
+  --find-match-active-ruler: #ffcc00;
+
+  --welcome-tone: #19d3e6;
+
+  /* Categorical colors: one per column of a CSV/TSV table, one per kind in session stats. */
+  --data-column-0: #e5c07b;
+  --data-column-1: #98c379;
+  --data-column-2: #61afef;
+  --data-column-3: #e06c75;
+  --data-column-4: #c678dd;
+  --data-column-5: #56b6c2;
+  --data-column-6: #d19a66;
+  --data-column-7: #9aa7b8;
+  --stats-kind-read: #7aa2f7;
+  --stats-kind-edit: #e0af68;
+  --stats-kind-command: #9ece6a;
+  --stats-kind-web: #7dcfff;
+  --stats-kind-search: #bb9af7;
+  --stats-kind-subagent: #ff9e64;
+  --stats-kind-skill: #73daca;
+  --stats-kind-tool: #a9b1d6;
 }
 
 html,
@@ -35,8 +109,8 @@ body,
 }
 
 body {
-  background: #141414;
-  color: #ddd;
+  background: var(--ui-app-bg);
+  color: var(--ui-text-body);
   font-family:
     -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", sans-serif;
   font-size: 13px;
@@ -70,7 +144,7 @@ textarea {
   align-items: center;
   gap: 4px;
   font-size: 11px;
-  color: #ff6b6b;
+  color: var(--severity-crit);
   font-variant-numeric: tabular-nums;
 }
 
@@ -101,21 +175,21 @@ textarea {
 
 .session-empty-guide {
   padding: 4px 8px;
-  color: #999;
+  color: var(--ui-text-dim);
   line-height: 1.6;
 }
 
 .session-empty-guide code {
-  color: #7aa2f7;
+  color: var(--ui-text);
 }
 
 .session-empty-guide pre {
   margin: 4px 0;
   padding: 6px 8px;
-  background: #1b1b1b;
-  border: 1px solid #333;
+  background: var(--ui-sunken);
+  border: 1px solid var(--ui-border-subtle);
   border-radius: 4px;
-  color: #bbb;
+  color: var(--ui-text-secondary);
   overflow-x: auto;
 }
 
@@ -131,7 +205,7 @@ textarea {
 .session-confirm-ok,
 .session-confirm-cancel {
   background: transparent;
-  border: 1px solid #444;
+  border: 1px solid var(--ui-border-strong);
   border-radius: 3px;
   cursor: pointer;
   font: inherit;
@@ -140,22 +214,22 @@ textarea {
 }
 
 .session-confirm-ok {
-  color: #e06c75;
-  border-color: #6a3a3a;
+  color: var(--status-failure);
+  border-color: var(--status-failure-border);
 }
 
 .session-confirm-ok:hover {
-  background: #3a2020;
-  color: #ff8088;
+  background: var(--status-failure-bg);
+  color: var(--status-failure-hover);
 }
 
 .session-confirm-cancel {
-  color: #999;
+  color: var(--ui-text-dim);
 }
 
 .session-confirm-cancel:hover {
-  background: #2a2a2a;
-  color: #ddd;
+  background: var(--ui-active-bg);
+  color: var(--ui-text-body);
 }
 
 .session-org-header {
@@ -169,7 +243,7 @@ textarea {
 }
 
 .session-org-drop {
-  box-shadow: inset 0 2px 0 0 #7aa2f7;
+  box-shadow: inset 0 2px 0 0 var(--ui-focus);
 }
 
 .session-row[draggable="true"] {
@@ -177,14 +251,14 @@ textarea {
 }
 
 .session-row-drop {
-  box-shadow: inset 0 2px 0 0 #7aa2f7;
+  box-shadow: inset 0 2px 0 0 var(--ui-focus);
 }
 
 .session-org-toggle {
   background: transparent;
   border: none;
   /* 既定は白（ビュー文字色）。org 色は repos.conf 併記時に inline style で上書き（issue #107）。 */
-  color: #ddd;
+  color: var(--ui-text-body);
   cursor: pointer;
   font: inherit;
   padding: 2px 8px;
@@ -194,7 +268,7 @@ textarea {
 
 /* ↑↓ のフォーカス枠（org 見出し行。セッション行の .session-row-focused と同じ内側ボーダー。issue #179）。 */
 .session-org-toggle.session-org-focused {
-  box-shadow: inset 0 0 0 1px #61afef;
+  box-shadow: inset 0 0 0 1px var(--ui-focus);
 }
 
 /* org ヘッダ右端の可視新規ボタン（+。常時表示。issue #137）。
@@ -205,15 +279,15 @@ textarea {
   background: transparent;
   border: none;
   border-radius: 3px;
-  color: #666;
+  color: var(--ui-text-disabled);
   cursor: pointer;
   font: inherit;
   padding: 2px 8px;
 }
 
 .session-org-new:hover {
-  background: #1f2a1f;
-  color: #98c379;
+  background: var(--ui-active-bg);
+  color: var(--ui-text);
 }
 
 .session-row {
@@ -230,15 +304,15 @@ textarea {
   background: transparent;
   border: none;
   border-radius: 3px;
-  color: #666;
+  color: var(--ui-text-disabled);
   cursor: pointer;
   font: inherit;
   padding: 2px 6px;
 }
 
 .session-row-close:hover {
-  background: #3a2020;
-  color: #ff8088;
+  background: var(--status-failure-bg);
+  color: var(--status-failure-hover);
 }
 
 .session-row-close .material-symbols-outlined {
@@ -254,8 +328,8 @@ textarea {
 .session-row-close-armed,
 .session-row-close-armed:hover {
   gap: 2px;
-  background: #c4443c;
-  color: #fff;
+  background: var(--danger-bg-hover);
+  color: var(--ui-text-strong);
   font-size: 11px;
   font-weight: 600;
 }
@@ -265,7 +339,7 @@ textarea {
 }
 
 .session-row-deleting-label {
-  color: #777;
+  color: var(--ui-text-faint);
   font-size: 11px;
 }
 
@@ -297,15 +371,15 @@ textarea {
  * lines up with unselected rows. */
 .session-row-main[aria-current="true"],
 .session-row-main[aria-current="true"]:hover {
-  background: #333b47;
-  color: #fff;
+  background: var(--ui-hover-strong);
+  color: var(--ui-text-strong);
   border-left: 3px solid var(--org-color, transparent);
   padding-left: 5px;
 }
 
 /* ↑↓ のフォーカス枠（選択＝背景ハイライトと区別できるよう内側ボーダーで示す）。 */
 .session-row-main.session-row-focused {
-  box-shadow: inset 0 0 0 1px #61afef;
+  box-shadow: inset 0 0 0 1px var(--ui-focus);
 }
 
 /* 右クリック Rename のインライン編集行（タブの .tab-title-input と同規約。issue #318）。 */
@@ -317,10 +391,10 @@ textarea {
   flex: 1;
   min-width: 0;
   padding: 0 4px;
-  border: 1px solid #4a6da7;
+  border: 1px solid var(--ui-focus);
   border-radius: 3px;
-  background: #1e1e1e;
-  color: #eee;
+  background: var(--ui-surface);
+  color: var(--ui-text);
   font: inherit;
 }
 
@@ -339,10 +413,10 @@ textarea {
   max-height: 100vh;
   padding: 4px;
   overflow-y: auto;
-  background: #1e1e1e;
-  border: 1px solid #444;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border-strong);
   border-radius: 4px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 4px 16px var(--ui-shadow);
 }
 
 .session-context-item {
@@ -352,7 +426,7 @@ textarea {
   background: transparent;
   border: none;
   border-radius: 3px;
-  color: #ddd;
+  color: var(--ui-text-body);
   cursor: pointer;
   font: inherit;
   font-size: 12px;
@@ -360,7 +434,7 @@ textarea {
 }
 
 .session-context-item:hover:not(:disabled) {
-  background: #2a2a2a;
+  background: var(--ui-active-bg);
 }
 
 /* Confirm pair inside a context menu. It replaces the menu rather than growing inside it, so the two
@@ -373,7 +447,7 @@ textarea {
 }
 
 .session-context-item:disabled {
-  color: #666;
+  color: var(--ui-text-disabled);
   cursor: default;
 }
 
@@ -385,11 +459,11 @@ textarea {
   transform: translateX(-50%);
   z-index: 1300;
   padding: 8px 16px;
-  background: #1e1e1e;
-  border: 1px solid #444;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border-strong);
   border-radius: 4px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
-  color: #ddd;
+  box-shadow: 0 4px 16px var(--ui-shadow);
+  color: var(--ui-text-body);
   font-size: 12px;
   pointer-events: none;
 }
@@ -400,12 +474,12 @@ textarea {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: #777;
+  color: var(--ui-text-faint);
 }
 
 /* A starting row's progress under its title: a third per startup step, fading out once ready. */
 .startup-line {
-  --startup-tone: #19d3e6;
+  --startup-tone: var(--welcome-tone);
   position: absolute;
   left: 0.25em;
   bottom: 0;
@@ -470,51 +544,51 @@ textarea {
 /* 状態色: 入力待 黄 / 実行中 既定 / 完了 緑 / API エラー 橙 / 監視 紫 / 起動中 青 / claude無 灰 / 新規 薄灰 */
 
 .state-waiting_input {
-  color: #e5c07b;
+  color: var(--status-attention);
 }
 
 .state-starting {
-  color: #61afef;
+  color: var(--status-normal);
 }
 
 .state-fresh {
-  color: #6b7280;
+  color: var(--ui-text-disabled);
 }
 
 .state-running {
-  color: #ddd;
+  color: var(--ui-text-body);
 }
 
 .state-idle {
-  color: #98c379;
+  color: var(--status-success);
 }
 
 .state-watching {
-  color: #c678dd;
+  color: var(--state-watching);
 }
 
 .state-no_claude {
-  color: #777;
+  color: var(--ui-text-faint);
 }
 
 .state-exited {
-  color: #e06c75;
+  color: var(--status-failure);
 }
 
 .state-unknown {
-  color: #777;
+  color: var(--ui-text-faint);
 }
 
 .state-menu {
-  color: #9aa5ce;
+  color: var(--state-menu);
 }
 
 .state-api_error {
-  color: #d19a66;
+  color: var(--state-api-error);
 }
 
 .state-running_bg_agent {
-  color: #ddd;
+  color: var(--ui-text-body);
 }
 
 .state.state-stack {
@@ -554,11 +628,11 @@ textarea {
   right: -3px;
   top: -3px;
   font-size: 9px;
-  color: #ff6b6b;
+  color: var(--severity-crit);
   text-shadow:
-    0 0 1px #141414,
-    0 0 1px #141414,
-    0 0 2px #141414;
+    0 0 1px var(--ui-app-bg),
+    0 0 1px var(--ui-app-bg),
+    0 0 2px var(--ui-app-bg);
 }
 
 /* 併走アクティビティのチップ: agent / shell / monitor / vitest を状態グリフの隣に添える。 */
@@ -567,18 +641,18 @@ textarea {
   align-items: center;
   margin-left: 2px;
   font-size: 11px;
-  color: #8b93a7;
+  color: var(--ui-text-muted);
   font-variant-numeric: tabular-nums;
 }
 
 /* vitest は CPU を食う持続シグナルなので、目に留まる暖色で他チップと差をつける。 */
 .session-activity-vitest {
-  color: #d9a441;
+  color: var(--status-attention);
 }
 
 /* 止まっていそうなバックグラウンドタスクを持つシェルのチップ。 */
 .session-activity-stalled {
-  color: #f0b429;
+  color: var(--status-attention-strong);
 }
 
 .session-activity-glyph {
@@ -605,17 +679,17 @@ textarea {
   width: 320px;
   flex: none;
   min-height: 0;
-  background: #181818;
+  background: var(--ui-sunken);
 }
 
 /* RIGHT カラム: Cockpit Terminal List を常時占有（最右・固定幅）。 */
 .right-column {
-  border-left: 1px solid #333;
+  border-left: 1px solid var(--ui-border-subtle);
 }
 
 /* LEFT エリア: ナビゲーションで選ばれたビューを表示（選択が無い時は非描画で閉じる）。 */
 .left-area {
-  border-right: 1px solid #333;
+  border-right: 1px solid var(--ui-border-subtle);
 }
 
 /* Opening or closing a view slides the left area in or out. Its width is taken or given back in
@@ -707,8 +781,8 @@ textarea {
   flex: none;
   width: 48px;
   padding: 6px 0;
-  background: #1c1c1c;
-  border-right: 1px solid #333;
+  background: var(--ui-surface);
+  border-right: 1px solid var(--ui-border-subtle);
 }
 
 .nav-items {
@@ -733,20 +807,20 @@ textarea {
   border: none;
   border-left: 2px solid transparent;
   background: transparent;
-  color: #8a8a8a;
+  color: var(--ui-text-muted);
   line-height: 1;
   cursor: pointer;
 }
 
 .nav-item:hover {
-  color: #ddd;
-  background: #2a2a2a;
+  color: var(--ui-text-body);
+  background: var(--ui-active-bg);
 }
 
 /* 選択中ビューのアイコンに色を付ける（左ボーダー + 文字色。VS Code のアクティビティバー流儀）。 */
 .nav-item.is-active {
-  color: #fff;
-  border-left-color: #4a6da7;
+  color: var(--ui-text-strong);
+  border-left-color: var(--ui-text);
 }
 
 /* 通知の未読件数バッジ（アイコン右上に重畳）。 */
@@ -758,8 +832,8 @@ textarea {
   height: 14px;
   padding: 0 3px;
   border-radius: 7px;
-  background: #e06c75;
-  color: #fff;
+  background: var(--status-failure);
+  color: var(--ui-text-strong);
   font-size: 9px;
   line-height: 14px;
   text-align: center;
@@ -797,9 +871,9 @@ textarea {
   align-items: center;
   gap: 18px;
   padding: 4px 10px;
-  background: linear-gradient(180deg, #1c1c1c, #181818);
-  border-top: 2px solid #333;
-  color: #9aa0a6;
+  background: linear-gradient(180deg, var(--ui-surface), var(--ui-sunken));
+  border-top: 2px solid var(--ui-border-subtle);
+  color: var(--ui-text-dim);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -818,21 +892,21 @@ textarea {
   flex: none;
   font-size: 15px;
   line-height: 1;
-  color: #6b7078;
+  color: var(--ui-text-disabled);
 }
 
 .ss-val {
   display: inline-flex;
   align-items: baseline;
   gap: 3px;
-  color: #d0d3d6;
+  color: var(--ui-text-body);
 }
 
 .ss-cap {
   font-size: 9px;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: #6b7078;
+  color: var(--ui-text-disabled);
 }
 
 .ss-val.ss-warn {
@@ -867,7 +941,7 @@ textarea {
 
 .ss-toggle:hover .ss-icon,
 .ss-toggle[aria-expanded="true"] .ss-icon {
-  color: #d0d3d6;
+  color: var(--ui-text-body);
 }
 
 .ss-links {
@@ -886,19 +960,19 @@ textarea {
   border: 1px solid transparent;
   border-radius: 4px;
   background: none;
-  color: #d0d3d6;
+  color: var(--ui-text-body);
   font: inherit;
   cursor: pointer;
 }
 
 .ss-links-button:hover .ss-icon,
 .ss-links-button[aria-expanded="true"] .ss-icon {
-  color: #d0d3d6;
+  color: var(--ui-text-body);
 }
 
 .ss-links-button[aria-expanded="true"] {
-  background: #2a2a2a;
-  border-color: #4a6da7;
+  background: var(--ui-active-bg);
+  border-color: var(--ui-focus);
 }
 
 .app-tooltip {
@@ -907,12 +981,12 @@ textarea {
   z-index: 1000;
   padding: 4px 8px;
   border-radius: 4px;
-  background: #2a2d31;
-  border: 1px solid #3a3d42;
-  color: #e6e6e6;
+  background: var(--ui-active-bg);
+  border: 1px solid var(--ui-border);
+  color: var(--ui-text);
   font-size: 11px;
   white-space: nowrap;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 4px 12px var(--ui-shadow);
   pointer-events: none;
 }
 
@@ -924,8 +998,8 @@ textarea {
   align-items: center;
   flex: none;
   padding: 4px 10px;
-  background: #171717;
-  border-bottom: 1px solid #333;
+  background: var(--ui-sunken);
+  border-bottom: 1px solid var(--ui-border-subtle);
 }
 
 /* On macOS the window uses an overlay title bar, so the webview reaches up into the native title bar
@@ -939,8 +1013,8 @@ textarea {
   flex: none;
   height: 28px;
   padding: 0 10px;
-  background: #171717;
-  border-bottom: 1px solid #333;
+  background: var(--ui-sunken);
+  border-bottom: 1px solid var(--ui-border-subtle);
 }
 
 .update-banner-button {
@@ -950,8 +1024,8 @@ textarea {
   padding: 3px 12px;
   border: none;
   border-radius: 4px;
-  background: #0e639c;
-  color: #fff;
+  background: var(--ui-primary-bg);
+  color: var(--ui-primary-text);
   font: inherit;
   font-size: 12px;
   line-height: 1.4;
@@ -960,7 +1034,7 @@ textarea {
 }
 
 .update-banner-button:hover:not(:disabled) {
-  background: #1177bb;
+  background: var(--ui-primary-bg-hover);
 }
 
 .update-banner-button:disabled {
@@ -989,8 +1063,8 @@ textarea {
   flex: none;
   min-width: 0;
   overflow: hidden;
-  background: #171717;
-  border-bottom: 2px solid #333;
+  background: var(--ui-sunken);
+  border-bottom: 2px solid var(--ui-border-subtle);
 }
 
 /* Pinned tabs sit in their own strip, which the unpinned tabs never scroll; the rest scroll beside it. */
@@ -1007,7 +1081,7 @@ textarea {
   max-width: 66%;
   overflow-x: auto;
   scrollbar-width: none;
-  border-right: 1px solid #333;
+  border-right: 1px solid var(--ui-border-subtle);
 }
 
 /* No other tab to strand, so the cap is lifted and pinned tabs keep the one width. */
@@ -1034,11 +1108,11 @@ textarea {
   align-items: center;
   flex: none;
   width: 220px;
-  border-right: 1px solid #2a2a2a;
+  border-right: 1px solid var(--ui-divider);
   border-top: 2px solid transparent;
   border-bottom: 2px solid transparent;
-  background: #232323;
-  color: #9a9a9a;
+  background: var(--ui-raised);
+  color: var(--ui-text-dim);
 }
 
 /* Against the cap above, a pinned tab narrows rather than lose its right edge, where the close and
@@ -1060,7 +1134,7 @@ textarea {
 }
 
 .tab:hover {
-  background: #2a2a2a;
+  background: var(--ui-active-bg);
 }
 
 /* ドラッグ&ドロップ並べ替え（issue #232）。掴んでいるタブは薄く、ドロップ先は左端に挿入位置バーを出す。 */
@@ -1073,16 +1147,16 @@ textarea {
 }
 
 .tab.tab-drag-over {
-  box-shadow: inset 2px 0 0 0 #4a6da7;
+  box-shadow: inset 2px 0 0 0 var(--ui-focus);
 }
 
 /* 選択中タブ（VSCode 風。上ボーダー + 明るい背景/文字）。org 色が解決できるタブは
  * 上ボーダーが inline style で上書きされる。下端の org 色ラインはタブ単位でなく
  * タブバー全幅（.tab-bar の border-bottom）に出す。 */
 .tab.tab-active {
-  background: #1e1e1e;
-  color: #fff;
-  border-top-color: #4a6da7;
+  background: var(--ui-surface);
+  color: var(--ui-text-strong);
+  border-top-color: var(--ui-text);
 }
 
 .tab-main {
@@ -1115,10 +1189,10 @@ textarea {
   min-width: 0;
   margin: 2px 4px 2px 6px;
   padding: 0 4px;
-  border: 1px solid #4a6da7;
+  border: 1px solid var(--ui-focus);
   border-radius: 3px;
-  background: #1e1e1e;
-  color: #eee;
+  background: var(--ui-surface);
+  color: var(--ui-text);
   font: inherit;
 }
 
@@ -1149,14 +1223,14 @@ textarea {
   border: none;
   border-radius: 3px;
   background: transparent;
-  color: #8a8a8a;
+  color: var(--ui-text-muted);
   line-height: 1;
   cursor: pointer;
 }
 
 .tab-close:hover {
-  background: #444;
-  color: #fff;
+  background: var(--ui-border-strong);
+  color: var(--ui-text-strong);
 }
 
 /* Pin indicator on a user-pinned tab (leading, before the org dot). Click to unpin. */
@@ -1172,14 +1246,14 @@ textarea {
   border: none;
   border-radius: 3px;
   background: transparent;
-  color: #7f9cc9;
+  color: var(--ui-text-dim);
   line-height: 1;
   cursor: pointer;
 }
 
 .tab-pin:hover {
-  background: #444;
-  color: #fff;
+  background: var(--ui-border-strong);
+  color: var(--ui-text-strong);
 }
 
 .tab-pin .material-symbols-outlined {
@@ -1199,7 +1273,7 @@ textarea {
   height: 8px;
   margin-right: 9px;
   border-radius: 50%;
-  background: #c5c5c5;
+  background: var(--ui-text-soft);
 }
 
 /* Clean state: keep the dot's slot so the label ellipsizes at the same point either way. */
@@ -1217,7 +1291,7 @@ textarea {
   flex: none;
   font-size: 14px;
   line-height: 1;
-  color: #61afef;
+  color: var(--ui-text-dim);
 }
 
 .tab-popped-out-mark {
@@ -1232,7 +1306,7 @@ textarea {
   display: block;
   margin: 0 auto 12px;
   font-size: 40px;
-  color: #6b7078;
+  color: var(--ui-text-disabled);
 }
 
 .popped-out-notice-actions {
@@ -1247,18 +1321,18 @@ textarea {
   align-items: center;
   gap: 4px;
   padding: 3px 10px 3px 8px;
-  border: 1px solid #3c3c3c;
+  border: 1px solid var(--ui-border);
   border-radius: 4px;
   background: transparent;
-  color: #ddd;
+  color: var(--ui-text-body);
   cursor: pointer;
   font: inherit;
   font-size: 12px;
 }
 
 .pop-out-button:hover {
-  background: #2a2a2a;
-  color: #fff;
+  background: var(--ui-active-bg);
+  color: var(--ui-text-strong);
 }
 
 .pop-out-button .material-symbols-outlined {
@@ -1280,9 +1354,9 @@ textarea {
   gap: 6px;
   height: 32px;
   padding: 0 8px 0 2px;
-  background: #171717;
-  border-bottom: 1px solid #333;
-  color: #ddd;
+  background: var(--ui-sunken);
+  border-bottom: 1px solid var(--ui-border-subtle);
+  color: var(--ui-text-body);
 }
 
 .pop-out-header > .material-symbols-outlined {
@@ -1310,7 +1384,7 @@ textarea {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  background: #1e1e1e;
+  background: var(--ui-surface);
 }
 
 .viewer-toolbar {
@@ -1320,14 +1394,14 @@ textarea {
   flex: none;
   height: 28px;
   padding: 0 8px;
-  border-bottom: 1px solid #333;
-  background: #181818;
+  border-bottom: 1px solid var(--ui-border-subtle);
+  background: var(--ui-sunken);
 }
 
 .viewer-path {
   flex: 1;
   min-width: 0;
-  color: #bbb;
+  color: var(--ui-text-secondary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1342,9 +1416,9 @@ textarea {
   width: 20px;
   height: 20px;
   background: transparent;
-  border: 1px solid #444;
+  border: 1px solid var(--ui-border-strong);
   border-radius: 3px;
-  color: #ccc;
+  color: var(--ui-text-soft);
   cursor: pointer;
   font: inherit;
   font-size: 12px;
@@ -1354,9 +1428,9 @@ textarea {
 .viewer-toggle {
   flex: none;
   background: transparent;
-  border: 1px solid #444;
+  border: 1px solid var(--ui-border-strong);
   border-radius: 3px;
-  color: #ccc;
+  color: var(--ui-text-soft);
   cursor: pointer;
   font: inherit;
   font-size: 12px;
@@ -1365,10 +1439,10 @@ textarea {
 
 .viewer-encoding {
   flex: none;
-  background: #181818;
-  border: 1px solid #444;
+  background: var(--ui-sunken);
+  border: 1px solid var(--ui-border-strong);
   border-radius: 3px;
-  color: #ccc;
+  color: var(--ui-text-soft);
   cursor: pointer;
   font: inherit;
   font-size: 12px;
@@ -1384,14 +1458,14 @@ textarea {
 .viewer-copy:hover,
 .viewer-wrap:hover,
 .viewer-toggle:hover {
-  background: #2a2a2a;
-  color: #fff;
+  background: var(--ui-active-bg);
+  color: var(--ui-text-strong);
 }
 
 .viewer-wrap.is-active,
 .viewer-toggle.is-active {
-  border-color: #4a6da7;
-  color: #fff;
+  border-color: var(--ui-focus);
+  color: var(--ui-text-strong);
 }
 
 .viewer-body {
@@ -1429,7 +1503,7 @@ textarea {
   inset: 0;
   overflow: auto;
   padding: 16px 24px;
-  color: #abb2bf;
+  color: var(--ui-text-secondary);
 }
 
 .viewer-font p {
@@ -1441,19 +1515,19 @@ textarea {
   font-size: 28px;
   line-height: 1.4;
   padding-bottom: 16px;
-  border-bottom: 1px solid #333;
+  border-bottom: 1px solid var(--ui-border-subtle);
 }
 
 .viewer-font-sample {
   padding: 12px 0;
-  border-bottom: 1px solid #2a2a2a;
+  border-bottom: 1px solid var(--ui-divider);
 }
 
 .viewer-font-size {
   display: block;
   margin-bottom: 4px;
   font-size: 11px;
-  color: #888;
+  color: var(--ui-text-muted);
 }
 
 /* HTML / PDF preview: fill the body. */
@@ -1469,7 +1543,7 @@ textarea {
 /* White canvas since pages assume a light background and the framed document is
    transparent by default. */
 .viewer-html-frame {
-  background: #fff;
+  background: var(--ui-text-strong);
 }
 
 /* ---- CSV / TSV table view ---- */
@@ -1495,8 +1569,8 @@ textarea {
 .delimited-table td {
   max-width: 42ch;
   padding: 0 10px;
-  border-right: 1px solid #2c2c2c;
-  border-bottom: 1px solid #262626;
+  border-right: 1px solid var(--ui-divider);
+  border-bottom: 1px solid var(--ui-divider);
   /* nowrap, not pre: a quoted cell can hold newlines, and a record belongs on one row
      (the full text stays in the cell's tooltip). */
   white-space: nowrap;
@@ -1511,8 +1585,8 @@ textarea {
   top: 0;
   z-index: 2;
   padding: 0;
-  background: #252526;
-  border-bottom: 1px solid #3c3c3c;
+  background: var(--ui-raised);
+  border-bottom: 1px solid var(--ui-border);
   font-weight: bold;
 }
 
@@ -1523,20 +1597,20 @@ textarea {
   left: 0;
   z-index: 1;
   min-width: 3ch;
-  background: #1b1b1b;
-  border-right: 1px solid #3c3c3c;
-  color: #6a6a6a;
+  background: var(--ui-sunken);
+  border-right: 1px solid var(--ui-border);
+  color: var(--ui-text-disabled);
   text-align: right;
   user-select: none;
 }
 
 .delimited-table thead .delimited-rownum {
   z-index: 3;
-  background: #252526;
+  background: var(--ui-raised);
 }
 
 .delimited-table tbody tr:hover td {
-  background: #2a2d2e;
+  background: var(--ui-active-bg);
 }
 
 .delimited-table .is-numeric {
@@ -1561,7 +1635,7 @@ textarea {
 }
 
 .delimited-sort:hover {
-  background: #333;
+  background: var(--ui-hover-strong);
 }
 
 .delimited-name {
@@ -1571,35 +1645,35 @@ textarea {
 
 .delimited-arrow {
   flex: none;
-  color: #8a8a8a;
+  color: var(--ui-text-muted);
   font-size: 9px;
 }
 
 /* Rainbow columns: cells take their colour from the column's position, so a record
    reads across without counting delimiters. */
 .delimited-table [data-column="0"] {
-  color: #e5c07b;
+  color: var(--data-column-0);
 }
 .delimited-table [data-column="1"] {
-  color: #98c379;
+  color: var(--data-column-1);
 }
 .delimited-table [data-column="2"] {
-  color: #61afef;
+  color: var(--data-column-2);
 }
 .delimited-table [data-column="3"] {
-  color: #e06c75;
+  color: var(--data-column-3);
 }
 .delimited-table [data-column="4"] {
-  color: #c678dd;
+  color: var(--data-column-4);
 }
 .delimited-table [data-column="5"] {
-  color: #56b6c2;
+  color: var(--data-column-5);
 }
 .delimited-table [data-column="6"] {
-  color: #d19a66;
+  color: var(--data-column-6);
 }
 .delimited-table [data-column="7"] {
-  color: #9aa7b8;
+  color: var(--data-column-7);
 }
 
 .delimited-truncated {
@@ -1610,14 +1684,14 @@ textarea {
   gap: 16px;
   margin: 0;
   padding: 3px 10px;
-  background: #252526;
-  border-top: 1px solid #3c3c3c;
-  color: #bbb;
+  background: var(--ui-raised);
+  border-top: 1px solid var(--ui-border);
+  color: var(--ui-text-secondary);
 }
 
 .delimited-empty {
   padding: 12px;
-  color: #bbb;
+  color: var(--ui-text-secondary);
 }
 
 /* ---- Memo（issue #268。唯一の編集可能サーフェス） ---- */
@@ -1631,7 +1705,7 @@ textarea {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  background: #1e1e1e;
+  background: var(--ui-surface);
 }
 
 .memo-toolbar {
@@ -1641,14 +1715,14 @@ textarea {
   flex: none;
   height: 28px;
   padding: 0 8px;
-  border-bottom: 1px solid #333;
-  background: #181818;
+  border-bottom: 1px solid var(--ui-border-subtle);
+  background: var(--ui-sunken);
 }
 
 .memo-title {
   flex: 1;
   min-width: 0;
-  color: #bbb;
+  color: var(--ui-text-secondary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1657,9 +1731,9 @@ textarea {
 .memo-save {
   flex: none;
   background: transparent;
-  border: 1px solid #444;
+  border: 1px solid var(--ui-border-strong);
   border-radius: 3px;
-  color: #ccc;
+  color: var(--ui-text-soft);
   cursor: pointer;
   font: inherit;
   font-size: 12px;
@@ -1667,8 +1741,8 @@ textarea {
 }
 
 .memo-save:hover:not(:disabled) {
-  background: #2a2a2a;
-  color: #fff;
+  background: var(--ui-active-bg);
+  color: var(--ui-text-strong);
 }
 
 .memo-save:disabled {
@@ -1683,9 +1757,9 @@ textarea {
   flex: none;
   height: 22px;
   padding: 0 10px;
-  border-top: 1px solid #333;
-  background: #181818;
-  color: #9a9a9a;
+  border-top: 1px solid var(--ui-border-subtle);
+  background: var(--ui-sunken);
+  color: var(--ui-text-dim);
   font-size: 12px;
 }
 
@@ -1728,10 +1802,10 @@ textarea {
   gap: 4px;
   margin: 6px 14px 0 0;
   padding: 4px 6px;
-  background: #1e1e1e;
-  border: 1px solid #3a3a3a;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border);
   border-radius: 6px;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 4px 14px var(--ui-shadow);
   font-size: 12px;
 }
 
@@ -1744,13 +1818,13 @@ textarea {
   background: transparent;
   border: none;
   border-radius: 4px;
-  color: #888;
+  color: var(--ui-text-muted);
   cursor: pointer;
 }
 
 .cm-find-expand:hover {
-  background: #2f2f2f;
-  color: #ddd;
+  background: var(--ui-control-bg-hover);
+  color: var(--ui-text-body);
 }
 
 .cm-find-expand .material-symbols-outlined {
@@ -1788,13 +1862,13 @@ textarea {
   gap: 2px;
   width: 236px;
   padding: 0 4px;
-  background: #141414;
-  border: 1px solid #333;
+  background: var(--ui-app-bg);
+  border: 1px solid var(--ui-border-subtle);
   border-radius: 3px;
 }
 
 .cm-find-field:focus-within {
-  border-color: #4a7;
+  border-color: var(--ui-focus);
 }
 
 .cm-find-input {
@@ -1802,7 +1876,7 @@ textarea {
   min-width: 0;
   background: transparent;
   border: none;
-  color: #ddd;
+  color: var(--ui-text-body);
   font: inherit;
   padding: 3px 4px;
 }
@@ -1827,19 +1901,19 @@ textarea {
   background: transparent;
   border: 1px solid transparent;
   border-radius: 3px;
-  color: #888;
+  color: var(--ui-text-muted);
   cursor: pointer;
 }
 
 .cm-find-toggle:hover {
-  background: #2f2f2f;
-  color: #ddd;
+  background: var(--ui-control-bg-hover);
+  color: var(--ui-text-body);
 }
 
 .cm-find-toggle.is-active {
-  background: #163b52;
-  border-color: #2b6a94;
-  color: #cfe6ff;
+  background: var(--ui-active-bg);
+  border-color: var(--ui-focus);
+  color: var(--ui-text);
 }
 
 .cm-find-toggle .material-symbols-outlined {
@@ -1850,12 +1924,12 @@ textarea {
   min-width: 4.5em;
   padding: 0 2px;
   text-align: right;
-  color: #888;
+  color: var(--ui-text-muted);
   font-variant-numeric: tabular-nums;
 }
 
 .cm-find-count.is-empty {
-  color: #c66;
+  color: var(--status-failure);
 }
 
 .cm-find-btn {
@@ -1867,13 +1941,13 @@ textarea {
   background: transparent;
   border: 1px solid transparent;
   border-radius: 4px;
-  color: #aaa;
+  color: var(--ui-text-secondary);
   cursor: pointer;
 }
 
 .cm-find-btn:hover {
-  background: #2f2f2f;
-  color: #ddd;
+  background: var(--ui-control-bg-hover);
+  color: var(--ui-text-body);
 }
 
 .cm-find-btn .material-symbols-outlined {
@@ -1885,7 +1959,7 @@ textarea {
   inset: 0;
   overflow-y: auto;
   padding: 12px 16px;
-  color: #ddd;
+  color: var(--ui-text-body);
   line-height: 1.6;
 }
 
@@ -1894,26 +1968,27 @@ textarea {
 }
 
 .viewer-preview pre {
-  background: #171717;
-  border: 1px solid #333;
+  background: var(--ui-sunken);
+  border: 1px solid var(--ui-border-subtle);
   border-radius: 4px;
   padding: 8px;
   overflow-x: auto;
 }
 
 .viewer-preview code {
-  background: #171717;
+  background: var(--ui-sunken);
   border-radius: 3px;
   padding: 0 3px;
 }
 
 .viewer-preview a {
-  color: #6cb6ff;
-  text-decoration: none;
+  color: var(--ui-link);
+  text-decoration: underline;
+  text-decoration-color: var(--ui-text-faint);
 }
 
 .viewer-preview a:hover {
-  text-decoration: underline;
+  text-decoration-color: var(--ui-text);
 }
 
 .viewer-preview table {
@@ -1923,26 +1998,26 @@ textarea {
 
 .viewer-preview th,
 .viewer-preview td {
-  border: 1px solid #333;
+  border: 1px solid var(--ui-border-subtle);
   padding: 4px 10px;
   text-align: left;
 }
 
 .viewer-preview th {
-  background: #171717;
+  background: var(--ui-sunken);
   font-weight: 600;
 }
 
 .viewer-preview blockquote {
   margin: 8px 0;
   padding: 0 12px;
-  border-left: 3px solid #333;
-  color: #aaa;
+  border-left: 3px solid var(--ui-border-subtle);
+  color: var(--ui-text-secondary);
 }
 
 .viewer-preview hr {
   border: none;
-  border-top: 1px solid #333;
+  border-top: 1px solid var(--ui-border-subtle);
   margin: 12px 0;
 }
 
@@ -1957,18 +2032,18 @@ textarea {
   gap: 6px;
   max-width: 100%;
   padding: 4px 10px;
-  border: 1px dashed #555;
+  border: 1px dashed var(--ui-border-stronger);
   border-radius: 4px;
-  background: #171717;
-  color: #aaa;
+  background: var(--ui-sunken);
+  color: var(--ui-text-secondary);
   font: inherit;
   cursor: pointer;
 }
 
 .viewer-preview .viewer-remote-image:hover,
 .viewer-preview .viewer-mermaid-remote:hover {
-  border-color: #6cb6ff;
-  color: #ddd;
+  border-color: var(--ui-focus);
+  color: var(--ui-text-body);
 }
 
 .viewer-preview .viewer-remote-image .material-symbols-outlined,
@@ -1978,7 +2053,7 @@ textarea {
 
 .viewer-preview .viewer-remote-image-host,
 .viewer-preview .viewer-mermaid-remote-action {
-  color: #777;
+  color: var(--ui-text-faint);
   font-size: 0.85em;
 }
 
@@ -2007,10 +2082,10 @@ textarea {
 .viewer-preview .viewer-frontmatter {
   width: 100%;
   margin: 0 0 16px;
-  border: 1px solid #333;
+  border: 1px solid var(--ui-border-subtle);
   border-radius: 6px;
   border-collapse: separate;
-  background: #171717;
+  background: var(--ui-sunken);
   font-size: 0.9em;
 }
 
@@ -2025,7 +2100,7 @@ textarea {
 .viewer-preview .viewer-frontmatter th {
   width: 1%;
   white-space: nowrap;
-  color: #888;
+  color: var(--ui-text-muted);
   font-family: ui-monospace, monospace;
   font-weight: normal;
 }
@@ -2035,17 +2110,17 @@ textarea {
   margin: 1px 6px 1px 0;
   padding: 0 8px;
   border-radius: 10px;
-  background: #2b3440;
+  background: var(--ui-active-bg);
   font-size: 0.9em;
 }
 
 .viewer-preview .viewer-frontmatter-raw {
   padding: 8px 12px;
-  color: #aaa;
+  color: var(--ui-text-secondary);
 }
 
 .viewer-preview .viewer-wikilink {
-  color: #6cb6ff;
+  color: var(--ui-link);
 }
 
 .viewer-preview .viewer-wikilink .material-symbols-outlined {
@@ -2055,7 +2130,7 @@ textarea {
 }
 
 .viewer-preview .viewer-wikilink-unresolved {
-  color: #8a8a8a;
+  color: var(--ui-text-muted);
   text-decoration: underline dashed;
   text-underline-offset: 3px;
   cursor: default;
@@ -2072,11 +2147,11 @@ textarea {
 
 .viewer-message {
   padding: 12px 16px;
-  color: #999;
+  color: var(--ui-text-dim);
 }
 
 .viewer-error {
-  color: #e06c75;
+  color: var(--status-failure);
 }
 
 .viewer-large-file {
@@ -2095,7 +2170,7 @@ textarea {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  background: #1e1e1e;
+  background: var(--ui-surface);
 }
 
 .diff-toolbar {
@@ -2105,14 +2180,14 @@ textarea {
   flex: none;
   height: 28px;
   padding: 0 8px;
-  border-bottom: 1px solid #333;
-  background: #181818;
+  border-bottom: 1px solid var(--ui-border-subtle);
+  background: var(--ui-sunken);
 }
 
 .diff-path {
   flex: 1;
   min-width: 0;
-  color: #bbb;
+  color: var(--ui-text-secondary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2124,11 +2199,11 @@ textarea {
 }
 
 .diff-stat-added {
-  color: #7ee787;
+  color: var(--diff-added);
 }
 
 .diff-stat-removed {
-  color: #f85149;
+  color: var(--diff-removed);
 }
 
 .diff-copy {
@@ -2139,9 +2214,9 @@ textarea {
   width: 20px;
   height: 20px;
   background: transparent;
-  border: 1px solid #444;
+  border: 1px solid var(--ui-border-strong);
   border-radius: 3px;
-  color: #ccc;
+  color: var(--ui-text-soft);
   cursor: pointer;
   font: inherit;
   font-size: 12px;
@@ -2151,9 +2226,9 @@ textarea {
 .diff-toggle {
   flex: none;
   background: transparent;
-  border: 1px solid #444;
+  border: 1px solid var(--ui-border-strong);
   border-radius: 3px;
-  color: #ccc;
+  color: var(--ui-text-soft);
   cursor: pointer;
   font: inherit;
   font-size: 12px;
@@ -2162,8 +2237,8 @@ textarea {
 
 .diff-copy:hover,
 .diff-toggle:hover {
-  background: #2a2a2a;
-  color: #fff;
+  background: var(--ui-active-bg);
+  color: var(--ui-text-strong);
 }
 
 .diff-body {
@@ -2187,18 +2262,18 @@ textarea {
 
 .diff-message {
   padding: 12px 16px;
-  color: #999;
+  color: var(--ui-text-dim);
 }
 
 .diff-error {
-  color: #e06c75;
+  color: var(--status-failure);
 }
 
 .diff-open {
   background: transparent;
-  border: 1px solid #444;
+  border: 1px solid var(--ui-border-strong);
   border-radius: 3px;
-  color: #ccc;
+  color: var(--ui-text-soft);
   cursor: pointer;
   font: inherit;
   font-size: 12px;
@@ -2206,8 +2281,8 @@ textarea {
 }
 
 .diff-open:hover {
-  background: #2a2a2a;
-  color: #fff;
+  background: var(--ui-active-bg);
+  color: var(--ui-text-strong);
 }
 
 .error-dialog-actions {
@@ -2246,7 +2321,7 @@ textarea {
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background: #141414;
+  background: var(--ui-app-bg);
   text-align: center;
 }
 
@@ -2261,22 +2336,22 @@ textarea {
 .empty-main-area-title {
   margin: 0 0 8px;
   font-size: 15px;
-  color: #ccc;
+  color: var(--ui-text-soft);
 }
 
 .empty-main-area-hint {
   margin: 0 auto;
   max-width: 30em;
   line-height: 1.9;
-  color: #888;
+  color: var(--ui-text-muted);
 }
 
 .empty-key {
   padding: 0 5px;
-  border: 1px solid #444;
+  border: 1px solid var(--ui-border-strong);
   border-radius: 3px;
-  color: #9db4d8;
-  background: #1e1e1e;
+  color: var(--ui-text-secondary);
+  background: var(--ui-surface);
 }
 
 .terminal-view {
@@ -2288,7 +2363,7 @@ textarea {
   min-height: 0;
   overflow: hidden;
   padding: 4px;
-  background: #141414;
+  background: var(--ui-app-bg);
   /* Keeps xterm's internally stacked layers below the overlays laid on the terminal. */
   isolation: isolate;
 }
@@ -2319,14 +2394,14 @@ textarea {
 /* The startup steps over a starting terminal. The terminal stays mounted beneath; the card only
  * covers it until the step goes absent. */
 .startup-card-backdrop {
-  --startup-tone: #19d3e6;
+  --startup-tone: var(--welcome-tone);
   position: absolute;
   inset: 0;
   z-index: 2;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #141414;
+  background: var(--ui-app-bg);
 }
 
 .startup-card-backdrop[data-motion="entering"] {
@@ -2341,9 +2416,9 @@ textarea {
   display: flex;
   flex-direction: column;
   padding: 16px 24px;
-  border: 1px solid #2c2c2c;
+  border: 1px solid var(--ui-divider);
   border-radius: 8px;
-  background: #1c1c1c;
+  background: var(--ui-surface);
 }
 
 .startup-card-step {
@@ -2351,7 +2426,7 @@ textarea {
   align-items: center;
   gap: 10px;
   height: 28px;
-  color: #9a9a9a;
+  color: var(--ui-text-dim);
   font-size: 13px;
 }
 
@@ -2374,7 +2449,7 @@ textarea {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #444;
+  background: var(--ui-border-strong);
 }
 
 .startup-card-step[data-status="active"] .startup-card-mark {
@@ -2383,7 +2458,7 @@ textarea {
 }
 
 .startup-card-step[data-status="done"] .startup-card-mark {
-  color: #4caf7d;
+  color: var(--status-success);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2414,7 +2489,7 @@ textarea {
   isolation: isolate;
   overflow: hidden;
   padding: 4px;
-  background: #141414;
+  background: var(--ui-app-bg);
   pointer-events: none;
   visibility: hidden;
 }
@@ -2444,12 +2519,12 @@ textarea {
 
 .terminal-edge-fade[data-edge="top"] {
   top: 0;
-  background: linear-gradient(#141414, rgba(20, 20, 20, 0));
+  background: linear-gradient(var(--ui-app-bg), transparent);
 }
 
 .terminal-edge-fade[data-edge="bottom"] {
   bottom: 0;
-  background: linear-gradient(rgba(20, 20, 20, 0), #141414);
+  background: linear-gradient(transparent, var(--ui-app-bg));
 }
 
 .past-screen-tag {
@@ -2460,11 +2535,11 @@ textarea {
   align-items: center;
   gap: 6px;
   padding: 5px 14px 5px 12px;
-  border: 1px solid #4c8df6;
+  border: 1px solid var(--ui-border-strong);
   border-radius: 999px;
-  background: #1e1e1e;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
-  color: #e6e6e6;
+  background: var(--ui-surface);
+  box-shadow: 0 4px 16px var(--ui-shadow);
+  color: var(--ui-text);
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
@@ -2472,11 +2547,11 @@ textarea {
 }
 
 .past-screen-tag:hover {
-  background: #2a2a2a;
+  background: var(--ui-active-bg);
 }
 
 .past-screen-tag span {
-  color: #4c8df6;
+  color: var(--ui-text-secondary);
 }
 
 .earlier-conversation {
@@ -2491,11 +2566,11 @@ textarea {
   left: 50%;
   transform: translateX(-50%);
   padding: 5px 14px;
-  border: 1px solid #4c8df6;
+  border: 1px solid var(--ui-border-strong);
   border-radius: 999px;
-  background: #1e1e1e;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
-  color: #e6e6e6;
+  background: var(--ui-surface);
+  box-shadow: 0 4px 16px var(--ui-shadow);
+  color: var(--ui-text);
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
@@ -2503,7 +2578,7 @@ textarea {
 }
 
 .earlier-conversation-open:hover {
-  background: #2a2a2a;
+  background: var(--ui-active-bg);
 }
 
 /* The earlier conversation of the Claude Session, laid over the terminal. */
@@ -2513,8 +2588,8 @@ textarea {
   z-index: 2;
   display: flex;
   flex-direction: column;
-  background: #141414;
-  color: #ddd;
+  background: var(--ui-app-bg);
+  color: var(--ui-text-body);
 }
 
 .conversation-history-header {
@@ -2523,23 +2598,23 @@ textarea {
   justify-content: space-between;
   gap: 8px;
   padding: 6px 12px;
-  border-bottom: 1px solid #333;
-  color: #aaa;
+  border-bottom: 1px solid var(--ui-border-subtle);
+  color: var(--ui-text-secondary);
   font-size: 12px;
 }
 
 .conversation-history-close {
   padding: 3px 10px;
-  border: 1px solid #4c8df6;
+  border: 1px solid var(--ui-border-strong);
   border-radius: 999px;
-  background: #1e1e1e;
-  color: #e6e6e6;
+  background: var(--ui-surface);
+  color: var(--ui-text);
   font: inherit;
   cursor: pointer;
 }
 
 .conversation-history-close:hover {
-  background: #2a2a2a;
+  background: var(--ui-active-bg);
 }
 
 .conversation-history-scroll {
@@ -2562,7 +2637,7 @@ textarea {
 
 .conversation-history-edge {
   min-height: 24px;
-  color: #777;
+  color: var(--ui-text-faint);
   font-size: 12px;
   text-align: center;
 }
@@ -2574,16 +2649,16 @@ textarea {
 
 .conversation-entry[data-kind="compact"] {
   margin: 8px 0;
-  border-top: 1px dashed #444;
-  color: #777;
+  border-top: 1px dashed var(--ui-border-strong);
+  color: var(--ui-text-faint);
   font-size: 12px;
   text-align: center;
 }
 
 .conversation-prompt {
   padding: 6px 10px;
-  border-left: 3px solid #4c8df6;
-  background: #1e1e1e;
+  border-left: 3px solid var(--ui-border-strong);
+  background: var(--ui-surface);
   white-space: pre-wrap;
 }
 
@@ -2591,33 +2666,34 @@ textarea {
 .conversation-tool-result {
   margin: 4px 0;
   padding: 8px;
-  border: 1px solid #333;
+  border: 1px solid var(--ui-border-subtle);
   border-radius: 4px;
-  background: #171717;
+  background: var(--ui-sunken);
   overflow-x: auto;
 }
 
 .conversation-reply code {
-  background: #171717;
+  background: var(--ui-sunken);
   border-radius: 3px;
   padding: 0 3px;
 }
 
 .conversation-reply a {
-  color: #6cb6ff;
+  color: var(--ui-link);
+  text-decoration: underline;
 }
 
 .conversation-tool {
   display: flex;
   gap: 8px;
-  color: #aaa;
+  color: var(--ui-text-secondary);
   font-family: monospace;
   font-size: 12px;
   white-space: nowrap;
 }
 
 .conversation-tool-name {
-  color: #8fd48f;
+  color: var(--ui-text-secondary);
   font-weight: 600;
 }
 
@@ -2627,7 +2703,7 @@ textarea {
 }
 
 .conversation-tool-result {
-  color: #999;
+  color: var(--ui-text-dim);
   font-size: 12px;
   white-space: pre-wrap;
 }
@@ -2636,9 +2712,9 @@ textarea {
   display: inline-block;
   margin-top: 4px;
   padding: 1px 8px;
-  border: 1px dashed #555;
+  border: 1px dashed var(--ui-border-stronger);
   border-radius: 4px;
-  color: #aaa;
+  color: var(--ui-text-secondary);
   font-size: 12px;
 }
 
@@ -2652,11 +2728,11 @@ textarea {
   align-items: center;
   gap: 8px;
   padding: 5px 6px 5px 12px;
-  border: 1px solid #d9a441;
+  border: 1px solid var(--status-attention);
   border-radius: 8px;
-  background: #1e1e1e;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
-  color: #e6e6e6;
+  background: var(--ui-surface);
+  box-shadow: 0 4px 16px var(--ui-shadow);
+  color: var(--ui-text);
   font-size: 12px;
 }
 
@@ -2670,13 +2746,13 @@ textarea {
 
 .program-width-notice .program-width-notice-fix {
   padding: 3px 10px;
-  background: #d9a441;
-  color: #1e1e1e;
+  background: var(--status-attention);
+  color: var(--ui-primary-text);
   font-weight: 600;
 }
 
 .program-width-notice .program-width-notice-fix:hover {
-  background: #e8b65a;
+  background: var(--status-attention-strong);
 }
 
 .program-width-notice .program-width-notice-close {
@@ -2685,7 +2761,7 @@ textarea {
 }
 
 .program-width-notice .program-width-notice-close:hover {
-  background: #2a2a2a;
+  background: var(--ui-active-bg);
 }
 
 .switch-load {
@@ -2695,7 +2771,7 @@ textarea {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgb(11 11 11 / 72%);
+  background: var(--ui-backdrop-strong);
   cursor: progress;
 }
 
@@ -2705,18 +2781,18 @@ textarea {
   align-items: center;
   gap: 10px;
   padding: 24px 28px 22px;
-  background: #1f1f1f;
-  border: 1px solid #3a3a3a;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border);
   border-radius: 12px;
-  box-shadow: 0 8px 24px rgb(0 0 0 / 50%);
+  box-shadow: 0 8px 24px var(--ui-shadow);
   text-align: center;
 }
 
 .switch-load-spinner {
   width: 32px;
   height: 32px;
-  border: 3px solid rgb(157 180 216 / 18%);
-  border-top-color: #9db4d8;
+  border: 3px solid var(--ui-border);
+  border-top-color: var(--ui-text-dim);
   border-radius: 50%;
   animation: update-spin 0.8s linear infinite;
 }
@@ -2724,18 +2800,18 @@ textarea {
 .switch-load-title {
   font-size: 16px;
   font-weight: 500;
-  color: #f2f2f2;
+  color: var(--ui-text-strong);
 }
 
 .switch-load-hint {
   font-size: 12px;
-  color: #9a9a9a;
+  color: var(--ui-text-dim);
 }
 
 .switch-load-elapsed {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12px;
-  color: #6a6a6a;
+  color: var(--ui-text-disabled);
   font-variant-numeric: tabular-nums;
 }
 
@@ -2743,8 +2819,8 @@ textarea {
   flex: none;
   width: 10px;
   height: 10px;
-  border: 1.5px solid #5a5a5a;
-  border-top-color: #9db4d8;
+  border: 1.5px solid var(--ui-border-stronger);
+  border-top-color: var(--ui-text-dim);
   border-radius: 50%;
   animation: update-spin 0.8s linear infinite;
 }
@@ -2762,7 +2838,7 @@ textarea {
  * the presence of history is always discoverable (issue #41). */
 .terminal-view .xterm .xterm-viewport {
   scrollbar-width: thin;
-  scrollbar-color: #4a4a4a transparent;
+  scrollbar-color: var(--ui-border-strong) transparent;
 }
 
 .terminal-view .xterm .xterm-viewport::-webkit-scrollbar {
@@ -2777,12 +2853,12 @@ textarea {
   min-height: 24px;
   border: 3px solid transparent;
   border-radius: 6px;
-  background-color: #4a4a4a;
+  background-color: var(--ui-border-strong);
   background-clip: content-box;
 }
 
 .terminal-view .xterm .xterm-viewport::-webkit-scrollbar-thumb:hover {
-  background-color: #5f5f5f;
+  background-color: var(--ui-border-stronger);
 }
 
 /* セッション内検索バー（issue #35）。conversation-body（position:relative）の右上に浮かせる
@@ -2796,18 +2872,18 @@ textarea {
   align-items: center;
   gap: 4px;
   padding: 4px 6px;
-  background: #1e1e1e;
-  border: 1px solid #3a3a3a;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border);
   border-radius: 6px;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 4px 14px var(--ui-shadow);
 }
 
 .terminal-find-input {
   width: 200px;
   min-width: 0;
-  background: #141414;
-  border: 1px solid #333;
-  color: #ddd;
+  background: var(--ui-app-bg);
+  border: 1px solid var(--ui-border-subtle);
+  color: var(--ui-text-body);
   font: inherit;
   padding: 3px 6px;
   border-radius: 3px;
@@ -2815,19 +2891,19 @@ textarea {
 
 .terminal-find-input:focus {
   outline: none;
-  border-color: #4a7;
+  border-color: var(--ui-focus);
 }
 
 .terminal-find-count {
   min-width: 4.5em;
   text-align: right;
-  color: #888;
+  color: var(--ui-text-muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 
 .terminal-find-count.is-empty {
-  color: #c66;
+  color: var(--status-failure);
 }
 
 .terminal-find-btn {
@@ -2839,13 +2915,13 @@ textarea {
   background: transparent;
   border: 1px solid transparent;
   border-radius: 4px;
-  color: #aaa;
+  color: var(--ui-text-secondary);
   cursor: pointer;
 }
 
 .terminal-find-btn:hover {
-  background: #2f2f2f;
-  color: #ddd;
+  background: var(--ui-control-bg-hover);
+  color: var(--ui-text-body);
 }
 
 .terminal-find-btn .material-symbols-outlined {
@@ -2857,9 +2933,9 @@ textarea {
   align-items: center;
   gap: 16px;
   padding: 3px 8px;
-  background: #1f1f1f;
-  border-top: 1px solid #333;
-  color: #888;
+  background: var(--ui-surface);
+  border-top: 1px solid var(--ui-border-subtle);
+  color: var(--ui-text-muted);
   flex: none;
   user-select: none;
 }
@@ -2910,7 +2986,7 @@ textarea {
   min-width: 44px;
   height: 2px;
   border-radius: 1px;
-  background: #34373c;
+  background: var(--ui-hover-strong);
   overflow: hidden;
 }
 
@@ -2918,7 +2994,7 @@ textarea {
   display: block;
   height: 100%;
   border-radius: 1px;
-  background: #6b7078;
+  background: var(--ui-text-disabled);
   transition: width 0.3s ease;
 }
 
@@ -2945,11 +3021,11 @@ textarea {
   max-height: calc(100vh - 96px);
   display: flex;
   flex-direction: column;
-  background: #2a1f21;
-  border: 1px solid #e06c75;
+  background: var(--status-failure-bg);
+  border: 1px solid var(--status-failure);
   border-radius: 6px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
-  color: #f2c9cd;
+  box-shadow: 0 6px 20px var(--ui-shadow);
+  color: var(--status-failure-text);
 }
 
 .error-dialog-head {
@@ -2958,18 +3034,18 @@ textarea {
   justify-content: space-between;
   gap: 12px;
   padding: 6px 8px 6px 12px;
-  border-bottom: 1px solid #4a3134;
+  border-bottom: 1px solid var(--status-failure-border);
 }
 
 .error-dialog-title {
-  color: #e06c75;
+  color: var(--status-failure);
   font-weight: 600;
 }
 
 .error-dialog-close {
   background: transparent;
   border: none;
-  color: #e06c75;
+  color: var(--status-failure);
   cursor: pointer;
   font: inherit;
   font-size: 16px;
@@ -2978,7 +3054,7 @@ textarea {
 }
 
 .error-dialog-close:hover {
-  color: #ff8b93;
+  color: var(--status-failure-hover);
 }
 
 .error-dialog-body {
@@ -2990,7 +3066,7 @@ textarea {
 
 /* フッタの異常最小表示（issue #56。異常時のみ出す） */
 .status-error {
-  color: #e06c75;
+  color: var(--status-failure);
 }
 
 /* デバッグビュー（issue #56。オーバーレイ・既定 off） */
@@ -3002,11 +3078,11 @@ textarea {
   width: 340px;
   max-height: 70vh;
   overflow: auto;
-  background: #101418;
-  border: 1px solid #2b3138;
+  background: var(--ui-sunken);
+  border: 1px solid var(--ui-border-subtle);
   border-radius: 6px;
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
-  color: #cbd3da;
+  box-shadow: 0 6px 24px var(--ui-shadow);
+  color: var(--ui-text-body);
   font-size: 12px;
   z-index: 50;
   padding: 8px 10px;
@@ -3022,18 +3098,18 @@ textarea {
 .debug-view-head button {
   background: none;
   border: none;
-  color: #888;
+  color: var(--ui-text-muted);
   cursor: pointer;
   font-size: 16px;
   line-height: 1;
 }
 
 .debug-view-head button:hover {
-  color: #eee;
+  color: var(--ui-text);
 }
 
 .debug-section {
-  border-top: 1px solid #232a31;
+  border-top: 1px solid var(--ui-border-subtle);
   padding-top: 6px;
   margin-top: 6px;
 }
@@ -3041,7 +3117,7 @@ textarea {
 .debug-section h4 {
   margin: 0 0 4px;
   font-size: 11px;
-  color: #7f8b96;
+  color: var(--ui-text-faint);
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
@@ -3054,7 +3130,7 @@ textarea {
 }
 
 .debug-section dt {
-  color: #7f8b96;
+  color: var(--ui-text-faint);
 }
 
 .debug-section dd {
@@ -3082,19 +3158,19 @@ textarea {
 
 .debug-empty {
   margin: 0;
-  color: #5c6670;
+  color: var(--ui-text-disabled);
 }
 
 .debug-note {
   margin: 0 0 4px;
-  color: #7f8b96;
+  color: var(--ui-text-faint);
   font-size: 11px;
 }
 
 .view-row {
   background: transparent;
   border: none;
-  color: #ddd;
+  color: var(--ui-text-body);
   cursor: pointer;
   font: inherit;
   text-align: left;
@@ -3104,17 +3180,17 @@ textarea {
 }
 
 .view-row-hover:hover {
-  background: #242424;
+  background: var(--ui-raised);
 }
 
 .view-arrow {
-  color: #888;
+  color: var(--ui-text-muted);
 }
 
 /* ビュー共通の空表示（issue #186）。文言はビューごとに変え、デザインはここに一本化。 */
 .view-empty {
   padding: 8px;
-  color: #888;
+  color: var(--ui-text-muted);
   font-size: 12px;
 }
 
@@ -3124,8 +3200,8 @@ textarea {
   justify-content: space-between;
   align-items: center;
   padding: 4px 8px;
-  border-bottom: 1px solid #333;
-  color: #888;
+  border-bottom: 1px solid var(--ui-border-subtle);
+  color: var(--ui-text-muted);
   flex: none;
 }
 
@@ -3145,7 +3221,7 @@ textarea {
   background: transparent;
   border: none;
   border-radius: 3px;
-  color: #888;
+  color: var(--ui-text-muted);
   cursor: pointer;
   font: inherit;
   padding: 0 6px;
@@ -3161,8 +3237,8 @@ textarea {
 }
 
 .view-header button:hover {
-  background: #2a2a2a;
-  color: #fff;
+  background: var(--ui-active-bg);
+  color: var(--ui-text-strong);
 }
 
 /* Shared loading UI while fetching (issue #320). */
@@ -3171,14 +3247,14 @@ textarea {
   align-items: center;
   gap: 8px;
   padding: 8px;
-  color: #888;
+  color: var(--ui-text-muted);
 }
 
 .loading-spinner {
   width: 12px;
   height: 12px;
-  border: 2px solid #444;
-  border-top-color: #888;
+  border: 2px solid var(--ui-border-strong);
+  border-top-color: var(--ui-border-stronger);
   border-radius: 50%;
   animation: git-spin 0.8s linear infinite;
 }
@@ -3210,7 +3286,7 @@ textarea {
 }
 
 .app-crash-message {
-  color: #e06c75;
+  color: var(--status-failure);
   white-space: pre-wrap;
   word-break: break-all;
 }
@@ -3231,11 +3307,11 @@ textarea {
 }
 
 .terminal-error-title {
-  color: #e06c75;
+  color: var(--status-failure);
 }
 
 .terminal-error-message {
-  color: #999;
+  color: var(--ui-text-dim);
   white-space: pre-wrap;
   word-break: break-all;
 }
@@ -3252,9 +3328,9 @@ textarea {
 
 .background-task-rules {
   padding: 4px 12px;
-  border-bottom: 1px solid #262626;
+  border-bottom: 1px solid var(--ui-divider);
   font-size: 10px;
-  color: #7d828a;
+  color: var(--ui-text-faint);
 }
 
 .background-task-filters {
@@ -3266,17 +3342,17 @@ textarea {
 
 .background-task-filter {
   padding: 2px 8px;
-  border: 1px solid #2f2f2f;
+  border: 1px solid var(--ui-border);
   border-radius: 10px;
   background: transparent;
-  color: #8a8a8a;
+  color: var(--ui-text-muted);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
 }
 
 .background-task-filter:hover {
-  color: #ddd;
+  color: var(--ui-text-body);
 }
 
 .background-task-filter.is-active {
@@ -3299,29 +3375,29 @@ textarea {
   flex-direction: column;
   gap: 3px;
   padding: 8px 12px;
-  border-bottom: 1px solid #262626;
+  border-bottom: 1px solid var(--ui-divider);
   cursor: pointer;
-  --task-tone: #777;
+  --task-tone: var(--ui-text-faint);
 }
 
 .background-task-row:hover {
   background-image: linear-gradient(
-    rgb(255 255 255 / 4%),
-    rgb(255 255 255 / 4%)
+    var(--ui-hover-overlay),
+    var(--ui-hover-overlay)
   );
 }
 
 .background-task-stalled {
-  --task-tone: #f0b429;
-  background: #24200f;
+  --task-tone: var(--status-attention-strong);
+  background: var(--status-attention-bg);
 }
 
 .background-task-running {
-  --task-tone: #5aa9e6;
+  --task-tone: var(--status-normal);
 }
 
 .background-task-failed {
-  --task-tone: #ff6b6b;
+  --task-tone: var(--severity-crit);
 }
 
 .background-task-head {
@@ -3355,12 +3431,12 @@ textarea {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: #ddd;
+  color: var(--ui-text-body);
 }
 
 .background-task-elapsed {
   flex: none;
-  color: #8a8a8a;
+  color: var(--ui-text-muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
@@ -3370,25 +3446,25 @@ textarea {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: #8a8a8a;
+  color: var(--ui-text-muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11px;
 }
 
 .background-task-meta {
-  color: #8a8a8a;
+  color: var(--ui-text-muted);
   font-size: 10px;
 }
 
 .background-task-reason {
-  color: #f0b429;
+  color: var(--status-attention-strong);
   font-size: 10px;
 }
 
 /* Idle Cockpit Terminals, grouped above the background task filters. */
 .idle-cockpit-terminal-group {
   flex: none;
-  border-bottom: 1px solid #262626;
+  border-bottom: 1px solid var(--ui-divider);
 }
 
 .idle-cockpit-terminal-group-header {
@@ -3399,7 +3475,7 @@ textarea {
   padding: 4px 8px;
   border: none;
   background: transparent;
-  color: #ccc;
+  color: var(--ui-text-soft);
   font: inherit;
   font-size: 11px;
   font-weight: 600;
@@ -3408,17 +3484,17 @@ textarea {
 }
 
 .idle-cockpit-terminal-group-header:hover {
-  color: #eee;
+  color: var(--ui-text);
 }
 
 .idle-cockpit-terminal-group-header .material-symbols-outlined,
 .idle-cockpit-terminal-chevron .material-symbols-outlined {
   font-size: 16px;
-  color: #8a8a8a;
+  color: var(--ui-text-muted);
 }
 
 .idle-cockpit-terminal-group-count {
-  color: #e5c07b;
+  color: var(--status-attention);
   font-variant-numeric: tabular-nums;
 }
 
@@ -3439,7 +3515,7 @@ textarea {
 }
 
 .idle-cockpit-terminal-row:hover {
-  background: rgb(255 255 255 / 4%);
+  background: var(--ui-hover-overlay);
 }
 
 .idle-cockpit-terminal-chevron,
@@ -3461,7 +3537,7 @@ textarea {
   padding: 0;
   border: none;
   background: transparent;
-  color: #ddd;
+  color: var(--ui-text-body);
   font: inherit;
   font-size: 12px;
   text-align: left;
@@ -3481,15 +3557,15 @@ textarea {
 }
 
 .idle-cockpit-terminal-days.is-amber {
-  color: #e5c07b;
+  color: var(--status-attention);
 }
 
 .idle-cockpit-terminal-days.is-red {
-  color: #e06c75;
+  color: var(--status-failure);
 }
 
 .idle-cockpit-terminal-close {
-  color: #666;
+  color: var(--ui-text-disabled);
   opacity: 0;
 }
 
@@ -3499,8 +3575,8 @@ textarea {
 }
 
 .idle-cockpit-terminal-close:hover {
-  background: #3a2020;
-  color: #e06c75;
+  background: var(--status-failure-bg);
+  color: var(--status-failure);
 }
 
 .idle-cockpit-terminal-close .material-symbols-outlined {
@@ -3511,10 +3587,10 @@ textarea {
   margin: 2px 8px 4px 14px;
   padding: 6px 8px;
   overflow-x: auto;
-  border: 1px solid #262626;
+  border: 1px solid var(--ui-divider);
   border-radius: 3px;
-  background: #141414;
-  color: #ccc;
+  background: var(--ui-app-bg);
+  color: var(--ui-text-soft);
   font-family: ui-monospace, Menlo, monospace;
   font-size: 11px;
   line-height: 1.45;
@@ -3524,7 +3600,7 @@ textarea {
 .idle-cockpit-terminal-note {
   margin: 2px 8px 4px 14px;
   font-size: 11px;
-  color: #7d828a;
+  color: var(--ui-text-faint);
 }
 
 .notification-view {
@@ -3541,7 +3617,7 @@ textarea {
   align-items: stretch;
   gap: 2px;
   padding: 0 8px;
-  border-bottom: 1px solid #262626;
+  border-bottom: 1px solid var(--ui-divider);
 }
 
 .notification-tab {
@@ -3549,17 +3625,17 @@ textarea {
   border: none;
   border-bottom: 2px solid transparent;
   background: transparent;
-  color: #7d828a;
+  color: var(--ui-text-faint);
   font-size: 11px;
   letter-spacing: 0.04em;
   cursor: pointer;
 }
 .notification-tab:hover {
-  color: #ddd;
+  color: var(--ui-text-body);
 }
 .notification-tab.is-active {
-  color: #eaeaea;
-  border-bottom-color: #0e639c;
+  color: var(--ui-text);
+  border-bottom-color: var(--ui-text);
 }
 
 .notification-tab-actions {
@@ -3572,7 +3648,7 @@ textarea {
 
 .notification-select-all {
   margin: 0;
-  accent-color: #0e639c;
+  accent-color: var(--ui-text-dim);
   cursor: pointer;
 }
 
@@ -3586,18 +3662,18 @@ textarea {
   cursor: pointer;
 }
 .notification-bulk-read {
-  color: #8aa2b9;
+  color: var(--ui-text-muted);
 }
 .notification-bulk-read:hover {
-  color: #7aa2f7;
-  background: #2a2f3a;
+  color: var(--ui-text);
+  background: var(--ui-text-muted);
 }
 .notification-bulk-delete {
-  color: #b98a8a;
+  color: var(--ui-text-muted);
 }
 .notification-bulk-delete:hover {
-  color: #e06c75;
-  background: #2a2f3a;
+  color: var(--ui-text-muted);
+  background: var(--ui-active-bg);
 }
 .notification-bulk-read .material-symbols-outlined,
 .notification-bulk-delete .material-symbols-outlined {
@@ -3622,8 +3698,7 @@ textarea {
   align-items: flex-start;
   gap: 8px;
   padding: 8px 10px;
-  border-bottom: 1px solid #262626;
-  border-left: 2px solid transparent;
+  border-bottom: 1px solid var(--ui-divider);
   cursor: default;
 }
 
@@ -3632,23 +3707,24 @@ textarea {
   opacity: 0.55;
 }
 
-.notification-item .notification-icon {
-  font-size: 16px;
-  line-height: 18px;
-  color: #7aa2f7;
+/* One status color per notification: the toast border and the icon before the title. */
+.tone-normal {
+  --tone: var(--status-normal);
+}
+.tone-attention {
+  --tone: var(--status-attention);
+}
+.tone-failure {
+  --tone: var(--status-failure);
 }
 
-.notification-warn {
-  border-left-color: #e5c07b;
-}
-.notification-warn .notification-icon {
-  color: #e5c07b;
-}
-.notification-error {
-  border-left-color: #e06c75;
-}
-.notification-error .notification-icon {
-  color: #e06c75;
+.notification-glyph,
+.toast-glyph {
+  margin-right: 4px;
+  font-size: 15px;
+  line-height: 1;
+  vertical-align: -3px;
+  color: var(--tone);
 }
 
 .notification-main {
@@ -3658,13 +3734,13 @@ textarea {
 
 .notification-title {
   font-size: 12px;
-  color: #ddd;
+  color: var(--ui-text-body);
 }
 
 .notification-body {
   margin-top: 2px;
   font-size: 11px;
-  color: #9aa0a6;
+  color: var(--ui-text-dim);
   word-break: break-word;
 }
 
@@ -3672,14 +3748,14 @@ textarea {
   display: block;
   margin-top: 3px;
   font-size: 10px;
-  color: #6b7280;
+  color: var(--ui-text-disabled);
 }
 
 .notification-select {
   flex: none;
   align-self: center;
   margin: 0;
-  accent-color: #0e639c;
+  accent-color: var(--ui-text-dim);
   cursor: pointer;
 }
 
@@ -3689,15 +3765,15 @@ textarea {
   padding: 0;
   border: none;
   background: transparent;
-  color: #6f6f6f;
+  color: var(--ui-text-faint);
   cursor: pointer;
   line-height: 1;
 }
 .notification-mark-read:hover {
-  color: #ddd;
+  color: var(--ui-text-body);
 }
 .notification-delete:hover {
-  color: #e06c75;
+  color: var(--status-failure);
 }
 .notification-mark-read .material-symbols-outlined,
 .notification-delete .material-symbols-outlined {
@@ -3711,20 +3787,20 @@ textarea {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.5);
+  background: var(--ui-backdrop);
 }
 .notification-confirm {
   min-width: 220px;
   max-width: 80%;
   padding: 16px;
-  background: #1e1e1e;
-  border: 1px solid #444;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border-strong);
   border-radius: 6px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 8px 24px var(--ui-shadow);
 }
 .notification-confirm-message {
   margin: 0 0 12px;
-  color: #ddd;
+  color: var(--ui-text-body);
   font-size: 12px;
 }
 .notification-confirm-actions {
@@ -3742,18 +3818,18 @@ textarea {
   cursor: pointer;
 }
 .notification-confirm-cancel {
-  background: #333;
-  color: #ddd;
+  background: var(--ui-hover-strong);
+  color: var(--ui-text-body);
 }
 .notification-confirm-cancel:hover {
-  background: #3d3d3d;
+  background: var(--ui-hover-strong);
 }
 .notification-confirm-delete {
-  background: #a5322c;
-  color: #fff;
+  background: var(--danger-bg);
+  color: var(--ui-text-strong);
 }
 .notification-confirm-delete:hover {
-  background: #c0392f;
+  background: var(--danger-bg-hover);
 }
 
 /* ---- トースト（issue #177） ---- */
@@ -3775,28 +3851,9 @@ textarea {
   gap: 8px;
   padding: 10px 12px;
   border-radius: 6px;
-  border-left: 3px solid transparent;
-  background: #1f1f1f;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
-}
-
-.toast .toast-icon {
-  font-size: 18px;
-  line-height: 20px;
-  color: var(--ui-text-dim);
-}
-
-.toast-warn {
-  border-left-color: #e5c07b;
-}
-.toast-warn .toast-icon {
-  color: #e5c07b;
-}
-.toast-error {
-  border-left-color: #e06c75;
-}
-.toast-error .toast-icon {
-  color: #e06c75;
+  border: 1px solid var(--tone, var(--ui-border));
+  background: var(--ui-surface);
+  box-shadow: 0 4px 16px var(--ui-shadow);
 }
 
 .toast-main {
@@ -3806,13 +3863,13 @@ textarea {
 
 .toast-title {
   font-size: 12px;
-  color: #eee;
+  color: var(--ui-text);
 }
 
 .toast-body {
   margin-top: 2px;
   font-size: 11px;
-  color: #9aa0a6;
+  color: var(--ui-text-dim);
   word-break: break-word;
 }
 
@@ -3821,12 +3878,12 @@ textarea {
   padding: 0;
   border: none;
   background: transparent;
-  color: #6f6f6f;
+  color: var(--ui-text-faint);
   cursor: pointer;
   line-height: 1;
 }
 .toast-close:hover {
-  color: #ddd;
+  color: var(--ui-text-body);
 }
 .toast-close .material-symbols-outlined {
   font-size: 16px;
@@ -3849,9 +3906,6 @@ textarea {
 .session-toast {
   padding: 8px 10px;
 }
-.session-toast-waiting {
-  border-left-color: #e5c07b;
-}
 
 .session-toast-main {
   flex: 1;
@@ -3866,13 +3920,13 @@ textarea {
   cursor: pointer;
 }
 .session-toast-main:hover {
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--ui-hover-overlay);
   border-radius: 4px;
 }
 
 .session-toast-status {
   font-size: 12px;
-  color: #eee;
+  color: var(--ui-text);
 }
 .session-toast-org {
   font-size: 11px;
@@ -3880,7 +3934,7 @@ textarea {
 }
 .session-toast-title {
   font-size: 11px;
-  color: #9aa0a6;
+  color: var(--ui-text-dim);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3957,7 +4011,7 @@ textarea {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.6);
+  background: var(--ui-backdrop-strong);
   cursor: progress;
 }
 .quit-save-box {
@@ -3965,13 +4019,13 @@ textarea {
   align-items: center;
   gap: 10px;
   padding: 14px 20px;
-  background: #1e1e1e;
-  border: 1px solid #444;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border-strong);
   border-radius: 6px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 8px 24px var(--ui-shadow);
 }
 .quit-save-text {
-  color: #ddd;
+  color: var(--ui-text-body);
   font-size: 13px;
 }
 
@@ -3984,7 +4038,7 @@ textarea {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  background: rgba(0, 0, 0, 0.7);
+  background: var(--ui-backdrop-strong);
   cursor: progress;
 }
 
@@ -3996,28 +4050,28 @@ textarea {
   width: 32px;
   height: 32px;
   border-width: 3px;
-  border-top-color: #3794ff;
+  border-top-color: var(--ui-text-dim);
   margin-bottom: 8px;
 }
 
 .update-overlay-title {
-  color: #fff;
+  color: var(--ui-text-strong);
   font-size: 16px;
   font-weight: 500;
 }
 
 .update-overlay-detail {
-  color: #a0a0a0;
+  color: var(--ui-text-dim);
   font-size: 12px;
 }
 
 /* Markdown preview find (issue #545): painted through the CSS Custom Highlight API, so the
  * rendered DOM is never rewritten. Colors mirror the terminal find bar's matches. */
 ::highlight(viewer-find-match) {
-  background-color: #4d4423;
+  background-color: var(--find-match-bg);
 }
 
 ::highlight(viewer-find-active) {
-  background-color: #d7a100;
-  color: #1e1e1e;
+  background-color: var(--find-match-active-bg);
+  color: var(--ui-primary-text);
 }

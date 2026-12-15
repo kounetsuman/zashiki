@@ -5,17 +5,17 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.5);
+  background: var(--ui-backdrop);
 }
 
 .crash-modal {
   width: min(640px, 92vw);
   padding: 16px 18px;
-  background: #1e1e1e;
-  border: 1px solid #444;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border-strong);
   border-radius: 6px;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6);
-  color: #ddd;
+  box-shadow: 0 8px 32px var(--ui-shadow-strong);
+  color: var(--ui-text-body);
 }
 
 .crash-head {
@@ -35,18 +35,18 @@
   padding: 2px;
   background: none;
   border: none;
-  color: #999;
+  color: var(--ui-text-dim);
   cursor: pointer;
 }
 
 .crash-close:hover {
-  color: #ddd;
+  color: var(--ui-text-body);
 }
 
 .crash-message {
   margin: 0 0 10px;
   font-size: 12px;
-  color: #bbb;
+  color: var(--ui-text-secondary);
 }
 
 .crash-log {
@@ -54,10 +54,10 @@
   margin: 0 0 12px;
   padding: 8px 10px;
   overflow: auto;
-  background: #141414;
-  border: 1px solid #333;
+  background: var(--ui-app-bg);
+  border: 1px solid var(--ui-border-subtle);
   border-radius: 4px;
-  color: #cbd;
+  color: var(--ui-text-body);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12px;
   line-height: 1.5;
@@ -73,10 +73,10 @@
 
 .crash-button {
   padding: 5px 12px;
-  background: #2a2a2a;
-  border: 1px solid #444;
+  background: var(--ui-active-bg);
+  border: 1px solid var(--ui-border-strong);
   border-radius: 4px;
-  color: #ddd;
+  color: var(--ui-text-body);
   font: inherit;
   font-size: 12px;
   text-decoration: none;
@@ -84,15 +84,16 @@
 }
 
 .crash-button:hover {
-  border-color: #4a7;
+  border-color: var(--ui-focus);
 }
 
 .crash-report {
-  background: #34506b;
-  border-color: #3f6288;
+  background: var(--ui-primary-bg);
+  border-color: var(--ui-primary-bg);
+  color: var(--ui-primary-text);
 }
 
 .crash-copied {
   font-size: 11px;
-  color: #4a7;
+  color: var(--ui-text-secondary);
 }

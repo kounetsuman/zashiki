@@ -1,3 +1,5 @@
+// @vitest-environment jsdom
+
 import { describe, expect, it } from "vitest";
 
 import { DEFAULT_TERMINAL_FONT_SIZE } from "./terminal-font-size.js";

@@ -5,20 +5,20 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.5);
+  background: var(--ui-backdrop);
 }
 
 .modal-box {
-  --modal-surface: #1e1e1e;
-  --modal-header-bg: #171717;
-  --modal-control-bg: #252525;
-  --modal-control-bg-hover: #2f2f2f;
-  --modal-border: #333;
-  --modal-border-strong: #444;
-  --modal-text: #ddd;
-  --modal-text-dim: #9a9a9a;
-  --modal-text-muted: #777;
-  --modal-accent: #4a7;
+  --modal-surface: var(--ui-surface);
+  --modal-header-bg: var(--ui-sunken);
+  --modal-control-bg: var(--ui-raised);
+  --modal-control-bg-hover: var(--ui-control-bg-hover);
+  --modal-border: var(--ui-border-subtle);
+  --modal-border-strong: var(--ui-border-strong);
+  --modal-text: var(--ui-text-body);
+  --modal-text-dim: var(--ui-text-dim);
+  --modal-text-muted: var(--ui-text-faint);
+  --modal-accent: var(--ui-focus);
   --modal-radius: 4px;
 
   display: flex;
@@ -29,7 +29,7 @@
   background: var(--modal-surface);
   border: 1px solid var(--modal-border-strong);
   border-radius: 6px;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 8px 32px var(--ui-shadow-strong);
   color: var(--modal-text);
   accent-color: var(--modal-accent);
 }
@@ -66,7 +66,7 @@
 }
 
 .modal-close:hover {
-  color: #fff;
+  color: var(--ui-text-strong);
   background: var(--modal-control-bg-hover);
 }
 
@@ -151,5 +151,5 @@
 }
 
 .scrollbar-persistent::-webkit-scrollbar-thumb:hover {
-  background-color: #5f5f5f;
+  background-color: var(--ui-border-stronger);
 }
