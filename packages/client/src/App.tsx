@@ -69,7 +69,6 @@ import {
   saveFooterBeforeCompactionOpen,
 } from "./lib/footer-before-compaction.js";
 import { idleCockpitTerminalRows } from "./lib/idle-cockpit-terminals.js";
-import { liveTerminalBudgetBytes } from "./lib/live-terminals.js";
 import { createNotifier, type Notifier } from "./lib/notify.js";
 import { loadOnboardingSeen, saveOnboardingSeen } from "./lib/onboarding.js";
 import {
@@ -80,7 +79,6 @@ import {
 import type { PopOutApi, ScreenPoint } from "./lib/pop-out.js";
 import { createSerialQueue } from "./lib/serial-queue.js";
 import { canOpenDevtools, openDevtools } from "./lib/tauri-devtools.js";
-import type { TerminalSize } from "./lib/terminal-fit.js";
 import { memoDirty } from "./memo/memo-model.js";
 import { memoSaveFailureNotice } from "./memo/memo-save-failure.js";
 import { createMemoSaver } from "./memo/memo-saver.js";
@@ -90,13 +88,6 @@ import {
   backgroundTasksBadge,
   stalledCockpitTerminalIds,
 } from "./session/background-task-rows.js";
-import { LiveAwareSession } from "./session/live-aware-session.js";
-import {
-  type LiveTerminal,
-  LiveTerminalPool,
-  type LiveTerminalSession,
-} from "./session/live-terminal-pool.js";
-import { shownCockpitTerminalId } from "./session/shown-terminal.js";
 import {
   clampFiveHourWhenLimited,
   fmtResetClock,
@@ -163,7 +154,6 @@ import { useCopyToast } from "./ui/useCopyToast.js";
 import { useCrashReport } from "./ui/useCrashReport.js";
 import { useDashboard } from "./ui/useDashboard.js";
 import { useDiff } from "./ui/useDiff.js";
-import { useDrawnTerminal } from "./ui/useDrawnTerminal.js";
 import { useEditMenuHistory } from "./ui/useEditMenuHistory.js";
 import { type FileDropError, useFileDrop } from "./ui/useFileDrop.js";
 import { useIdleCockpitTerminals } from "./ui/useIdleCockpitTerminals.js";
@@ -196,11 +186,6 @@ import {
 import type { ControlStatus } from "./ws/control.js";
 
 type ViewStorage = Pick<Storage, "getItem" | "setItem">;
-
-function LetGo({ letGo }: { letGo(): void }): null {
-  useEffect(() => letGo(), [letGo]);
-  return null;
-}
 
 function defaultViewStorage(): ViewStorage | null {
   return typeof localStorage === "undefined" ? null : localStorage;
@@ -269,20 +254,11 @@ export interface AppProps {
   viewStorage?: ViewStorage | null;
   /** The desktop shell's pop-out windows (omitted outside the desktop app, which hides the feature). */
   popOut?: PopOutApi;
-  /**
-   * Opens a terminal session of its own, for a Cockpit Terminal kept live in the background so a
-   * switch to it needs no replay (omitted: every switch replays on the main terminal).
-   */
-  createLiveTerminalSession?(): LiveTerminalSession;
 }
-
-const NO_KEPT_TERMINALS: readonly LiveTerminal[] = [];
-const subscribeNothing = (): (() => void) => () => undefined;
-const holdsNothing = (): string | null => null;
 
 export function App({
   control,
-  session: appSession,
+  session,
   gitApi,
   fsApi,
   filesApi,
@@ -295,26 +271,8 @@ export function App({
   notifier: notifierProp,
   viewStorage: viewStorageProp,
   popOut,
-  createLiveTerminalSession,
 }: AppProps) {
   const { t } = useTranslation();
-  const [live] = useState(() => {
-    if (!createLiveTerminalSession) return null;
-    const pool = new LiveTerminalPool({
-      createSession: createLiveTerminalSession,
-    });
-    return { pool, session: new LiveAwareSession(appSession, pool) };
-  });
-  const session: AppSession = live?.session ?? appSession;
-  const keptTerminals = useSyncExternalStore(
-    live?.pool.subscribe ?? subscribeNothing,
-    live?.pool.getSnapshot ?? (() => NO_KEPT_TERMINALS),
-  );
-  const mainHeld = useSyncExternalStore(
-    live?.session.subscribeHeld ?? subscribeNothing,
-    live?.session.getHeld ?? holdsNothing,
-  );
-  const [terminalSize, setTerminalSize] = useState<TerminalSize | null>(null);
   const terminalFont = useTerminalFontSize();
   const terminalRenderer = useXtermRenderer();
   const clipboardEdit = useClipboardEditEnabled();
@@ -553,80 +511,15 @@ export function App({
     store.selectCockpitTerminal(cockpitTerminalId);
     store.focusTerminal();
   });
-  const { drawnId: mainDrawn, noteReplayed: noteMainReplayed } =
-    useDrawnTerminal(
-      mainHeld !== null && poppedOut.ids.has(mainHeld) ? null : mainHeld,
-    );
   useEffect(() => {
     if (poppedOut.listed) session.setPoppedOut?.(poppedOut.ids);
   }, [session, poppedOut.listed, poppedOut.ids]);
-  useEffect(() => {
-    if (!live) return;
-    const offMessages = control.onMessage((m) => live.pool.handleMessage(m));
-    return () => {
-      offMessages();
-      live.pool.dispose();
-    };
-  }, [live, control]);
-  useEffect(() => {
-    live?.pool.setBudget(
-      liveTerminalBudgetBytes(machineMemoryBytes, liveTerminalMemoryPercent),
-    );
-  }, [live, machineMemoryBytes, liveTerminalMemoryPercent]);
-  // A popped-out terminal is drawn by its own window, at its size; keeping it here would resize it.
-  const poppedOutKnown = popOut === undefined || poppedOut.listed;
-  useEffect(() => {
-    if (!live) return;
-    live.session.setCockpitTerminals(
-      new Set(cockpitTerminals.map((c) => c.cockpitTerminalId)),
-    );
-    if (!poppedOutKnown) return;
-    const keep = new Set(
-      cockpitTerminals
-        .map((c) => c.cockpitTerminalId)
-        .filter((id) => !poppedOut.ids.has(id)),
-    );
-    live.pool.keepOnly(keep);
-    if (
-      selectedCockpitTerminalId !== null &&
-      keep.has(selectedCockpitTerminalId) &&
-      // Attached any sooner, its replay would hold up the one the viewer is waiting for.
-      (live.pool.isKept(selectedCockpitTerminalId) ||
-        mainDrawn === selectedCockpitTerminalId)
-    )
-      live.pool.show(selectedCockpitTerminalId);
-  }, [
-    live,
-    poppedOutKnown,
-    cockpitTerminals,
-    poppedOut.ids,
-    selectedCockpitTerminalId,
-    mainDrawn,
-  ]);
-  const shownKept =
-    selectedCockpitTerminalId !== null && mainHeld !== selectedCockpitTerminalId
-      ? keptTerminals.find(
-          (k) => k.cockpitTerminalId === selectedCockpitTerminalId && k.live,
-        )
-      : undefined;
-  const shownId = shownCockpitTerminalId({
-    live: live !== null,
-    mainHeld,
-    selected: selectedCockpitTerminalId,
-    shownKept: shownKept?.cockpitTerminalId,
-  });
   const shownTerminal =
-    shownId === null
+    selectedCockpitTerminalId === null
       ? undefined
-      : cockpitTerminals.find((c) => c.cockpitTerminalId === shownId);
-  const claudeTerminalIdOf = (cockpitTerminalId: string): string | null => {
-    const c = cockpitTerminals.find(
-      (s) => s.cockpitTerminalId === cockpitTerminalId,
-    );
-    return c !== undefined && isClaudeRunning(c.state)
-      ? cockpitTerminalId
-      : null;
-  };
+      : cockpitTerminals.find(
+          (c) => c.cockpitTerminalId === selectedCockpitTerminalId,
+        );
   const popOutTerminal = useCallback(
     (cockpitTerminalId: string, at: ScreenPoint | null): void => {
       const terminal = cockpitTerminals.find(
@@ -1650,7 +1543,7 @@ export function App({
               }
             />
             <div className="tab-view">
-              <div className="terminal-slot" hidden={shownKept !== undefined}>
+              <div className="terminal-slot">
                 <ErrorBoundary
                   fallback={(error, reset) => (
                     <div className="terminal-error" role="alert">
@@ -1676,9 +1569,7 @@ export function App({
                     renderer={terminalRenderer.renderer}
                     clipboardEditEnabled={clipboardEdit.enabled}
                     onSetClipboardEditEnabled={clipboardEdit.setEnabled}
-                    cockpitTerminalId={
-                      live ? mainHeld : selectedCockpitTerminalId
-                    }
+                    cockpitTerminalId={selectedCockpitTerminalId}
                     clipboardApi={clipboardApi}
                     onSlowLoad={setSlowLoadCockpitTerminalId}
                     claudeTerminalId={
@@ -1688,56 +1579,13 @@ export function App({
                         : null
                     }
                     active={
-                      shownKept === undefined &&
                       selectedCockpitTerminalId !== null &&
                       !poppedOut.ids.has(selectedCockpitTerminalId)
                     }
-                    onSize={setTerminalSize}
-                    onLive={noteMainReplayed}
                     historyApi={cockpitTerminalsApi}
                   />
                 </ErrorBoundary>
               </div>
-              {keptTerminals.map((kept) => (
-                <div
-                  key={kept.cockpitTerminalId}
-                  className="terminal-slot"
-                  hidden={kept !== shownKept}
-                >
-                  <ErrorBoundary
-                    fallback={() => (
-                      <LetGo
-                        letGo={() => live?.pool.forget(kept.cockpitTerminalId)}
-                      />
-                    )}
-                  >
-                    <TerminalView
-                      session={kept.session}
-                      cockpitTerminalId={kept.cockpitTerminalId}
-                      active={kept === shownKept}
-                      startSize={terminalSize}
-                      focusNonce={focusNonce}
-                      resizeNonce={resizeNonce}
-                      fontSize={terminalFont.fontSize}
-                      renderer={
-                        kept === shownKept ? terminalRenderer.renderer : "dom"
-                      }
-                      clipboardEditEnabled={clipboardEdit.enabled}
-                      onSetClipboardEditEnabled={clipboardEdit.setEnabled}
-                      clipboardApi={clipboardApi}
-                      claudeTerminalId={claudeTerminalIdOf(
-                        kept.cockpitTerminalId,
-                      )}
-                      onLive={() => live?.pool.markLive(kept.cockpitTerminalId)}
-                      onCells={(cells) =>
-                        live?.pool.setCells(kept.cockpitTerminalId, cells)
-                      }
-                      onSize={setTerminalSize}
-                      historyApi={cockpitTerminalsApi}
-                    />
-                  </ErrorBoundary>
-                </div>
-              ))}
               {shownTerminal !== undefined &&
                 !poppedOut.ids.has(shownTerminal.cockpitTerminalId) && (
                   <StartupCard

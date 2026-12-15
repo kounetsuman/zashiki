@@ -36,46 +36,27 @@ import type {
 } from "./lib/notify.js";
 import { ONBOARDING_SEEN_KEY } from "./lib/onboarding.js";
 import type { PopOutApi } from "./lib/pop-out.js";
-import { DRAWN_AFTER_REPLAY_MS } from "./ui/useDrawnTerminal.js";
 import type { ControlStatus } from "./ws/control.js";
 
 // To guard the focusNonce wiring (store -> App -> TerminalView.props) at the App level,
 // the mock mirrors the received nonce into a data attribute.
-const keptViews = vi.hoisted(
-  () => new Map<string, { onLive(): void; onCells(cells: number): void }>(),
-);
-const mainView = vi.hoisted(() => ({ onLive: (): void => undefined }));
-const crashingKeptViews = vi.hoisted(() => new Set<string>());
 vi.mock("./ui/TerminalView.js", () => ({
   TerminalView: ({
     focusNonce,
     active,
     cockpitTerminalId,
-    onLive,
-    onCells,
   }: {
     focusNonce?: number;
     active?: boolean;
     cockpitTerminalId?: string | null;
-    onLive?(): void;
-    onCells?(cells: number): void;
-  }) => {
-    if (onLive && onCells && cockpitTerminalId) {
-      if (crashingKeptViews.has(cockpitTerminalId))
-        throw new Error("kept view crashed");
-      keptViews.set(cockpitTerminalId, { onLive, onCells });
-    } else if (onLive) {
-      mainView.onLive = onLive;
-    }
-    return (
-      <div
-        data-testid="terminal-view"
-        data-focus-nonce={focusNonce ?? 0}
-        data-active={String(active ?? true)}
-        data-kept={onCells ? cockpitTerminalId : undefined}
-      />
-    );
-  },
+  }) => (
+    <div
+      data-testid="terminal-view"
+      data-focus-nonce={focusNonce ?? 0}
+      data-active={String(active ?? true)}
+      data-cockpit-terminal-id={cockpitTerminalId ?? undefined}
+    />
+  ),
 }));
 
 function terminalFocusNonce(): number {
@@ -2131,26 +2112,10 @@ describe("App dashboard on launch", () => {
   });
 });
 
-describe("App terminals kept live", () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-  });
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  /** The main terminal finishes replaying the terminal it holds, and has been drawn. */
-  const drawMain = (): void =>
-    act(() => {
-      mainView.onLive();
-      vi.advanceTimersByTime(DRAWN_AFTER_REPLAY_MS);
-    });
-
-  function renderKeeping(popOut?: PopOutApi) {
-    keptViews.clear();
+describe("App terminal connection", () => {
+  function renderSwitching() {
     const control = createFakeAppControl();
     const fake = fakeAppSession();
-    const liveSessions: { selected: string; dispose: () => void }[] = [];
     render(
       <App
         control={control}
@@ -2160,21 +2125,6 @@ describe("App terminals kept live", () => {
         filesApi={fakeFilesApi}
         filesListApi={fakeFilesListApi}
         reposApi={fakeReposApi}
-        popOut={popOut}
-        createLiveTerminalSession={() => {
-          const entry = {
-            selected: "",
-            dispose: vi.fn(),
-          };
-          liveSessions.push(entry);
-          return {
-            ...fake.session,
-            select: (id: string) => {
-              entry.selected = id;
-            },
-            dispose: entry.dispose,
-          };
-        }}
       />,
     );
     act(() =>
@@ -2186,189 +2136,27 @@ describe("App terminals kept live", () => {
         orgAliases: {},
       }),
     );
-    const views = () => screen.getAllByTestId("terminal-view");
-    const shownView = () => views().find((v) => v.dataset.active === "true");
-    const select = (row: RegExp) =>
+    const switchTo = (row: RegExp) =>
       fireEvent.doubleClick(inList().getByRole("button", { name: row }));
-    const switchTo = (row: RegExp) => {
-      select(row);
-      drawMain();
-    };
-    drawMain();
-    return {
-      ...fake,
-      control,
-      liveSessions,
-      views,
-      shownView,
-      select,
-      switchTo,
-    };
+    return { ...fake, switchTo };
   }
 
-  it("keeps each terminal shown attached on a session of its own", () => {
-    const t = renderKeeping();
-    t.switchTo(ROW_TANGO);
-    expect(t.liveSessions.map((s) => s.selected)).toEqual(["@1", "@2"]);
-    expect(t.views().map((v) => v.dataset.kept ?? null)).toEqual([
-      null,
-      "@1",
-      "@2",
-    ]);
-  });
-
-  it("attaches a terminal's own session only once the main terminal shows it", () => {
-    const t = renderKeeping();
-    const attached = () => t.liveSessions.map((s) => s.selected);
-    t.select(ROW_TANGO);
-    act(() => vi.advanceTimersByTime(10 * DRAWN_AFTER_REPLAY_MS));
-    expect(attached()).toEqual(["@1"]);
-
-    act(() => {
-      mainView.onLive();
-      vi.advanceTimersByTime(DRAWN_AFTER_REPLAY_MS - 1);
-    });
-    expect(attached()).toEqual(["@1"]);
-    act(() => vi.advanceTimersByTime(1));
-    expect(attached()).toEqual(["@1", "@2"]);
-  });
-
-  it("waits again for a terminal left before it was shown", () => {
-    const t = renderKeeping();
-    t.select(ROW_TANGO);
-    act(() => {
-      mainView.onLive();
-      vi.advanceTimersByTime(DRAWN_AFTER_REPLAY_MS / 2);
-    });
-    t.select(ROW_ZASHIKI);
-    t.select(ROW_TANGO);
-    act(() => vi.advanceTimersByTime(10 * DRAWN_AFTER_REPLAY_MS));
-    expect(t.liveSessions.map((s) => s.selected)).toEqual(["@1"]);
-  });
-
-  it("waits again for a terminal that comes back from a pop-out window", async () => {
-    let closed: (id: string) => void = () => undefined;
-    const t = renderKeeping({
-      open: vi.fn(async () => {}),
-      focus: vi.fn(async () => true),
-      close: vi.fn(async () => true),
-      list: vi.fn(async () => ["@1"]),
-      onClosed: (fn) => {
-        closed = fn;
-        return () => undefined;
-      },
-    });
-    await act(async () => {});
-    act(() => closed("@1"));
-    act(() => vi.advanceTimersByTime(10 * DRAWN_AFTER_REPLAY_MS));
-    expect(t.liveSessions).toHaveLength(0);
-    drawMain();
-    expect(t.liveSessions.map((s) => s.selected)).toEqual(["@1"]);
-  });
-
-  it("shows a terminal kept live on switching back, with no select on the main terminal", () => {
-    const t = renderKeeping();
-    act(() => keptViews.get("@1")?.onLive());
-    t.switchTo(ROW_TANGO);
-    expect(t.shownView()?.dataset.kept).toBeUndefined();
-
-    t.switchTo(ROW_ZASHIKI);
-    expect(t.selected).toEqual(["@1", "@2"]);
-    expect(t.shownView()?.dataset.kept).toBe("@1");
-  });
-
-  it("leaves every terminal inactive once no terminal is selected", () => {
-    const t = renderKeeping();
-    t.switchTo(ROW_TANGO);
-    act(() => keptViews.get("@1")?.onLive());
-    t.switchTo(ROW_ZASHIKI);
-    pressCmdW();
-    pressCmdW();
-    expect(t.shownView()).toBeUndefined();
-  });
-
-  it("shows the main terminal for one not yet live", () => {
-    const t = renderKeeping();
+  it("shows every terminal switched to on the one terminal view, selecting it again so its history replays", () => {
+    const t = renderSwitching();
     t.switchTo(ROW_TANGO);
     t.switchTo(ROW_ZASHIKI);
+    const views = screen.getAllByTestId("terminal-view");
+    expect(views).toHaveLength(1);
+    expect(views[0]?.dataset.cockpitTerminalId).toBe("@1");
     expect(t.selected).toEqual(["@1", "@2", "@1"]);
-    expect(t.shownView()?.dataset.kept).toBeUndefined();
   });
 
-  it("keeps no terminal drawn by a pop-out window", async () => {
-    const t = renderKeeping({
-      open: vi.fn(async () => {}),
-      focus: vi.fn(async () => true),
-      close: vi.fn(async () => true),
-      list: vi.fn(async () => ["@2"]),
-      onClosed: () => () => undefined,
-    });
-    await act(async () => {});
+  it("leaves the terminal view inactive once no terminal is selected", () => {
+    const t = renderSwitching();
     t.switchTo(ROW_TANGO);
-    expect(t.liveSessions.map((s) => s.selected)).toEqual(["@1"]);
-  });
-
-  it("lets the least recently shown go over the share of memory set in SETTINGS", () => {
-    const t = renderKeeping();
-    const MB = 1024 ** 2;
-    act(() =>
-      t.control.emit({
-        t: "config.sync",
-        notifySound: true,
-        updateCheck: true,
-        language: null,
-        accountUsage: false,
-        editor: null,
-        footerThresholds: DEFAULT_FOOTER_THRESHOLDS,
-        notifications: DEFAULT_NOTIFICATION_SETTINGS,
-        memoEnabled: false,
-        dashboard: DEFAULT_DASHBOARD_SETTINGS,
-        fileSizeLimits: DEFAULT_FILE_SIZE_LIMITS,
-        liveTerminalMemoryPercent: 10,
-        logFileMaxMb: 10,
-        serverLogEnabled: true,
-        operationsLogEnabled: true,
-        machineMemoryBytes: 1000 * MB,
-      }),
-    );
-    t.switchTo(ROW_TANGO);
-    act(() => keptViews.get("@1")?.onCells((60 * MB) / 12));
-    expect(t.liveSessions[0]?.dispose).not.toHaveBeenCalled();
-    act(() => keptViews.get("@2")?.onCells((60 * MB) / 12));
-    expect(t.liveSessions[0]?.dispose).toHaveBeenCalled();
-    expect(t.liveSessions[1]?.dispose).not.toHaveBeenCalled();
-  });
-
-  it("lets go of a kept terminal whose view crashed", () => {
-    const quiet = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
-    const t = renderKeeping();
-    crashingKeptViews.add("@1");
-    try {
-      t.switchTo(ROW_TANGO);
-    } finally {
-      crashingKeptViews.clear();
-      quiet.mockRestore();
-    }
-    expect(t.liveSessions[0]?.dispose).toHaveBeenCalled();
-  });
-
-  it("lets go of a terminal once it is closed", () => {
-    const t = renderKeeping();
-    t.switchTo(ROW_TANGO);
-    act(() =>
-      t.control.emit({
-        t: "state.sync",
-        cockpitTerminals: cockpitTerminals.filter(
-          (c) => c.cockpitTerminalId !== "@2",
-        ),
-        orgs: [],
-        orgColors: {},
-        orgAliases: {},
-      }),
-    );
-    expect(t.liveSessions[1]?.dispose).toHaveBeenCalled();
+    pressCmdW();
+    pressCmdW();
+    expect(screen.getByTestId("terminal-view").dataset.active).toBe("false");
   });
 });
 

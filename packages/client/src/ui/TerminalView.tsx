@@ -21,7 +21,6 @@ import {
   nextProgramWidthNotice,
   showsProgramWidthNotice,
 } from "../lib/program-width-notice.js";
-import type { TerminalSize } from "../lib/terminal-fit.js";
 import type { OpeningListener } from "../lib/terminal-open-log.js";
 import type { WidthMismatchReading } from "../session/terminal-session.js";
 import { ClipboardEditModal } from "./ClipboardEditModal.js";
@@ -93,10 +92,6 @@ export function TerminalView({
   clipboardApi,
   onSlowLoad,
   active = true,
-  startSize = null,
-  onLive,
-  onCells,
-  onSize,
   historyApi,
 }: {
   session: TerminalViewSession;
@@ -138,16 +133,8 @@ export function TerminalView({
   clipboardApi?: ClipboardApi;
   /** The Cockpit Terminal switched to whose live screen is taking longer than a moment, or null. */
   onSlowLoad?(cockpitTerminalId: string | null): void;
-  /** Shown to the viewer; a terminal kept live in the background is not, and draws nothing. */
+  /** Shown to the viewer: not while no terminal is selected or the selected one is popped out. */
   active?: boolean;
-  /** The size to keep to while it is hidden and cannot measure itself: the size of the one shown. */
-  startSize?: TerminalSize | null;
-  /** Its history has been written once since it attached. */
-  onLive?(): void;
-  /** The cells its buffer holds, reported as output arrives. */
-  onCells?(cells: number): void;
-  /** The size it measured to. */
-  onSize?(size: TerminalSize): void;
   /**
    * Reads the earlier conversation of its Claude Session, offered at the top of the terminal when there
    * is any (omitted: none is).
@@ -296,10 +283,6 @@ export function TerminalView({
     switchPreview: switchPreview.wiring,
     pastScreen: pastScreen.wiring,
     active,
-    startSize,
-    onLive,
-    onCells,
-    onSize,
     onProgramWiderThanView,
     onScrollPastTop: liveTerminalShown ? lookForOlder : undefined,
   });

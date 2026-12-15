@@ -2173,120 +2173,26 @@ describe("TerminalView", () => {
     expect(MockTerminal.instances[0]?.focusCount).toBe(1);
   });
 
-  describe("kept live in the background", () => {
-    const RESTORE = "\x1b[?1049l\x1b[H\x1b[2J\x1b[3J";
+  it("holds its full history", () => {
+    const { session } = fakeSession();
+    render(<TerminalView session={session} />);
+    expect(MockTerminal.instances[0]?.options.scrollback).toBe(
+      TERMINAL_SCROLLBACK_LINES,
+    );
+  });
 
-    it("holds its full history, hidden or shown", () => {
-      const { session } = fakeSession();
-      const props = { session, startSize: { cols: 80, rows: 24 } };
-      const view = render(<TerminalView {...props} active={false} />);
-      const options = MockTerminal.instances[0]?.options;
-      expect(options?.scrollback).toBe(TERMINAL_SCROLLBACK_LINES);
-      view.rerender(<TerminalView {...props} active />);
-      view.rerender(<TerminalView {...props} active={false} />);
-      expect(options?.scrollback).toBe(TERMINAL_SCROLLBACK_LINES);
-    });
-
-    it("starts at the size it is given while hidden and unable to measure itself", () => {
-      const f = fakeSession();
-      const start = vi.spyOn(f.session, "start");
-      fitTarget = null;
-      const view = render(
-        <TerminalView session={f.session} active={false} startSize={null} />,
-      );
-      expect(start).not.toHaveBeenCalled();
-      view.rerender(
-        <TerminalView
-          session={f.session}
-          active={false}
-          startSize={{ cols: 120, rows: 30 }}
-        />,
-      );
-      expect(start).toHaveBeenCalledWith(120, 30);
-    });
-
-    it("follows the size of the terminal shown while hidden, so it is not drawn at a stale width once shown", () => {
-      const f = fakeSession();
-      const resize = vi.spyOn(f.session, "resize");
-      fitTarget = null;
-      const view = render(
-        <TerminalView
-          session={f.session}
-          active={false}
-          startSize={{ cols: 120, rows: 30 }}
-        />,
-      );
-      view.rerender(
-        <TerminalView
-          session={f.session}
-          active={false}
-          startSize={{ cols: 100, rows: 28 }}
-        />,
-      );
-      expect(resize).toHaveBeenLastCalledWith(100, 28);
-      expect(MockTerminal.instances[0]?.cols).toBe(100);
-    });
-
-    it("reports when its history is written, and the cells its buffer holds", async () => {
-      const f = fakeSession();
-      const onLive = vi.fn();
-      const onCells = vi.fn();
-      render(
-        <TerminalView
-          session={f.session}
-          cockpitTerminalId="a"
-          active={false}
-          onLive={onLive}
-          onCells={onCells}
-        />,
-      );
-      const term = MockTerminal.instances[0];
-      if (!term) throw new Error("terminal not created");
-      term.buffer.active.length = 300;
-      await act(async () => {
-        f.emitData(`${RESTORE}a$ ls\x1b]7790;end;a\x07`);
-      });
-      expect(onLive).toHaveBeenCalledTimes(1);
-      expect(onCells).toHaveBeenLastCalledWith(300 * term.cols);
-    });
-
-    it("takes focus and fits once shown", () => {
-      const f = fakeSession();
-      const resize = vi.spyOn(f.session, "resize");
-      fitTarget = null;
-      const view = render(
-        <TerminalView
-          session={f.session}
-          active={false}
-          startSize={{ cols: 120, rows: 30 }}
-        />,
-      );
-      const term = MockTerminal.instances[0];
-      if (!term) throw new Error("terminal not created");
-      const focused = term.focusCount;
-      fitTarget = { cols: 100, rows: 28 };
-      view.rerender(
-        <TerminalView
-          session={f.session}
-          active={true}
-          startSize={{ cols: 120, rows: 30 }}
-        />,
-      );
-      expect(term.focusCount).toBeGreaterThan(focused);
-      expect(resize).toHaveBeenLastCalledWith(100, 28);
-    });
-
-    it("reports the size it measured to, once per change", () => {
-      const f = fakeSession();
-      const onSize = vi.fn();
-      fitTarget = { cols: 143, rows: 40 };
-      render(<TerminalView session={f.session} onSize={onSize} />);
-      const term = MockTerminal.instances[0];
-      if (!term) throw new Error("terminal not created");
-      term.emitRender();
-      expect(onSize).toHaveBeenCalledTimes(1);
-      expect(onSize).toHaveBeenCalledWith({ cols: 143, rows: 40 });
-    });
+  it("takes focus and fits once shown again", () => {
+    const f = fakeSession();
+    const resize = vi.spyOn(f.session, "resize");
+    fitTarget = { cols: 120, rows: 30 };
+    const view = render(<TerminalView session={f.session} active={false} />);
+    const term = MockTerminal.instances[0];
+    if (!term) throw new Error("terminal not created");
+    const focused = term.focusCount;
+    fitTarget = { cols: 100, rows: 28 };
+    view.rerender(<TerminalView session={f.session} active={true} />);
+    expect(term.focusCount).toBeGreaterThan(focused);
+    expect(resize).toHaveBeenLastCalledWith(100, 28);
   });
 
   it("does not start while cells are unsettled (unmeasurable), avoiding term.open at 80x24", () => {
@@ -3041,7 +2947,7 @@ describe("TerminalView", () => {
       expect(notice()).not.toBeNull();
     });
 
-    it("stays away for a terminal kept in the background", () => {
+    it("stays away while the terminal is not shown", () => {
       const { settle } = renderWider({ active: false });
       settle();
       expect(notice()).toBeNull();

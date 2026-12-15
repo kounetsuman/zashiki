@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AppSession } from "../App.js";
-import { LiveAwareSession } from "./live-aware-session.js";
 import { PopOutAwareSession } from "./pop-out-aware-session.js";
 
 function fakeSession(): { session: AppSession; calls: string[] } {
@@ -51,11 +50,9 @@ describe("PopOutAwareSession", () => {
       viewCols: 80,
       viewRows: 24,
     } as const;
-    const live = new LiveAwareSession(new PopOutAwareSession(session), {
-      isLive: () => false,
-      subscribe: () => () => {},
-    });
-    expect(live.reportWidthMismatch(reading)).toBe(false);
+    expect(new PopOutAwareSession(session).reportWidthMismatch(reading)).toBe(
+      false,
+    );
     expect(report).toHaveBeenCalledWith(reading);
   });
 

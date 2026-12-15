@@ -2379,17 +2379,13 @@ textarea {
   transform: translateX(-300vw);
 }
 
-/* One terminal's view in the main area; the ones kept live in the background are hidden. */
+/* The terminal's view in the main area. */
 .terminal-slot {
   flex: 1;
   min-width: 0;
   min-height: 0;
   position: relative;
   display: flex;
-}
-
-.terminal-slot[hidden] {
-  display: none;
 }
 
 /* The startup steps over a starting terminal. The terminal stays mounted beneath; the card only

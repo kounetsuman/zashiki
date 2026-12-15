@@ -31,8 +31,6 @@ export interface TerminalSessionOptions {
   retryDelayMs?(attempt: number): number;
   /** An id for each opening of a terminal, for the logs. Omitted, openings are not logged. */
   generateOpId?(): string;
-  /** Why the first opening happens: `keep_live` for a terminal made ready in the background. */
-  firstOpeningCause?: "first" | "keep_live";
 }
 
 /** One look at a screen its program draws wider than, as the view sees it. */
@@ -166,9 +164,7 @@ export class TerminalSession {
     this.opening = {
       opId,
       cockpitTerminalId,
-      cause: this.openedBefore
-        ? again
-        : (this.options.firstOpeningCause ?? "first"),
+      cause: this.openedBefore ? again : "first",
       since: performance.now(),
     };
     this.openedBefore = true;
