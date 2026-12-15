@@ -101,12 +101,6 @@
       "label": "Latest",
       "jumpHint": "Jump to the latest output"
     },
-    "programWidth": {
-      "label": "The display is out of step with the terminal width",
-      "fix": "Fix",
-      "fixHint": "Resend this view's size and redraw the screen",
-      "dismiss": "Close"
-    },
     "switchLoad": {
       "earlier": "Loading earlier output…",
       "newer": "Loading newer output…",

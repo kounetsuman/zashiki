@@ -13,7 +13,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BLANK_CHECK_MS } from "../lib/blank-terminal.js";
 import { clientLog } from "../lib/client-log.js";
 import type { OpeningListener } from "../lib/terminal-open-log.js";
-import { RESTORE_START } from "../lib/terminal-replay-size.js";
 import { SCROLL_RESTORE_WINDOW_MS } from "../lib/terminal-scroll-memory.js";
 import { TerminalView, type TerminalViewSession } from "./TerminalView.js";
 import { DEFAULT_TERMINAL_FONT_SIZE } from "./terminal-font-size.js";
@@ -52,6 +51,8 @@ const { MockTerminal } = vi.hoisted(() => {
     element: HTMLElement | null = null;
     /** The buffer's text, one string per line, read through buffer.active.getLine. */
     lines: string[] = [];
+    /** Lines that continue the one above, read as isWrapped. */
+    wrappedLines = new Set<number>();
     linkProviders: ILinkProvider[] = [];
     buffer = {
       get normal() {
@@ -70,6 +71,7 @@ const { MockTerminal } = vi.hoisted(() => {
           if (text === undefined) return undefined;
           return {
             length: text.length,
+            isWrapped: this.wrappedLines.has(y),
             translateToString: () => text,
             getCell: (x: number) => ({
               getChars: () => text[x] ?? "",
@@ -332,10 +334,6 @@ const { MockSearchAddon } = vi.hoisted(() => {
   return { MockSearchAddon };
 });
 
-const programWidth = vi.hoisted(() => ({ wider: false }));
-vi.mock("../lib/terminal-wrap-mismatch.js", () => ({
-  showsProgramWiderThanView: () => programWidth.wider,
-}));
 vi.mock("@xterm/xterm", () => ({ Terminal: MockTerminal }));
 vi.mock("@xterm/addon-webgl", () => ({ WebglAddon: MockWebglAddon }));
 vi.mock("@xterm/addon-search", () => ({ SearchAddon: MockSearchAddon }));
@@ -395,7 +393,6 @@ describe("TerminalView", () => {
     MockWebglAddon.last = null;
     MockSearchAddon.instances.length = 0;
     fitTarget = null;
-    programWidth.wider = false;
   });
   afterEach(() => {
     cleanup();
@@ -2808,213 +2805,32 @@ describe("TerminalView", () => {
     });
   });
 
-  describe("the notice for a program drawing wider than the view", () => {
-    const notice = (): Element | null =>
-      document.querySelector(".program-width-notice");
-    const fixButton = (): HTMLButtonElement => {
-      const button = document.querySelector<HTMLButtonElement>(
-        ".program-width-notice-fix",
-      );
-      if (!button) throw new Error("no fix button");
-      return button;
-    };
-
-    function renderWider(props: { active?: boolean; claude?: boolean } = {}) {
-      vi.useFakeTimers();
-      programWidth.wider = true;
-      const f = fakeSession();
-      const report = vi.fn(() => true);
-      f.session.reportWidthMismatch = report;
-      const resize = vi.spyOn(f.session, "resize");
-      const input = vi.spyOn(f.session, "input");
-      fitTarget = { cols: 80, rows: 24 };
-      const view = render(
-        <TerminalView
-          session={f.session}
-          cockpitTerminalId="a"
-          claudeTerminalId={props.claude ? "a" : null}
-          active={props.active ?? true}
-        />,
-      );
-      const settle = (): void => {
-        f.emitData("output\r\n");
-        act(() => vi.advanceTimersByTime(500));
-      };
-      const unfixed = (): void => {
-        settle();
-        act(() => vi.advanceTimersByTime(1000));
-      };
-      return { f, resize, input, report, view, settle, unfixed };
-    }
-
-    it("re-sends the view's size by itself, without a notice or a key", () => {
-      const { settle, resize, input } = renderWider();
-      settle();
-      expect(resize).toHaveBeenCalledWith(80, 24);
-      expect(notice()).toBeNull();
-      expect(input).not.toHaveBeenCalled();
-    });
-
-    it("asks a running Claude Code for one redraw when the size did not help, then shows the notice", () => {
-      const { settle, input } = renderWider({ claude: true });
-      settle();
-      act(() => vi.advanceTimersByTime(1000));
-      expect(input).toHaveBeenCalledWith("\x0c");
-      expect(notice()).toBeNull();
-      act(() => vi.advanceTimersByTime(1000));
-      settle();
-      expect(notice()).not.toBeNull();
-      expect(input).toHaveBeenCalledTimes(1);
-    });
-
-    it("sends no key to a terminal without Claude Code, and shows the notice", () => {
-      const { settle, input } = renderWider();
-      settle();
-      act(() => vi.advanceTimersByTime(1000));
-      expect(notice()).not.toBeNull();
-      expect(input).not.toHaveBeenCalled();
-    });
-
-    it("leaves a screen that recovered alone", () => {
-      const { settle, input, f } = renderWider({ claude: true });
-      settle();
-      programWidth.wider = false;
-      f.emitData("redrawn\r\n");
-      act(() => vi.advanceTimersByTime(1000));
-      expect(notice()).toBeNull();
-      expect(input).not.toHaveBeenCalled();
-    });
-
-    it("reports the mismatch ahead of the resize, and that it recovered", () => {
-      const { settle, resize, report } = renderWider();
-      resize.mockClear();
-      settle();
-      expect(report).toHaveBeenCalledWith({
-        stage: "detected",
-        tried: "none",
-        viewCols: 80,
-        viewRows: 24,
-        fitCols: 80,
-      });
-      expect(report.mock.invocationCallOrder[0]).toBeLessThan(
-        resize.mock.invocationCallOrder[0] ?? 0,
-      );
-      programWidth.wider = false;
-      act(() => vi.advanceTimersByTime(1000));
-      expect(report).toHaveBeenLastCalledWith(
-        expect.objectContaining({ stage: "recovered", tried: "resize" }),
-      );
-    });
-
-    it("waits to try anything while the server cannot be reached", () => {
-      const { settle, resize, input, report } = renderWider({ claude: true });
-      report.mockReturnValue(false);
-      settle();
-      act(() => vi.advanceTimersByTime(5000));
-      expect(input).not.toHaveBeenCalled();
-      expect(notice()).toBeNull();
-      resize.mockClear();
-      report.mockReturnValue(true);
-      act(() => vi.advanceTimersByTime(500));
-      expect(resize).toHaveBeenCalledWith(80, 24);
-    });
-
-    it("leaves a screen still showing the terminal switched away from alone", async () => {
-      const { view, f, resize } = renderWider();
-      programWidth.wider = false;
-      f.emitData(`${RESTORE_START}history\x1b]7790;end;a\x07`);
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(1000);
-      });
-      view.rerender(
-        <TerminalView session={f.session} cockpitTerminalId="b" active />,
-      );
-      programWidth.wider = true;
-      resize.mockClear();
-      f.emitData("output of a\r\n");
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(2000);
-      });
-      expect(resize).not.toHaveBeenCalled();
-    });
-
-    it("still appears while output keeps arriving, as a working Claude Code's spinner does", () => {
-      const { f } = renderWider();
-      for (let i = 0; i < 20; i++) {
-        f.emitData("spinner\r");
-        act(() => vi.advanceTimersByTime(100));
-      }
-      expect(notice()).not.toBeNull();
-    });
-
-    it("stays away while the terminal is not shown", () => {
-      const { settle } = renderWider({ active: false });
-      settle();
-      expect(notice()).toBeNull();
-    });
-
-    it("Fix re-sends the view's size, then asks the program to redraw", () => {
-      const { unfixed, resize, input } = renderWider();
-      unfixed();
-      resize.mockClear();
-      act(() => fixButton().click());
-      expect(resize).toHaveBeenCalledWith(80, 24);
-      expect(notice()).toBeNull();
-      expect(input).not.toHaveBeenCalledWith("\x0c");
-      act(() => vi.advanceTimersByTime(200));
-      expect(input).toHaveBeenCalledWith("\x0c");
-      expect(resize.mock.invocationCallOrder[0]).toBeLessThan(
-        input.mock.invocationCallOrder.at(-1) ?? 0,
-      );
-    });
-
-    it("does not come straight back from a check made before the redraw", () => {
-      const { unfixed, f } = renderWider();
-      unfixed();
+  it("leaves the size and input alone when the program draws wider than the view", () => {
+    vi.useFakeTimers();
+    const f = fakeSession();
+    const resize = vi.spyOn(f.session, "resize");
+    const input = vi.spyOn(f.session, "input");
+    fitTarget = { cols: 80, rows: 24 };
+    render(
+      <TerminalView
+        session={f.session}
+        cockpitTerminalId="a"
+        claudeTerminalId="a"
+        active
+      />,
+    );
+    const term = MockTerminal.instances[0];
+    if (!term) throw new Error("no terminal");
+    term.setLines(["─".repeat(80), "─".repeat(20), "> "]);
+    term.wrappedLines.add(1);
+    resize.mockClear();
+    input.mockClear();
+    for (let i = 0; i < 20; i++) {
       f.emitData("spinner\r");
-      act(() => fixButton().click());
-      act(() => vi.advanceTimersByTime(500));
-      expect(notice()).toBeNull();
-    });
-
-    it("does not send the redraw to a terminal switched to in the meantime", () => {
-      const { unfixed, input, view, f } = renderWider();
-      unfixed();
-      act(() => fixButton().click());
-      view.rerender(
-        <TerminalView session={f.session} cockpitTerminalId="b" active />,
-      );
-      act(() => vi.advanceTimersByTime(200));
-      expect(input).not.toHaveBeenCalledWith("\x0c");
-    });
-
-    it("starts over for the terminal switched to", () => {
-      const { unfixed, view, f } = renderWider();
-      unfixed();
-      view.rerender(
-        <TerminalView session={f.session} cockpitTerminalId="b" active />,
-      );
-      expect(notice()).toBeNull();
-    });
-
-    it("stays closed after × while the mismatch lasts", () => {
-      const { settle, unfixed } = renderWider();
-      unfixed();
-      const close = document.querySelector<HTMLButtonElement>(
-        ".program-width-notice-close",
-      );
-      act(() => close?.click());
-      settle();
-      expect(notice()).toBeNull();
-    });
-
-    it("sends nothing once unmounted", () => {
-      const { unfixed, input, view } = renderWider();
-      unfixed();
-      act(() => fixButton().click());
-      view.unmount();
-      act(() => vi.advanceTimersByTime(200));
-      expect(input).not.toHaveBeenCalledWith("\x0c");
-    });
+      act(() => vi.advanceTimersByTime(100));
+    }
+    act(() => vi.advanceTimersByTime(5000));
+    expect(resize).not.toHaveBeenCalled();
+    expect(input).not.toHaveBeenCalled();
   });
 });
