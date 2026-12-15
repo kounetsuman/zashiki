@@ -45,10 +45,7 @@ import {
   type OpeningCause,
   TerminalOpenLog,
 } from "../lib/terminal-open-log.js";
-import {
-  createReplaySizedWriter,
-  RESTORE_START,
-} from "../lib/terminal-replay-size.js";
+import { createReplayWriter, RESTORE_START } from "../lib/terminal-replay.js";
 import { stripTerminalReplies } from "../lib/terminal-reply.js";
 import {
   rememberedLine,
@@ -544,7 +541,7 @@ export function useXtermTerminal({
       if (redrawTimer !== null) clearTimeout(redrawTimer);
       redrawTimer = setTimeout(settleRedraw, REDRAW_SETTLE_MS);
     };
-    const writeOutput = createReplaySizedWriter(
+    const writeOutput = createReplayWriter(
       term,
       onReplayEnd,
       (screen) => {

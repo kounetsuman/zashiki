@@ -2,9 +2,9 @@ import { Terminal } from "@xterm/xterm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createReplayMarkerSplitter,
-  createReplaySizedWriter,
+  createReplayWriter,
   parseReplayMarker,
-} from "./terminal-replay-size.js";
+} from "./terminal-replay.js";
 
 /** A size marker, as older versions wrote into a history. */
 const SIZE_40x10 = "\x1b]7790;size;40;10\x07";
@@ -30,7 +30,7 @@ function lines(term: Terminal): string[] {
 }
 
 function replay(term: Terminal, chunks: string[]): Promise<void> {
-  const writer = createReplaySizedWriter(term);
+  const writer = createReplayWriter(term);
   return Promise.all(
     chunks.map((c) => new Promise<void>((resolve) => writer.write(c, resolve))),
   ).then(() => undefined);
@@ -43,7 +43,7 @@ afterEach(() => {
 
 function recordedWriter(term: Terminal) {
   const written: (string | Uint8Array)[] = [];
-  const writer = createReplaySizedWriter(
+  const writer = createReplayWriter(
     Object.assign(Object.create(term) as Terminal, {
       write: (d: string | Uint8Array, cb?: () => void) => {
         written.push(d);
@@ -214,7 +214,7 @@ describe("createReplayMarkerSplitter", () => {
   });
 });
 
-describe("createReplaySizedWriter", () => {
+describe("createReplayWriter", () => {
   it("replays a history at the terminal's own width, leaving out the size markers older versions wrote", async () => {
     const term = new Terminal({ cols: 20, rows: 10 });
     const resize = vi.spyOn(term, "resize");
@@ -236,7 +236,7 @@ describe("createReplaySizedWriter", () => {
   it("reports the end of a replay once its history is written", async () => {
     const term = new Terminal({ cols: 40, rows: 10 });
     const seen: string[] = [];
-    const writer = createReplaySizedWriter(term, () =>
+    const writer = createReplayWriter(term, () =>
       seen.push(`end at ${term.cols}x${term.rows}: ${lines(term)}`),
     );
     await new Promise<void>((resolve) =>
@@ -248,7 +248,7 @@ describe("createReplaySizedWriter", () => {
   it("reports which Cockpit Terminal the server says it replayed", async () => {
     const term = new Terminal({ cols: 20, rows: 10 });
     const onEnd = vi.fn();
-    const writer = createReplaySizedWriter(term, onEnd);
+    const writer = createReplayWriter(term, onEnd);
     await new Promise<void>((resolve) =>
       writer.write(`${RESTORE}x\x1b]7790;end;sess-2\x07`, resolve),
     );
@@ -258,7 +258,7 @@ describe("createReplaySizedWriter", () => {
   it("reports the start of a replay once per end, a replay cut off by the next one counting as the same", () => {
     const { term } = manualTerm();
     const onStart = vi.fn();
-    const writer = createReplaySizedWriter(
+    const writer = createReplayWriter(
       term,
       () => undefined,
       () => undefined,
@@ -274,7 +274,7 @@ describe("createReplaySizedWriter", () => {
   it("hands over a current screen as soon as it arrives, without writing it or waiting for the replay", () => {
     const { term, written } = manualTerm();
     const onScreen = vi.fn();
-    const writer = createReplaySizedWriter(term, () => undefined, onScreen);
+    const writer = createReplayWriter(term, () => undefined, onScreen);
     writer.write(`${RESTORE}${SCREEN}`, () => undefined);
     writer.write("history", () => undefined);
     expect(onScreen).toHaveBeenCalledWith(SCREEN_MARKER);
@@ -284,7 +284,7 @@ describe("createReplaySizedWriter", () => {
   it("reports no end for output outside a replay", async () => {
     const term = new Terminal({ cols: 20, rows: 10 });
     const onEnd = vi.fn();
-    const writer = createReplaySizedWriter(term, onEnd);
+    const writer = createReplayWriter(term, onEnd);
     await new Promise<void>((resolve) => writer.write(`plain${END}`, resolve));
     expect(onEnd).not.toHaveBeenCalled();
   });
@@ -328,7 +328,7 @@ describe("createReplaySizedWriter", () => {
 
   it("runs each chunk's done once, even when a resize makes xterm call back written chunks again", async () => {
     const term = new Terminal({ cols: 20, rows: 10 });
-    const writer = createReplaySizedWriter(term);
+    const writer = createReplayWriter(term);
     const done: number[] = [];
     let now = 0;
     vi.spyOn(performance, "now").mockImplementation(() => (now += 100));
@@ -386,7 +386,7 @@ describe("createReplaySizedWriter", () => {
 
   it("writes nothing twice when a replay goes on while xterm is midway through its writes", async () => {
     const term = new Terminal({ cols: 40, rows: 10 });
-    const writer = createReplaySizedWriter(term);
+    const writer = createReplayWriter(term);
     await new Promise<void>((resolve) => writer.write(RESTORE, resolve));
     await new Promise((resolve) => setTimeout(resolve, 0));
     let now = 0;
@@ -406,7 +406,7 @@ describe("createReplaySizedWriter", () => {
   it("keeps writing after a chunk's done throws, and reports the failure outside xterm", async () => {
     const errors = catchReportedErrors();
     const term = new Terminal({ cols: 20, rows: 10 });
-    const writer = createReplaySizedWriter(term);
+    const writer = createReplayWriter(term);
     const done: number[] = [];
     writer.write("a", () => {
       throw new Error("done failed");
@@ -423,7 +423,7 @@ describe("createReplaySizedWriter", () => {
   it("keeps writing after the done of a chunk ending a replay throws, or what the end runs does", async () => {
     const errors = catchReportedErrors();
     const term = new Terminal({ cols: 20, rows: 10 });
-    const writer = createReplaySizedWriter(term, () => {
+    const writer = createReplayWriter(term, () => {
       throw new Error("end failed");
     });
     const done: number[] = [];
@@ -439,7 +439,7 @@ describe("createReplaySizedWriter", () => {
 
   it("runs done once when it writes again from inside itself", async () => {
     const { term, callBack } = manualTerm();
-    const writer = createReplaySizedWriter(term);
+    const writer = createReplayWriter(term);
     const done: string[] = [];
     writer.write("a", () => {
       done.push("a");
@@ -453,7 +453,7 @@ describe("createReplaySizedWriter", () => {
 
   it("does not hold back later output behind a chunk holding no output", async () => {
     const { term, written, callBack } = manualTerm();
-    const writer = createReplaySizedWriter(term);
+    const writer = createReplayWriter(term);
     const done: number[] = [];
     writer.write("a", () => done.push(1));
     writer.write("", () => done.push(2));
@@ -474,7 +474,7 @@ describe("createReplaySizedWriter", () => {
       },
       resize: () => undefined,
     } as unknown as Terminal;
-    const writer = createReplaySizedWriter(term);
+    const writer = createReplayWriter(term);
     let done = 0;
     writer.write("one", () => done++);
     writer.write("two", () => done++);
@@ -493,7 +493,7 @@ describe("createReplaySizedWriter", () => {
         calls.push(`resize:${cols}x${rows}`);
       },
     } as unknown as Terminal;
-    const writer = createReplaySizedWriter(term);
+    const writer = createReplayWriter(term);
     writer.write(`${RESTORE}a${END}b`, () => undefined);
     writer.dispose();
     writer.write("c", () => undefined);

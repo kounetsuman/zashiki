@@ -237,7 +237,7 @@ function runAll(...fns: (() => void)[]): void {
  * `onReplayStart` runs as a replay starts arriving, once per `onReplayEnd`: one starting before the last
  * one's end arrived (the connection was lost) takes its place.
  */
-export function createReplaySizedWriter(
+export function createReplayWriter(
   term: Pick<
     Terminal,
     "buffer" | "cols" | "hasSelection" | "resize" | "rows" | "write"

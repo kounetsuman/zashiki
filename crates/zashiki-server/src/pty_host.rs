@@ -1357,13 +1357,13 @@ mod tests {
 
     #[test]
     fn end_marker_is_the_sequence_the_client_reads() {
-        // The client parses these exact bytes (terminal-replay-size.test.ts).
+        // The client parses these exact bytes (terminal-replay.test.ts).
         assert_eq!(replay_end_marker("sess-1"), b"\x1b]7790;end;sess-1\x07");
     }
 
     #[test]
     fn current_screen_marker_is_the_sequence_the_client_reads() {
-        // The client parses these exact bytes (terminal-replay-size.test.ts).
+        // The client parses these exact bytes (terminal-replay.test.ts).
         assert_eq!(
             current_screen_marker("sess-1", 80, 24, b"\x1b[1mhi\x07").unwrap(),
             b"\x1b]7790;screen;80;24;sess-1;G1sxbWhpBw==\x07"

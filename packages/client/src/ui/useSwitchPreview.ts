@@ -29,7 +29,7 @@ import {
 import {
   type CurrentScreenMarker,
   MAX_REPLAY_ROWS,
-} from "../lib/terminal-replay-size.js";
+} from "../lib/terminal-replay.js";
 import {
   captureScreen,
   clearedScreen,
