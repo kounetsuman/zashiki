@@ -219,12 +219,14 @@ describe("notifyNotification", () => {
     expect(r.notifyKind).toBe("done");
   });
 
-  it("carries the session title as the body, or null when unknown", () => {
+  it("carries the session title only when known", () => {
     expect(
       notifyNotification("id-5", "done", "@1", "w", 1, "Fix the login form")
-        .body,
+        .sessionTitle,
     ).toBe("Fix the login form");
-    expect(notifyNotification("id-6", "done", "@1", "w", 1).body).toBeNull();
+    expect(notifyNotification("id-6", "done", "@1", "w", 1)).not.toHaveProperty(
+      "sessionTitle",
+    );
   });
 
   it("labels the Background Activity kinds", () => {

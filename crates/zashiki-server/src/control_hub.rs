@@ -50,6 +50,16 @@ struct HubState {
     account_limits: Option<UsageLimits>,
 }
 
+impl HubState {
+    fn session_title(&self, cockpit_terminal_id: &str) -> Option<String> {
+        self.snapshot
+            .sessions
+            .iter()
+            .find(|s| s.cockpit_terminal_id == cockpit_terminal_id)
+            .and_then(|s| s.title.clone())
+    }
+}
+
 /// Epoch-ms slack that absorbs tiny reset-time jitter between sessions reporting the same window, so
 /// only a genuine window rollover (hours/days later) counts as a newer window.
 const RESET_EPSILON_MS: u64 = 5 * 60 * 1000;
@@ -790,12 +800,15 @@ impl ControlHub {
             let mut state = self.inner.write().unwrap();
             let created = now_ms.max(state.last_notification_at + 1);
             state.last_notification_at = created;
+            let session_title = Some(event.session_title.clone())
+                .filter(|title| !title.is_empty())
+                .or_else(|| state.session_title(&event.cockpit_terminal_id));
             let n = crate::notifications::notify_notification(
                 id,
                 event.kind,
                 event.cockpit_terminal_id.clone(),
                 &event.name,
-                &event.session_title,
+                session_title,
                 created,
             );
             let next = crate::notifications::append_notification(
@@ -905,6 +918,7 @@ impl ControlHub {
             state.last_notification_at = created;
             let mut n = crate::notifications::error_notification(id, code, message, created);
             n.cockpit_terminal_id = Some(cockpit_terminal_id.to_string());
+            n.session_title = state.session_title(cockpit_terminal_id);
             let next = crate::notifications::append_notification(
                 &state.notifications,
                 n,
@@ -1598,7 +1612,7 @@ mod tests {
         assert_eq!(second[0].created_at, 1001);
         assert_eq!(second[1].created_at, 1000);
         assert_eq!(second[0].title, "完了 repo-a");
-        assert_eq!(second[0].body.as_deref(), Some("Fix the login form"));
+        assert_eq!(second[0].session_title.as_deref(), Some("Fix the login form"));
         assert_eq!(second[0].cockpit_terminal_id.as_deref(), Some("@1"));
     }
 
@@ -1631,6 +1645,22 @@ mod tests {
         assert_eq!(items[0].title, "internal");
         assert_eq!(items[0].body.as_deref(), Some("boom"));
         assert_eq!(items[0].toast, Some(false));
+    }
+
+    #[test]
+    fn activity_entries_fall_back_to_the_last_known_session_title() {
+        let mut snapshot = snapshot_with("@1");
+        snapshot.sessions[0].title = Some("Known title".to_string());
+        let hub = ControlHub::new(ConfigView::default(), vec![], snapshot);
+        let untitled = NotifyEvent {
+            session_title: String::new(),
+            ..activity_event(crate::protocol::NotifyKind::Done, "repo")
+        };
+        hub.record_activity("a".to_string(), &untitled, 1);
+        hub.record_terminal_error("e".to_string(), "restart_failed", "body", "@1", 2);
+        let recorded = hub.inner.read().unwrap().notifications.clone();
+        assert_eq!(recorded.len(), 2);
+        assert!(recorded.iter().all(|n| n.session_title.as_deref() == Some("Known title")));
     }
 
     #[tokio::test]

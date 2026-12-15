@@ -1043,6 +1043,9 @@ pub struct Notification {
     /// auto-read when the target Cockpit Terminal becomes active.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cockpit_terminal_id: Option<String>,
+    /// The session's title when an ACTIVITY entry was recorded, which outlives the terminal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_title: Option<String>,
     /// The session event behind an ACTIVITY entry, so the client can draw its icon and status color.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notify_kind: Option<NotifyKind>,
@@ -2121,6 +2124,7 @@ mod tests {
                     dismissible: false,
                     toast: None,
                     cockpit_terminal_id: None,
+                    session_title: None,
                     notify_kind: None,
                 },
                 Notification {
@@ -2133,6 +2137,7 @@ mod tests {
                     dismissible: true,
                     toast: None,
                     cockpit_terminal_id: None,
+                    session_title: None,
                     notify_kind: None,
                 },
             ],
@@ -2155,6 +2160,7 @@ mod tests {
                 dismissible: true,
                 toast: Some(false),
                 cockpit_terminal_id: None,
+                session_title: None,
                 notify_kind: None,
             }],
         };
@@ -2176,10 +2182,11 @@ mod tests {
                 dismissible: true,
                 toast: Some(false),
                 cockpit_terminal_id: Some("@3".into()),
+                session_title: Some("Fix the login form".to_string()),
                 notify_kind: Some(NotifyKind::Waiting),
             }],
         };
-        let json = r#"{"t":"notifications.sync","items":[{"id":"a1","level":"warn","title":"応答待ち repo-a","body":null,"createdAt":4000,"sticky":false,"dismissible":true,"toast":false,"cockpitTerminalId":"@3","notifyKind":"waiting"}]}"#;
+        let json = r#"{"t":"notifications.sync","items":[{"id":"a1","level":"warn","title":"応答待ち repo-a","body":null,"createdAt":4000,"sticky":false,"dismissible":true,"toast":false,"cockpitTerminalId":"@3","sessionTitle":"Fix the login form","notifyKind":"waiting"}]}"#;
         assert_eq!(to_json(&msg), json);
         assert_eq!(serde_json::from_str::<ServerMessage>(json).unwrap(), msg);
     }

@@ -30,11 +30,16 @@ describe("nameActivitySessions", () => {
     expect(bodyOf([recorded], [], {})).toBe("Then title");
   });
 
+  it("keeps the user's title once the terminal is closed", () => {
+    expect(bodyOf([recorded], [], renamed)).toBe("My title");
+  });
+
   it("puts the name before an error message instead of replacing it", () => {
     const error = {
       ...errorNotification("e", "internal", "boom", 1),
       cockpitTerminalId: ID,
+      sessionTitle: "Then title",
     };
-    expect(bodyOf([error], [terminal], {})).toBe("Live title: boom");
+    expect(bodyOf([error], [], {})).toBe("Then title: boom");
   });
 });

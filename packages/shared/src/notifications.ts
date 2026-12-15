@@ -49,6 +49,8 @@ export const notificationSchema = z.object({
    * target Cockpit Terminal becomes active.
    */
   cockpitTerminalId: z.string().min(1).optional(),
+  /** The session's title when an ACTIVITY entry was recorded, which outlives the terminal. */
+  sessionTitle: z.string().optional(),
   /** The session event behind an ACTIVITY entry, so the client can draw its icon and status color. */
   notifyKind: notifyKindSchema.optional(),
 });
@@ -137,8 +139,7 @@ const NOTIFY_KIND_LABEL: Record<NotifyKind, string> = {
 /**
  * A notification for stacking a notify event into ACTIVITY (same wording as the toast).
  * Accumulates with a unique id per occurrence and carries the target Cockpit Terminal so the
- * entry can be classified as activity and auto-read when that terminal becomes active. The body is
- * the session title at the time of the event, which outlives the terminal.
+ * entry can be classified as activity and auto-read when that terminal becomes active.
  */
 export function notifyNotification(
   id: string,
@@ -146,17 +147,18 @@ export function notifyNotification(
   cockpitTerminalId: string,
   windowTitle: string,
   createdAt: number,
-  sessionTitle = "",
+  sessionTitle?: string,
 ): Notification {
   return {
     id,
     level: kind === "waiting" ? "warn" : "info",
     title: `${NOTIFY_KIND_LABEL[kind]} ${windowTitle}`,
-    body: sessionTitle === "" ? null : sessionTitle,
+    body: null,
     createdAt,
     sticky: false,
     dismissible: true,
     cockpitTerminalId,
+    ...(sessionTitle === undefined ? {} : { sessionTitle }),
     notifyKind: kind,
   };
 }
