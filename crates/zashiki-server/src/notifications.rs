@@ -51,11 +51,13 @@ pub fn warn_notification(
 /// appears only in the ACTIVITY view: the transient toast is driven by the separate notify push, which
 /// the client renders as a persistent, click-to-focus session toast (avoids double-display). Carries
 /// the target Cockpit Terminal so the entry is classified as activity and auto-read when it activates.
+/// The body is the session title at the time of the event, which outlives the terminal.
 pub fn notify_notification(
     id: String,
     kind: NotifyKind,
     cockpit_terminal_id: String,
     window_title: &str,
+    session_title: &str,
     created_at: u64,
 ) -> Notification {
     let label = match kind {
@@ -74,7 +76,7 @@ pub fn notify_notification(
         id,
         level,
         title: format!("{label} {window_title}"),
-        body: None,
+        body: (!session_title.is_empty()).then(|| session_title.to_string()),
         created_at,
         sticky: false,
         dismissible: true,
@@ -396,8 +398,10 @@ mod tests {
             NotifyKind::Waiting,
             "@3".to_string(),
             "repo-a",
+            "Fix the login form",
             5,
         );
+        assert_eq!(w.body.as_deref(), Some("Fix the login form"));
         assert_eq!(w.title, "応答待ち repo-a");
         assert_eq!(w.level, NotificationLevel::Warn);
         assert_eq!(w.notify_kind, Some(NotifyKind::Waiting));
@@ -409,8 +413,10 @@ mod tests {
             NotifyKind::Done,
             "@1".to_string(),
             "repo-b",
+            "",
             6,
         );
+        assert_eq!(d.body, None);
         assert_eq!(d.title, "完了 repo-b");
         assert_eq!(d.level, NotificationLevel::Info);
         assert_eq!(d.notify_kind, Some(NotifyKind::Done));

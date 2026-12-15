@@ -137,7 +137,8 @@ const NOTIFY_KIND_LABEL: Record<NotifyKind, string> = {
 /**
  * A notification for stacking a notify event into ACTIVITY (same wording as the toast).
  * Accumulates with a unique id per occurrence and carries the target Cockpit Terminal so the
- * entry can be classified as activity and auto-read when that terminal becomes active.
+ * entry can be classified as activity and auto-read when that terminal becomes active. The body is
+ * the session title at the time of the event, which outlives the terminal.
  */
 export function notifyNotification(
   id: string,
@@ -145,12 +146,13 @@ export function notifyNotification(
   cockpitTerminalId: string,
   windowTitle: string,
   createdAt: number,
+  sessionTitle = "",
 ): Notification {
   return {
     id,
     level: kind === "waiting" ? "warn" : "info",
     title: `${NOTIFY_KIND_LABEL[kind]} ${windowTitle}`,
-    body: null,
+    body: sessionTitle === "" ? null : sessionTitle,
     createdAt,
     sticky: false,
     dismissible: true,

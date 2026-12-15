@@ -219,6 +219,14 @@ describe("notifyNotification", () => {
     expect(r.notifyKind).toBe("done");
   });
 
+  it("carries the session title as the body, or null when unknown", () => {
+    expect(
+      notifyNotification("id-5", "done", "@1", "w", 1, "Fix the login form")
+        .body,
+    ).toBe("Fix the login form");
+    expect(notifyNotification("id-6", "done", "@1", "w", 1).body).toBeNull();
+  });
+
   it("labels the Background Activity kinds", () => {
     expect(
       notifyNotification("id-3", "subagent_start", "@1", "w", 1).title,

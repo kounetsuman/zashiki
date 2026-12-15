@@ -114,15 +114,11 @@ pub(crate) async fn hooks_event(State(state): State<AppState>, body: axum::body:
         snap_title,
     );
 
-    if let Some((kind, cockpit_terminal_id, name)) = actions.record {
-        if control.hub.notification_settings().delivers(kind) {
-            control.hub.record_activity(
-                uuid::Uuid::new_v4().to_string(),
-                kind,
-                cockpit_terminal_id,
-                &name,
-                now_ms(),
-            );
+    if let Some(event) = actions.record {
+        if control.hub.notification_settings().delivers(event.kind) {
+            control
+                .hub
+                .record_activity(uuid::Uuid::new_v4().to_string(), &event, now_ms());
         }
     }
     if let Some(event) = actions.notify {
