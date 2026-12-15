@@ -107,6 +107,25 @@ describe("a whole-screen repaint", () => {
     for (const line of rows(1, 21)) expect(count(shown, line)).toBe(1);
   });
 
+  it("keeps the rows below what it erases on a taller terminal whose top line wraps across the screen's top", async () => {
+    const term = new Terminal({
+      cols: 20,
+      rows: ROWS * 2,
+      scrollback: 100,
+      allowProposedApi: true,
+    });
+    const writer = createReplayWriter(term);
+    const write = (chunk: string): Promise<void> =>
+      new Promise((resolve) => writer.write(chunk, resolve));
+    const wrapping = `wrapping ${"x".repeat(20)}`;
+    const after = Array.from({ length: 18 }, (_, i) => `after ${i + 1}`);
+    await write([...rows(1, 5), wrapping, ...after, "tail"].join("\r\n"));
+    const { baseY } = term.buffer.active;
+    expect(term.buffer.active.getLine(baseY)?.isWrapped).toBe(true);
+    await write(repaint([wrapping, ...after.slice(0, 3)]));
+    expect(logicalLines(term)).toContain("tail");
+  });
+
   it("shows its rows once when replayed narrower than it was painted at", async () => {
     const long = (from: number, to: number): string[] =>
       rows(from, to).map((line) => `${line} ${"x".repeat(24)}`);

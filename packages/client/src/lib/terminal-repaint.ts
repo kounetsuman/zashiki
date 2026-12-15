@@ -147,7 +147,7 @@ export function repaintShift(
   const unshifted = lines[top]?.row === buffer.baseY ? runFrom(top) : 0;
   let shift = 0;
   let longest = unshifted;
-  for (let above = unshifted + 1; above <= top; above++) {
+  for (let above = unshifted + 1; !taller && above <= top; above++) {
     const run = runFrom(top - above);
     if (run <= longest || run < above) continue;
     const inked = inkedRows(0, above);
