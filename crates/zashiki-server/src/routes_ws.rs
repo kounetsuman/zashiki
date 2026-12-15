@@ -372,6 +372,94 @@ mod ws_control_tests {
         );
     }
 
+    /// A new terminal starts at the size of the view that asked for it, even after another view
+    /// reported a different size: the view's term, else the size the asking window measured, else
+    /// the size reported last.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_new_terminal_starts_at_the_size_of_the_view_that_asked() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().to_string_lossy().to_string();
+        let org = std::path::Path::new(&root)
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .to_string();
+
+        let hub = ControlHub::new(ConfigView::default(), vec![], snapshot("@1"));
+        let services = test_services(hub, vec![root.clone()]);
+        let sessions = services.sessions.clone();
+        let port = serve(Some(services)).await;
+        let mut ws = connect(port).await;
+        drain_handshake(&mut ws).await;
+
+        for (term_id, cols, rows) in [("view-a", 120, 40), ("view-b", 90, 20)] {
+            ws.send(TMsg::Text(format!(
+                r#"{{"t":"term.open","termId":"{term_id}","cols":{cols},"rows":{rows}}}"#
+            )))
+            .await
+            .unwrap();
+            let _state_sync = next_text(&mut ws).await;
+        }
+
+        let before = sessions.list().await;
+        ws.send(TMsg::Text(format!(
+            r#"{{"t":"cockpitTerminal.new","org":"{org}","termId":"view-a"}}"#
+        )))
+        .await
+        .unwrap();
+        assert_eq!(new_session_size(&sessions, &before).await, (40, 120));
+
+        let before = sessions.list().await;
+        ws.send(TMsg::Text(format!(r#"{{"t":"cockpitTerminal.new","org":"{org}"}}"#)))
+            .await
+            .unwrap();
+        assert_eq!(new_session_size(&sessions, &before).await, (20, 90));
+
+        let before = sessions.list().await;
+        ws.send(TMsg::Text(format!(
+            r#"{{"t":"cockpitTerminal.new","org":"{org}","cols":200,"rows":50}}"#
+        )))
+        .await
+        .unwrap();
+        assert_eq!(
+            new_session_size(&sessions, &before).await,
+            (50, 200),
+            "a window with no term open sends the size it measured"
+        );
+
+        let before = sessions.list().await;
+        ws.send(TMsg::Text(format!(
+            r#"{{"t":"cockpitTerminal.new","org":"{org}","cols":1,"rows":1}}"#
+        )))
+        .await
+        .unwrap();
+        assert_eq!(
+            new_session_size(&sessions, &before).await,
+            (20, 90),
+            "a placeholder is not a size"
+        );
+    }
+
+    /// The `(rows, cols)` of the terminal that is registered but not in `before`, once one appears.
+    async fn new_session_size(
+        sessions: &crate::session_registry::SessionRegistry,
+        before: &[String],
+    ) -> (u16, u16) {
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                for (id, session, _) in sessions.entries().await {
+                    if !before.contains(&id) {
+                        return session.screen_size();
+                    }
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("a new terminal should be registered")
+    }
+
     #[tokio::test]
     async fn state_refresh_falls_back_when_poller_absent() {
         let hub = ControlHub::new(ConfigView::default(), vec![], snapshot("@7"));

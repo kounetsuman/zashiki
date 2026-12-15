@@ -95,6 +95,20 @@ function sentOfType<T extends ClientMessage["t"]>(
   >[];
 }
 
+describe("TerminalSession view size", () => {
+  it("keeps the last usable size the view measured, also while suspended", () => {
+    const { session } = setup();
+    expect(session.getViewSize()).toBeNull();
+    session.start(1, 1);
+    expect(session.getViewSize()).toBeNull();
+    session.resize(200, 50);
+    session.suspend();
+    session.resize(2, 1);
+    expect(session.getTermId()).toBeNull();
+    expect(session.getViewSize()).toEqual({ cols: 200, rows: 50 });
+  });
+});
+
 describe("TerminalSession openings", () => {
   beforeEach(() => {
     vi.useFakeTimers();

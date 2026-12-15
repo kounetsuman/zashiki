@@ -1,5 +1,5 @@
-import type { ClientMessage } from "@zashiki/shared";
-import { tallyWrittenBytes } from "@zashiki/shared";
+import type { ClientMessage, TerminalSize } from "@zashiki/shared";
+import { isUsableTerminalSize, tallyWrittenBytes } from "@zashiki/shared";
 
 import { reconnectDelayMs } from "../lib/backoff.js";
 import type { Opening, OpeningListener } from "../lib/terminal-open-log.js";
@@ -56,6 +56,8 @@ export class TerminalSession {
   private status: TermAttachStatus = "idle";
   private cols = 80;
   private rows = 24;
+  /** The last size the view measured that a terminal can start at; null until it measures one. */
+  private viewSize: TerminalSize | null = null;
   /** The cols/rows sent in the most recent term.open. Used to decide whether resize must be re-sent on attach. */
   private openedCols = 80;
   private openedRows = 24;
@@ -104,6 +106,14 @@ export class TerminalSession {
 
   getTermId(): string | null {
     return this.termId;
+  }
+
+  getViewSize(): TerminalSize | null {
+    return this.viewSize;
+  }
+
+  private noteViewSize(cols: number, rows: number): void {
+    if (isUsableTerminalSize({ cols, rows })) this.viewSize = { cols, rows };
   }
 
   /** Diagnostic snapshot for debug mode. */
@@ -169,6 +179,7 @@ export class TerminalSession {
     this.started = true;
     this.cols = cols;
     this.rows = rows;
+    this.noteViewSize(cols, rows);
     if (this.suspended) return;
     this.tryOpen();
   }
@@ -215,6 +226,7 @@ export class TerminalSession {
   resize(cols: number, rows: number): void {
     this.cols = cols;
     this.rows = rows;
+    this.noteViewSize(cols, rows);
     if (this.termId && this.status === "attached") {
       this.sendViewState({
         t: "term.resize",

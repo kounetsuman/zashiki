@@ -89,6 +89,7 @@ pub(crate) async fn restart_all_for_account(services: &ControlServices) {
             &shell,
             &claude,
             settings.as_deref(),
+            None,
         )
         .await;
         // A restart the user started moments ago holds this id; skipping it would leave that terminal
@@ -106,6 +107,7 @@ pub(crate) async fn restart_all_for_account(services: &ControlServices) {
                 &shell,
                 &claude,
                 settings.as_deref(),
+                None,
             )
             .await;
         }

@@ -99,7 +99,8 @@ pub struct SessionRegistry {
     order: Mutex<Vec<String>>,
     /// A flag that blocks new creates after graceful shutdown begins (prevents orphaning a claude launched during teardown).
     shutting_down: AtomicBool,
-    /// The size the view last reported, which every PTY is spawned at. `claude --resume` reprints the
+    /// The size a view last reported, which a PTY is spawned at when no view asked for it (a terminal
+    /// restored at startup) or the view that asked has no size yet. `claude --resume` reprints the
     /// conversation as it starts, before a view resizes it, and that output keeps the line breaks of the
     /// width it was printed at.
     view_size: std::sync::Mutex<Option<(u16, u16)>>,
@@ -139,8 +140,13 @@ impl SessionRegistry {
         SavedOutput::new(&dir, id)
     }
 
-    fn spawn_at_view_size(&self, id: &str, mut config: PtyConfig) -> std::io::Result<PtySession> {
-        if let Some((cols, rows)) = self.view_size() {
+    fn spawn_at_view_size(
+        &self,
+        id: &str,
+        mut config: PtyConfig,
+        view_size: Option<(u16, u16)>,
+    ) -> std::io::Result<PtySession> {
+        if let Some((cols, rows)) = view_size.or_else(|| self.view_size()) {
             config.cols = cols;
             config.rows = rows;
         }
@@ -167,6 +173,17 @@ impl SessionRegistry {
         config: PtyConfig,
         meta: SessionMeta,
     ) -> std::io::Result<Arc<PtySession>> {
+        self.create_for_view(id, config, meta, None).await
+    }
+
+    /// [`Self::create_with_meta`], spawned at `view_size`: the size of the view that asked for it.
+    pub async fn create_for_view(
+        &self,
+        id: impl Into<String>,
+        config: PtyConfig,
+        meta: SessionMeta,
+        view_size: Option<(u16, u16)>,
+    ) -> std::io::Result<Arc<PtySession>> {
         let id = id.into();
         let mut sessions = self.sessions.lock().await;
         // After graceful shutdown begins, reject new launches (do not spawn a claude after teardown and orphan it).
@@ -180,7 +197,7 @@ impl SessionRegistry {
                 format!("session {id} already exists"),
             ));
         }
-        let session = Arc::new(self.spawn_at_view_size(&id, config)?);
+        let session = Arc::new(self.spawn_at_view_size(&id, config, view_size)?);
         sessions.insert(
             id,
             Entry {
@@ -253,6 +270,8 @@ impl SessionRegistry {
     /// order. `Gone` means the terminal was closed while the swap was in progress, so the new PTY is
     /// discarded rather than resurrecting a row the user just dismissed.
     ///
+    /// The new PTY is spawned at `view_size`, the size of the view that asked for it.
+    ///
     /// One replacement per id at a time; a second call while one is in flight reports `Busy`.
     /// The old process is torn down **before** the replacement is launched: both are started with the
     /// same Claude session id, and two of them would be writing one conversation at once. A launch
@@ -263,11 +282,12 @@ impl SessionRegistry {
         id: &str,
         config: PtyConfig,
         meta: SessionMeta,
+        view_size: Option<(u16, u16)>,
     ) -> std::io::Result<ReplaceOutcome> {
         let Some(_claim) = ReplaceClaim::take(&self.replacing, id) else {
             return Ok(ReplaceOutcome::Busy);
         };
-        self.replace_held(id, config, meta).await
+        self.replace_held(id, config, meta, view_size).await
     }
 
     /// The body of [`Self::replace`], run while this id is claimed.
@@ -276,6 +296,7 @@ impl SessionRegistry {
         id: &str,
         config: PtyConfig,
         meta: SessionMeta,
+        view_size: Option<(u16, u16)>,
     ) -> std::io::Result<ReplaceOutcome> {
         let previous = {
             let sessions = self.sessions.lock().await;
@@ -308,7 +329,7 @@ impl SessionRegistry {
         if self.shutting_down.load(Ordering::SeqCst) || !still_ours {
             return Ok(ReplaceOutcome::Gone);
         }
-        let session = Arc::new(self.spawn_at_view_size(id, config)?);
+        let session = Arc::new(self.spawn_at_view_size(id, config, view_size)?);
         sessions.insert(id.to_string(), Entry { session, meta });
         drop(sessions);
         // Only now: until the replacement is registered, the old session is what the row still points
@@ -449,8 +470,25 @@ mod tests {
         assert_eq!(session.screen_size(), (40, 120));
 
         reg.note_view_size(90, 20);
-        reg.replace("a", sleep_cfg(), SessionMeta::default()).await.unwrap();
+        reg.replace("a", sleep_cfg(), SessionMeta::default(), None).await.unwrap();
         assert_eq!(reg.get("a").await.unwrap().screen_size(), (20, 90));
+        reg.remove("a").await;
+    }
+
+    #[tokio::test]
+    async fn spawns_and_relaunches_at_the_size_of_the_view_that_asked() {
+        let reg = SessionRegistry::new();
+        reg.note_view_size(90, 20);
+        let session = reg
+            .create_for_view("a", sleep_cfg(), SessionMeta::default(), Some((120, 40)))
+            .await
+            .unwrap();
+        assert_eq!(session.screen_size(), (40, 120));
+
+        reg.replace("a", sleep_cfg(), SessionMeta::default(), Some((100, 30)))
+            .await
+            .unwrap();
+        assert_eq!(reg.get("a").await.unwrap().screen_size(), (30, 100));
         reg.remove("a").await;
     }
 
@@ -589,12 +627,12 @@ mod tests {
         let first = {
             let reg = Arc::clone(&reg);
             tokio::spawn(async move {
-                reg.replace("x", sleep_cfg(), SessionMeta::default()).await
+                reg.replace("x", sleep_cfg(), SessionMeta::default(), None).await
             })
         };
         // Long enough to be inside the teardown grace, where the id is claimed.
         tokio::time::sleep(Duration::from_millis(50)).await;
-        let second = reg.replace("x", sleep_cfg(), SessionMeta::default()).await;
+        let second = reg.replace("x", sleep_cfg(), SessionMeta::default(), None).await;
 
         assert!(
             matches!(second, Ok(ReplaceOutcome::Busy)),
@@ -700,7 +738,7 @@ mod tests {
         reg.create(KEPT_ID, printing("first process")).await.unwrap();
         wait_for_output(&reg, KEPT_ID, "first process").await;
         let outcome = reg
-            .replace(KEPT_ID, printing("second process"), SessionMeta::default())
+            .replace(KEPT_ID, printing("second process"), SessionMeta::default(), None)
             .await
             .unwrap();
         assert_eq!(outcome, ReplaceOutcome::Replaced);

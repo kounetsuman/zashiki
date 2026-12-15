@@ -39,6 +39,8 @@ pub struct TermEntry {
     pub session_id: String,
     pub cols: u32,
     pub rows: u32,
+    /// The last size this view reported that a PTY can start at; None while it has reported only a placeholder.
+    pub view_size: Option<(u16, u16)>,
     /// Whether a PTY is wired up on `/ws/term` (rejects double attach).
     pub attached: bool,
     pub ack_enabled: bool,
@@ -62,6 +64,7 @@ impl TermEntry {
             session_id,
             cols,
             rows,
+            view_size: None,
             attached: false,
             ack_enabled: false,
             ack_flow: INITIAL_FLOW_STATE,
@@ -219,6 +222,23 @@ impl TermRegistry {
         }
     }
 
+    /// Remembers a size the view `term_id` reported, as received (before clamping); see
+    /// [`crate::session_registry::SessionRegistry::note_view_size`]. Nothing if unregistered.
+    pub fn note_view_size(&mut self, term_id: &str, cols: u32, rows: u32) {
+        let Some(size) = crate::session_registry::usable_view_size(cols, rows) else {
+            return;
+        };
+        if let Some(entry) = self.entries.get_mut(term_id) {
+            entry.view_size = Some(size);
+        }
+    }
+
+    /// The size a terminal opened or restarted from the view `term_id` starts at (None if unregistered
+    /// or it has not reported one yet).
+    pub fn view_size(&self, term_id: &str) -> Option<(u16, u16)> {
+        self.entries.get(term_id).and_then(|e| e.view_size)
+    }
+
     /// Detach for teardown (idempotent: None if already gone = double-free guard). Marked released once
     /// detached.
     pub fn take_for_teardown(&mut self, term_id: &str) -> Option<TermEntry> {
@@ -368,6 +388,19 @@ mod tests {
             (120, 40)
         );
         assert!(!reg.set_size("missing", 10, 10));
+    }
+
+    #[test]
+    fn remembers_only_a_size_the_view_reported_that_a_pty_can_start_at() {
+        let mut reg = TermRegistry::new();
+        registered(&mut reg, "t1");
+        assert_eq!(reg.view_size("t1"), None);
+        reg.note_view_size("t1", 120, 40);
+        assert_eq!(reg.view_size("t1"), Some((120, 40)));
+        reg.note_view_size("t1", 1, 1);
+        assert_eq!(reg.view_size("t1"), Some((120, 40)), "a placeholder is not the view's size");
+        reg.note_view_size("missing", 100, 30);
+        assert_eq!(reg.view_size("missing"), None);
     }
 
     #[test]

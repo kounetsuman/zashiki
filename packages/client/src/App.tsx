@@ -17,6 +17,7 @@ import {
   type RuntimeUpdateStatusMessage,
   resolveOrgColor,
   type ServerMessage,
+  type TerminalSize,
   type TextEncoding,
   type UpdateCheckResultMessage,
   unreadCount,
@@ -217,6 +218,8 @@ export interface AppSession extends TerminalViewSession {
   select(cockpitTerminalId: string): void;
   /** Id of the currently attached term (null if not open; used to match unknown_term). */
   getTermId(): string | null;
+  /** The last size this window's terminal view measured, kept while no term is open (null if none yet). */
+  getViewSize(): TerminalSize | null;
   /** Re-attaches the pty on term.reconnect (e.g. after a restore). */
   reconnect(): void;
   /** Re-attaches with backoff when the server reports the term as unknown. */
@@ -1001,15 +1004,26 @@ export function App({
   // can't leak its label onto an unrelated later window.
   const pendingDuplicateLabelRef = useRef<string | null>(null);
 
+  // Names this window's terminal view in a start or restart, so the server starts the terminal at
+  // this view's size rather than whichever view reported a size last. While the view has no term
+  // open (its terminal is popped out, or there is none), the size it measured stands in.
+  const askingView = useCallback((): Partial<
+    { termId: string } & TerminalSize
+  > => {
+    const termId = session.getTermId();
+    if (termId !== null) return { termId };
+    return session.getViewSize() ?? {};
+  }, [session]);
+
   // Create a new session and, on the immediately following state.sync, auto-switch the
   // main area to the new window (markNewRequested). Shared by both the Cmd+N and list onNew paths.
   const newSession = useCallback(
     (org: string): void => {
       pendingDuplicateLabelRef.current = null;
       store.markNewRequested();
-      control.send({ t: "cockpitTerminal.new", org });
+      control.send({ t: "cockpitTerminal.new", org, ...askingView() });
     },
-    [store, control],
+    [store, control, askingView],
   );
 
   // Launch a new independent cockpit terminal that forks the source session. No-op for sessions without a
@@ -1033,18 +1047,23 @@ export function App({
         t: "cockpitTerminal.new",
         org: source.org,
         resumeSid: sid,
+        ...askingView(),
       });
     },
-    [cockpitTerminals, conversationTitles, store, control],
+    [cockpitTerminals, conversationTitles, store, control, askingView],
   );
 
   // Relaunch a terminal whose process has ended. The id is kept, so the server resumes the same
   // conversation instead of starting a new one.
   const restartSession = useCallback(
     (cockpitTerminalId: string): void => {
-      control.send({ t: "cockpitTerminal.restart", cockpitTerminalId });
+      control.send({
+        t: "cockpitTerminal.restart",
+        cockpitTerminalId,
+        ...askingView(),
+      });
     },
-    [control],
+    [control, askingView],
   );
 
   // Stamp the pending copy label onto the forked window once it lands in state.sync. The added id is

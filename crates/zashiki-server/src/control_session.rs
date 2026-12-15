@@ -11,6 +11,7 @@ pub(crate) async fn handle_session_new(
     services: &ControlServices,
     org: &str,
     resume_sid: Option<&str>,
+    asking: &AskingView,
 ) -> bool {
     // Resolve to an owned String before any await: the read guard must not be held across await points.
     let root = {
@@ -24,7 +25,42 @@ pub(crate) async fn handle_session_new(
     };
     let name = basename(&root);
     let resume_sid = resume_sid.filter(|s| zashiki_core::save_file::is_uuid_sid(s));
-    new_owned_session(socket, services, &root, &name, resume_sid).await
+    let view_size = asking.size(services);
+    new_owned_session(socket, services, &root, &name, resume_sid, view_size).await
+}
+
+/// The size of a view showing terminal `id` (the first by term id when several do).
+fn showing_view_size(services: &ControlServices, id: &str) -> Option<(u16, u16)> {
+    let terms = services.terms.lock().unwrap();
+    terms
+        .term_ids_for_session(id)
+        .iter()
+        .find_map(|term_id| terms.view_size(term_id))
+}
+
+/// The window that asked to start or restart a terminal: its open term, or, while it has none, the
+/// size it last measured.
+pub(crate) struct AskingView {
+    term_id: Option<String>,
+    measured: Option<(u16, u16)>,
+}
+
+impl AskingView {
+    pub(crate) fn new(term_id: Option<String>, cols: Option<u32>, rows: Option<u32>) -> Self {
+        let measured = cols
+            .zip(rows)
+            .and_then(|(cols, rows)| crate::session_registry::usable_view_size(cols, rows));
+        Self { term_id, measured }
+    }
+
+    /// Its size; None leaves the size any view reported last.
+    fn size(&self, services: &ControlServices) -> Option<(u16, u16)> {
+        let term_size = self
+            .term_id
+            .as_deref()
+            .and_then(|term_id| services.terms.lock().unwrap().view_size(term_id));
+        term_size.or(self.measured)
+    }
 }
 
 /// Spawns an owned PTY and registers it in `SessionRegistry` (owned mode). Since the PTY's command
@@ -36,6 +72,7 @@ async fn new_owned_session(
     root: &str,
     name: &str,
     resume_sid: Option<&str>,
+    view_size: Option<(u16, u16)>,
 ) -> bool {
     let sid = uuid::Uuid::new_v4().to_string();
     let shell = crate::session_restore::login_shell();
@@ -63,10 +100,11 @@ async fn new_owned_session(
     );
     match services
         .sessions
-        .create_with_meta(
+        .create_for_view(
             plan.sid.clone(),
             crate::session_launch::plan_to_config(&plan),
             crate::session_launch::plan_to_meta(&plan),
+            view_size,
         )
         .await
     {
@@ -88,6 +126,7 @@ pub(crate) async fn handle_session_restart(
     socket: &mut WebSocket,
     services: &ControlServices,
     cockpit_terminal_id: &str,
+    asking: &AskingView,
 ) -> bool {
     let Some(meta) = services.sessions.meta(cockpit_terminal_id).await else {
         // Closed from another window, or dropped by the account-switch pass. An answer to this one
@@ -155,6 +194,7 @@ pub(crate) async fn handle_session_restart(
         &shell,
         &claude,
         settings.as_deref(),
+        asking.size(services),
     )
     .await;
     match outcome {
@@ -274,7 +314,8 @@ fn relaunch_entry(id: &str, meta: &SessionMeta) -> SaveEntry {
 
 /// Swaps in a fresh PTY for a registered Cockpit Terminal, launched with `claude --resume` on the
 /// Claude Session it was last seen on so the conversation continues under the same id, and points attached terms at it. The caller reports
-/// the refresh.
+/// the refresh. It restarts at the size of a view showing the terminal, else `view_size` (the size of
+/// the view that asked for the restart).
 pub(crate) async fn restart_in_place(
     services: &ControlServices,
     id: &str,
@@ -282,6 +323,7 @@ pub(crate) async fn restart_in_place(
     shell: &str,
     claude: &str,
     settings: Option<&str>,
+    view_size: Option<(u16, u16)>,
 ) -> RestartOutcome {
     if !services.launch_claude {
         return RestartOutcome::ClaudeDisabled;
@@ -316,6 +358,7 @@ pub(crate) async fn restart_in_place(
     // second confirmed click to tear down the claude this one is starting. A mark set for a relaunch
     // that then fails costs nothing; the next poll overwrites it with what it observes.
     services.hub.mark_restarted(id);
+    let view_size = showing_view_size(services, id).or(view_size);
     let outcome = services
         .sessions
         .replace(
@@ -328,6 +371,7 @@ pub(crate) async fn restart_in_place(
                 wname: meta.wname.clone(),
                 claude_session: meta.claude_session.clone(),
             },
+            view_size,
         )
         .await;
     match &outcome {
@@ -439,7 +483,7 @@ mod tests {
     use crate::poller_types::StateSnapshot;
     use crate::pty_host::PtyConfig;
     use crate::session_registry::SessionRegistry;
-    use crate::term_registry::TermRegistry;
+    use crate::term_registry::{TermEntry, TermRegistry};
 
     #[test]
     fn a_created_row_is_starting_and_placed_like_a_status_pass_would() {
@@ -565,13 +609,73 @@ mod tests {
         let services = services(sessions.clone());
 
         assert_eq!(
-            restart_in_place(&services, SID, &meta(), "/bin/sh", "/bin/echo", None).await,
+            restart_in_place(&services, SID, &meta(), "/bin/sh", "/bin/echo", None, None).await,
             RestartOutcome::Restarted
         );
 
         let after = sessions.get(SID).await.unwrap().pid();
         assert_ne!(before, after, "restart should replace the process");
         assert_eq!(sessions.len().await, 1);
+    }
+
+    /// A restart starts at the size of the view that asked for it, not the size another view reported last.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn restart_in_place_starts_at_the_size_of_the_view_that_asked() {
+        let sessions = Arc::new(SessionRegistry::new());
+        sessions
+            .create_with_meta(SID.to_string(), sleep_cfg(), meta())
+            .await
+            .unwrap();
+        let services = services(sessions.clone());
+        services.terms.lock().unwrap().commit(TermEntry::new(
+            "view-a".to_string(),
+            "other".to_string(),
+            120,
+            40,
+        ));
+        services.terms.lock().unwrap().note_view_size("view-a", 120, 40);
+        sessions.note_view_size(90, 20);
+
+        let view_size = AskingView::new(Some("view-a".to_string()), None, None).size(&services);
+        assert_eq!(
+            restart_in_place(&services, SID, &meta(), "/bin/sh", "/bin/echo", None, view_size).await,
+            RestartOutcome::Restarted
+        );
+        assert_eq!(sessions.get(SID).await.unwrap().screen_size(), (40, 120));
+
+        let view_size = AskingView::new(None, None, None).size(&services);
+        assert_eq!(
+            restart_in_place(&services, SID, &meta(), "/bin/sh", "/bin/echo", None, view_size).await,
+            RestartOutcome::Restarted
+        );
+        assert_eq!(sessions.get(SID).await.unwrap().screen_size(), (20, 90));
+    }
+
+    /// A terminal shown in another view restarts at that view's size, not the size of the view that asked.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn restart_in_place_starts_at_the_size_of_a_view_showing_the_terminal() {
+        let sessions = Arc::new(SessionRegistry::new());
+        sessions
+            .create_with_meta(SID.to_string(), sleep_cfg(), meta())
+            .await
+            .unwrap();
+        let services = services(sessions.clone());
+        {
+            let mut terms = services.terms.lock().unwrap();
+            terms.commit(TermEntry::new("pop-out".to_string(), SID.to_string(), 100, 30));
+            terms.note_view_size("pop-out", 100, 30);
+            terms.commit(TermEntry::new("main".to_string(), "other".to_string(), 200, 50));
+            terms.note_view_size("main", 200, 50);
+        }
+
+        let view_size = AskingView::new(Some("main".to_string()), None, None).size(&services);
+        assert_eq!(
+            restart_in_place(&services, SID, &meta(), "/bin/sh", "/bin/echo", None, view_size).await,
+            RestartOutcome::Restarted
+        );
+        assert_eq!(sessions.get(SID).await.unwrap().screen_size(), (30, 100));
     }
 
     /// The gate matches what the client offers, and leans on the process rather than the snapshot: a
@@ -644,7 +748,7 @@ mod tests {
         assert!(stale.iter().all(|id| recorded.contains(id)), "{recorded:?}");
 
         assert_eq!(
-            restart_in_place(&services, SID, &meta(), "/bin/sh", "/bin/echo", None).await,
+            restart_in_place(&services, SID, &meta(), "/bin/sh", "/bin/echo", None, None).await,
             RestartOutcome::Restarted
         );
 
@@ -671,7 +775,7 @@ mod tests {
         let notify = services.terms.lock().unwrap().bind_notify("t1").unwrap();
 
         assert_eq!(
-            restart_in_place(&services, SID, &meta(), "/bin/sh", "/bin/echo", None).await,
+            restart_in_place(&services, SID, &meta(), "/bin/sh", "/bin/echo", None, None).await,
             RestartOutcome::Restarted
         );
 
@@ -704,7 +808,7 @@ mod tests {
         let services = services(sessions.clone());
 
         assert_eq!(
-            restart_in_place(&services, SID, &meta(), "/bin/sh", "/bin/echo", None).await,
+            restart_in_place(&services, SID, &meta(), "/bin/sh", "/bin/echo", None, None).await,
             RestartOutcome::Restarted
         );
 
@@ -737,6 +841,7 @@ mod tests {
                 &meta(),
                 "/nonexistent/shell",
                 "/bin/echo",
+                None,
                 None
             )
             .await,
@@ -764,7 +869,7 @@ mod tests {
         services.launch_claude = false;
 
         assert_eq!(
-            restart_in_place(&services, SID, &meta(), "/bin/sh", "/bin/echo", None).await,
+            restart_in_place(&services, SID, &meta(), "/bin/sh", "/bin/echo", None, None).await,
             RestartOutcome::ClaudeDisabled
         );
 
@@ -791,7 +896,7 @@ mod tests {
         let services = services(sessions.clone());
 
         assert_eq!(
-            restart_in_place(&services, SID, &gone, "/bin/sh", "/bin/echo", None).await,
+            restart_in_place(&services, SID, &gone, "/bin/sh", "/bin/echo", None, None).await,
             RestartOutcome::CwdMissing
         );
 
@@ -812,7 +917,7 @@ mod tests {
         let services = services(sessions.clone());
 
         assert_eq!(
-            restart_in_place(&services, "shell:0:work", &meta(), "/bin/sh", "/bin/echo", None).await,
+            restart_in_place(&services, "shell:0:work", &meta(), "/bin/sh", "/bin/echo", None, None).await,
             RestartOutcome::Skipped
         );
 

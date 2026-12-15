@@ -4,7 +4,7 @@ use zashiki_core::terminal_size::clamp_terminal_size;
 
 use crate::control::{to_text, ControlServices, RefreshRequest};
 use crate::control_hub::ControlHub;
-use crate::control_session::{handle_session_new, handle_session_restart};
+use crate::control_session::{handle_session_new, handle_session_restart, AskingView};
 use crate::control_term::handle_term_open;
 use crate::protocol::{ClientMessage, ServerMessage};
 
@@ -318,8 +318,15 @@ pub(crate) async fn handle_client_message(
             tokio::spawn(async move { crate::runtime_update::run_runtime_update(hub).await });
             true
         }
-        ClientMessage::CockpitTerminalNew { org, resume_sid } => {
-            handle_session_new(socket, services, &org, resume_sid.as_deref()).await
+        ClientMessage::CockpitTerminalNew {
+            org,
+            resume_sid,
+            term_id,
+            cols,
+            rows,
+        } => {
+            let asking = AskingView::new(term_id, cols, rows);
+            handle_session_new(socket, services, &org, resume_sid.as_deref(), &asking).await
         }
         // close aggregates killpg + reap + deregistration + deleting the kept output, and is idempotent
         // even when absent (the bool is discarded).
@@ -327,8 +334,14 @@ pub(crate) async fn handle_client_message(
             crate::control_session::close_cockpit_terminal(services, &cockpit_terminal_id).await;
             true
         }
-        ClientMessage::CockpitTerminalRestart { cockpit_terminal_id } => {
-            handle_session_restart(socket, services, &cockpit_terminal_id).await
+        ClientMessage::CockpitTerminalRestart {
+            cockpit_terminal_id,
+            term_id,
+            cols,
+            rows,
+        } => {
+            let asking = AskingView::new(term_id, cols, rows);
+            handle_session_restart(socket, services, &cockpit_terminal_id, &asking).await
         }
         ClientMessage::CockpitTerminalReorder { order } => {
             services.sessions.set_order(order).await;
@@ -351,12 +364,13 @@ pub(crate) async fn handle_client_message(
             rows: reported_rows,
         } => {
             let (cols, rows, _) = clamp_terminal_size(reported_cols, reported_rows);
-            if services
-                .terms
-                .lock()
-                .unwrap()
-                .set_size(&term_id, cols, rows)
-            {
+            let known = {
+                let mut terms = services.terms.lock().unwrap();
+                let known = terms.set_size(&term_id, cols, rows);
+                terms.note_view_size(&term_id, reported_cols, reported_rows);
+                known
+            };
+            if known {
                 services.sessions.note_view_size(reported_cols, reported_rows);
                 crate::term_attach_pty::resize_owned_term(
                     services,
