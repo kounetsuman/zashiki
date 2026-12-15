@@ -16,7 +16,6 @@ import { type Locale, SUPPORTED_LOCALES } from "../i18n/detect.js";
 import { DashboardSettingsField } from "./DashboardSettingsField.js";
 import { FileSizeLimitsField } from "./FileSizeLimitsField.js";
 import { FooterThresholdsField } from "./FooterThresholdsField.js";
-import { LiveTerminalMemoryField } from "./LiveTerminalMemoryField.js";
 import { LogFileRows, LogFilesField } from "./LogFilesField.js";
 import { Modal } from "./Modal.js";
 import { NotificationSettingsField } from "./NotificationSettingsField.js";
@@ -112,12 +111,6 @@ export interface SettingsModalProps {
   fileSizeLimits?: FileSizeLimits;
   /** Persist the Viewer file-size limits. */
   onSaveFileSizeLimits?(limits: FileSizeLimits): void;
-  /** Share of this machine's memory for terminals kept live in the background. Omit (with the handler) to hide the field. */
-  liveTerminalMemoryPercent?: number;
-  /** This machine's physical memory; null when unknown. */
-  machineMemoryBytes?: number | null;
-  /** Persist the share of memory for background terminals. */
-  onSaveLiveTerminalMemoryPercent?(percent: number): void;
   /** How large one log file grows, in MB. Omit (with the handler) to hide the field. */
   logFileMaxMb?: number;
   /** Persist how large one log file grows. */
@@ -208,9 +201,6 @@ export function SettingsModal({
   onSaveEditor,
   fileSizeLimits,
   onSaveFileSizeLimits,
-  liveTerminalMemoryPercent,
-  machineMemoryBytes = null,
-  onSaveLiveTerminalMemoryPercent,
   logFileMaxMb,
   onSaveLogFileMaxMb,
   serverLogEnabled,
@@ -516,19 +506,6 @@ export function SettingsModal({
                     />
                   </SettingsSection>
                 )}
-                {onSaveLiveTerminalMemoryPercent !== undefined &&
-                  liveTerminalMemoryPercent !== undefined && (
-                    <SettingsSection
-                      heading={t("settings.section.memory")}
-                      description={t("settings.section.memoryDesc")}
-                    >
-                      <LiveTerminalMemoryField
-                        value={liveTerminalMemoryPercent}
-                        machineMemoryBytes={machineMemoryBytes}
-                        onSave={onSaveLiveTerminalMemoryPercent}
-                      />
-                    </SettingsSection>
-                  )}
                 {(onCheckForUpdates !== undefined ||
                   onShowOnboarding !== undefined) && (
                   <SettingsSection

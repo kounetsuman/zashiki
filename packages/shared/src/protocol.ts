@@ -3,7 +3,6 @@ import {
   dashboardSettingsSchema,
   fileSizeLimitsSchema,
   footerThresholdsSchema,
-  liveTerminalMemoryPercentSchema,
   logFileMaxMbSchema,
   notificationSettingsSchema,
 } from "./config.js";
@@ -440,15 +439,6 @@ export const configSetFileSizeLimitsSchema = z.object({
   fileSizeLimits: fileSizeLimitsSchema,
 });
 
-/**
- * Share of the machine's memory for terminals kept live in the background, from SETTINGS. The server
- * persists it to config.json and distributes config.sync.
- */
-export const configSetLiveTerminalMemoryPercentSchema = z.object({
-  t: z.literal("config.setLiveTerminalMemoryPercent"),
-  liveTerminalMemoryPercent: liveTerminalMemoryPercentSchema,
-});
-
 /** How large one log file may get, from SETTINGS. The server persists it and distributes config.sync. */
 export const configSetLogFileMaxMbSchema = z.object({
   t: z.literal("config.setLogFileMaxMb"),
@@ -649,7 +639,6 @@ export const clientMessageSchema = z.discriminatedUnion("t", [
   configSetNotificationsSchema,
   configSetDashboardSchema,
   configSetFileSizeLimitsSchema,
-  configSetLiveTerminalMemoryPercentSchema,
   configSetLogFileMaxMbSchema,
   configSetServerLogEnabledSchema,
   configSetOperationsLogEnabledSchema,
@@ -761,22 +750,12 @@ export const configSyncSchema = z.object({
   dashboard: dashboardSettingsSchema,
   /** How large a file the Viewer opens (defaults to 20 MiB / 200 MiB; omitted by old servers). */
   fileSizeLimits: fileSizeLimitsSchema,
-  /** Share of this machine's memory for terminals kept live in the background (defaults to 5; omitted by old servers). */
-  liveTerminalMemoryPercent: liveTerminalMemoryPercentSchema,
   /** How large one log file may get, in MB (defaults to 10; omitted by old servers). */
   logFileMaxMb: logFileMaxMbSchema,
   /** Whether server.log takes new lines (defaults on; omitted by old servers). */
   serverLogEnabled: z.boolean().catch(true).default(true),
   /** Whether operations.log takes new lines (defaults on; omitted by old servers). */
   operationsLogEnabled: z.boolean().catch(true).default(true),
-  /** This machine's physical memory in bytes (null when the server cannot tell; omitted by old servers). */
-  machineMemoryBytes: z
-    .number()
-    .int()
-    .positive()
-    .nullable()
-    .catch(null)
-    .default(null),
 });
 
 /**

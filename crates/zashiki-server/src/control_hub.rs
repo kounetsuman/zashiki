@@ -397,11 +397,9 @@ impl ControlHub {
                 notifications: state.config.notifications,
                 dashboard: state.config.dashboard.clone(),
                 file_size_limits: state.config.file_size_limits,
-                live_terminal_memory_percent: state.config.live_terminal_memory_percent,
                 log_file_max_mb: state.config.log_file_max_mb,
                 server_log_enabled: state.config.server_log_enabled,
                 operations_log_enabled: state.config.operations_log_enabled,
-                machine_memory_bytes: crate::machine_memory::machine_memory_bytes(),
             },
             ServerMessage::NotificationsSync {
                 items: state.notifications.clone(),
@@ -581,11 +579,9 @@ impl ControlHub {
             notifications: config.notifications,
             dashboard: config.dashboard.clone(),
             file_size_limits: config.file_size_limits,
-            live_terminal_memory_percent: config.live_terminal_memory_percent,
             log_file_max_mb: config.log_file_max_mb,
             server_log_enabled: config.server_log_enabled,
             operations_log_enabled: config.operations_log_enabled,
-            machine_memory_bytes: crate::machine_memory::machine_memory_bytes(),
         };
         apply_to_logs(self.logs(), &config);
         self.inner.write().unwrap().config = config;
@@ -1180,7 +1176,6 @@ mod tests {
                 notifications: Default::default(),
                 dashboard: Default::default(),
                 file_size_limits: Default::default(),
-                live_terminal_memory_percent: Default::default(),
                 log_file_max_mb: Default::default(),
                 server_log_enabled: true,
                 operations_log_enabled: true,
@@ -1475,7 +1470,6 @@ mod tests {
             notifications: Default::default(),
             dashboard: Default::default(),
             file_size_limits: Default::default(),
-            live_terminal_memory_percent: Default::default(),
             log_file_max_mb: Default::default(),
             server_log_enabled: true,
             operations_log_enabled: true,

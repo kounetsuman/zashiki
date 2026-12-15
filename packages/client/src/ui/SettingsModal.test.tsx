@@ -159,8 +159,6 @@ describe("SettingsModal layout", () => {
         onSaveStallRules={noop}
         dashboard={DEFAULT_DASHBOARD_SETTINGS}
         onSaveDashboard={noop}
-        liveTerminalMemoryPercent={5}
-        onSaveLiveTerminalMemoryPercent={noop}
       />,
     );
     expect(screen.getAllByRole("button", { name: "保存" })).toHaveLength(1);
@@ -511,31 +509,6 @@ describe("SettingsModal General tab", () => {
     expect(
       await screen.findByText("アップデートを確認できませんでした。"),
     ).toBeTruthy();
-  });
-
-  it("shows the memory field for background terminals only with its handler, and saves the percent", () => {
-    const onSave = vi.fn();
-    const { rerender } = render(
-      <SettingsModal language="ja" onSaveLanguage={noop} onClose={noop} />,
-    );
-    const label = "裏で残しておくターミナルの割合";
-    expect(screen.queryByLabelText(label)).toBeNull();
-    rerender(
-      <SettingsModal
-        language="ja"
-        onSaveLanguage={noop}
-        onClose={noop}
-        liveTerminalMemoryPercent={5}
-        machineMemoryBytes={16 * 1024 * 1024 * 1024}
-        onSaveLiveTerminalMemoryPercent={onSave}
-      />,
-    );
-    const field = screen.getByLabelText(label) as HTMLInputElement;
-    expect(field.value).toBe("5");
-    expect(screen.getByText("約819 MB / 16 GB")).toBeTruthy();
-    fireEvent.change(field, { target: { value: "25" } });
-    fireEvent.click(screen.getByRole("button", { name: "保存" }));
-    expect(onSave).toHaveBeenCalledWith(25);
   });
 });
 

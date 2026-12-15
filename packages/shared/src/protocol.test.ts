@@ -7,7 +7,6 @@ import {
   DEFAULT_DASHBOARD_SETTINGS,
   DEFAULT_FILE_SIZE_LIMITS,
   DEFAULT_FOOTER_THRESHOLDS,
-  DEFAULT_LIVE_TERMINAL_MEMORY_PERCENT,
   DEFAULT_NOTIFICATION_SETTINGS,
 } from "./config.js";
 import {
@@ -371,12 +370,6 @@ describe("clientMessageSchema", () => {
         fileSizeLimits: { confirmBytes: 1_048_576, maxBytes: 2_097_152 },
       },
     ],
-    [
-      {
-        t: "config.setLiveTerminalMemoryPercent",
-        liveTerminalMemoryPercent: 12,
-      },
-    ],
     [{ t: "config.setLogFileMaxMb", logFileMaxMb: 12 }],
     [{ t: "config.setServerLogEnabled", enabled: false }],
     [{ t: "config.setServerLogEnabled", enabled: true }],
@@ -533,11 +526,9 @@ describe("serverMessageSchema", () => {
         notifications: DEFAULT_NOTIFICATION_SETTINGS,
         dashboard: DEFAULT_DASHBOARD_SETTINGS,
         fileSizeLimits: DEFAULT_FILE_SIZE_LIMITS,
-        liveTerminalMemoryPercent: DEFAULT_LIVE_TERMINAL_MEMORY_PERCENT,
         logFileMaxMb: 10,
         serverLogEnabled: true,
         operationsLogEnabled: true,
-        machineMemoryBytes: 34_359_738_368,
       },
     ],
     [
@@ -579,11 +570,9 @@ describe("serverMessageSchema", () => {
           frequency: "once_per_day",
         },
         fileSizeLimits: { confirmBytes: 5_242_880, maxBytes: 52_428_800 },
-        liveTerminalMemoryPercent: 20,
         logFileMaxMb: 10,
         serverLogEnabled: false,
         operationsLogEnabled: false,
-        machineMemoryBytes: null,
       },
     ],
     [{ t: "update.check.result", status: "available", version: "0.2.0" }],
@@ -636,7 +625,7 @@ describe("serverMessageSchema", () => {
     });
   });
 
-  it("defaults omitted config.sync updateCheck/language/accountUsage/memoEnabled/editor/footerThresholds/notifications/dashboard/fileSizeLimits/liveTerminalMemoryPercent/serverLogEnabled/operationsLogEnabled/machineMemoryBytes (compatible with old servers)", () => {
+  it("defaults omitted config.sync updateCheck/language/accountUsage/memoEnabled/editor/footerThresholds/notifications/dashboard/fileSizeLimits/serverLogEnabled/operationsLogEnabled (compatible with old servers)", () => {
     expect(
       serverMessageSchema.parse({
         t: "config.sync",
@@ -654,11 +643,9 @@ describe("serverMessageSchema", () => {
       notifications: DEFAULT_NOTIFICATION_SETTINGS,
       dashboard: DEFAULT_DASHBOARD_SETTINGS,
       fileSizeLimits: DEFAULT_FILE_SIZE_LIMITS,
-      liveTerminalMemoryPercent: DEFAULT_LIVE_TERMINAL_MEMORY_PERCENT,
       logFileMaxMb: 10,
       serverLogEnabled: true,
       operationsLogEnabled: true,
-      machineMemoryBytes: null,
     });
   });
 

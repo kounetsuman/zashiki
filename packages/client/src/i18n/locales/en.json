@@ -434,8 +434,6 @@
       "backgroundTasksDesc": "A running task is shown as \"may be stuck\" when any of these applies.",
       "dashboard": "Dashboard",
       "dashboardDesc": "A page brought to the front when zashiki starts or the Mac wakes from sleep.",
-      "memory": "Memory",
-      "memoryDesc": "How fast terminals switch, and how much memory they use.",
       "other": "Other",
       "otherDesc": "Update checks and the welcome guide.",
       "orgs": "Organizations",
@@ -526,11 +524,6 @@
       "confirmHint": "Larger files ask before they open.",
       "max": "Largest file to open",
       "maxHint": "Larger files do not open."
-    },
-    "liveTerminalMemory": {
-      "label": "Share kept for background terminals",
-      "amount": "About {{amount}} / {{total}}",
-      "hint": "Keeps recently used terminals running so switching is fast."
     },
     "dashboard": {
       "url": "Page address",
