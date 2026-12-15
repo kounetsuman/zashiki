@@ -71,9 +71,7 @@ interface Measuring {
   replayEndedAt: number | null;
   settledAt: number | null;
   replayChars: number;
-  sizeChanges: number;
   pullBacks: number;
-  resizeMs: number;
   parseMs: number;
 }
 
@@ -125,9 +123,7 @@ export class TerminalOpenLog {
       replayEndedAt: null,
       settledAt: null,
       replayChars: 0,
-      sizeChanges: 0,
       pullBacks: 0,
-      resizeMs: 0,
       parseMs: 0,
     };
   }
@@ -141,24 +137,9 @@ export class TerminalOpenLog {
       m.replayChars += chars;
   }
 
-  private resize(run: () => void): void {
-    const m = this.measuring;
-    if (!m) {
-      run();
-      return;
-    }
-    const started = this.now();
-    try {
-      run();
-    } finally {
-      m.sizeChanges += 1;
-      m.resizeMs += this.now() - started;
-    }
-  }
-
   pullBack(run: () => void): void {
     if (this.measuring) this.measuring.pullBacks += 1;
-    this.resize(run);
+    run();
   }
 
   replayEnded(): void {
@@ -188,14 +169,14 @@ export class TerminalOpenLog {
       cause: m.opening.cause,
       keptLive: false,
       replayChars: m.replayChars,
-      sizeChanges: m.sizeChanges,
+      sizeChanges: 0,
       pullBacks: m.pullBacks,
       rows: this.term.buffer.normal.length,
       ...(m.firstByteAt !== null
         ? { firstByteMs: ms(m.firstByteAt - m.opening.since) }
         : {}),
       parseMs: ms(m.parseMs),
-      resizeMs: ms(m.resizeMs),
+      resizeMs: 0,
       blockedMs: ms(m.blocked.blockedMs()),
       ...(m.settledAt !== null && m.replayEndedAt !== null
         ? { settleMs: ms(m.settledAt - m.replayEndedAt) }
