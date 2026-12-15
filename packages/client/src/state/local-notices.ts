@@ -4,6 +4,8 @@ export interface LocalNotice {
   level: NotificationLevel;
   title: string;
   body: string | null;
+  /** Defaults to true for errors, which stay up until closed. */
+  sticky?: boolean;
 }
 
 function noticeIdPrefix(key: string): string {
@@ -29,7 +31,7 @@ export function replaceLocalNotice(
       id: `${prefix}${seq}`,
       ...notice,
       createdAt: now,
-      sticky: notice.level === "error",
+      sticky: notice.sticky ?? notice.level === "error",
       dismissible: true,
     },
   ];

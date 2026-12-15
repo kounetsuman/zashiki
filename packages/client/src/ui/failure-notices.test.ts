@@ -97,6 +97,7 @@ describe("unreadableFileNotice", () => {
       key: "file-too-large",
       notice: {
         level: "error",
+        sticky: false,
         title: t("failureNotice.fileTooLargeTitle", { name: "big.log" }),
         body: t("failureNotice.fileTooLargeAdvice", {
           max: "5 MB",
