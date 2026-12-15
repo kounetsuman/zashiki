@@ -1,7 +1,11 @@
-import type { Notification, NotificationLevel } from "@zashiki/shared";
+import type { Notification } from "@zashiki/shared";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import {
+  notificationGlyph,
+  notificationTitleText,
+} from "./notification-glyph.js";
 import { ViewEmpty } from "./ViewEmpty.js";
 import { ViewHeader } from "./ViewHeader.js";
 
@@ -20,13 +24,6 @@ export interface NotificationViewProps {
 }
 
 type Tab = "unread" | "read";
-
-/** Notification level -> Material Symbols icon name. */
-const LEVEL_ICON: Record<NotificationLevel, string> = {
-  info: "info",
-  warn: "warning",
-  error: "error",
-};
 
 function formatTime(createdAt: number): string {
   const d = new Date(createdAt);
@@ -210,7 +207,7 @@ export function NotificationView({
             {shown.map((n) => (
               <li
                 key={n.id}
-                className={`notification-item notification-${n.level}${
+                className={`notification-item tone-${notificationGlyph(n).tone}${
                   tab === "read" ? " notification-read" : ""
                 }`}
                 onDoubleClick={() => tab === "unread" && onMarkRead([n.id])}
@@ -231,14 +228,16 @@ export function NotificationView({
                     onChange={() => toggleSelected(n.id)}
                   />
                 )}
-                <span
-                  className="material-symbols-outlined notification-icon"
-                  aria-hidden="true"
-                >
-                  {LEVEL_ICON[n.level]}
-                </span>
                 <div className="notification-main">
-                  <div className="notification-title">{n.title}</div>
+                  <div className="notification-title">
+                    <span
+                      className="material-symbols-outlined notification-glyph"
+                      aria-hidden="true"
+                    >
+                      {notificationGlyph(n).icon}
+                    </span>
+                    {notificationTitleText(n.title)}
+                  </div>
                   {n.body !== null && n.body !== "" && (
                     <div className="notification-body">{n.body}</div>
                   )}

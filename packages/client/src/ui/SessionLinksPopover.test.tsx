@@ -322,7 +322,7 @@ describe("SessionLinksPopover", () => {
       .closest("li") as HTMLElement;
     expect(within(row).getByText("o/r #12")).toBeTruthy();
     const icon = within(row).getByRole("img", { name: "マージ済み" });
-    expect(icon.style.color).toBe("rgb(198, 120, 221)");
+    expect(icon.style.color).toBe("");
   });
 
   it("leaves the icon unlabelled and neutral while the state is unknown", () => {

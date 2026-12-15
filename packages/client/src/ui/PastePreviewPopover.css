@@ -5,11 +5,11 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: #1e1e1e;
-  border: 1px solid #333;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border-subtle);
   border-radius: 8px;
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.5);
-  color: #ddd;
+  box-shadow: 0 6px 16px var(--ui-shadow);
+  color: var(--ui-text-body);
   font-size: 11px;
 }
 
@@ -21,12 +21,12 @@
   object-fit: contain;
   align-self: center;
   border-radius: 4px;
-  background: #141414;
+  background: var(--ui-app-bg);
 }
 
 .paste-preview-caption {
   padding: 8px 12px 10px;
-  color: #8a8a8a;
+  color: var(--ui-text-muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
@@ -36,19 +36,19 @@
   gap: 10px;
   flex: none;
   padding: 8px 12px;
-  background: #232323;
-  border-bottom: 1px solid #333;
+  background: var(--ui-raised);
+  border-bottom: 1px solid var(--ui-border-subtle);
 }
 
 .paste-preview-title {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-weight: 700;
-  color: #ddd;
+  color: var(--ui-text-body);
 }
 
 .paste-preview-meta,
 .paste-preview-hint {
-  color: #8a8a8a;
+  color: var(--ui-text-muted);
 }
 
 .paste-preview-hint {
@@ -79,27 +79,27 @@
   width: 36px;
   padding-right: 12px;
   text-align: right;
-  color: #555;
+  color: var(--ui-text-disabled);
   user-select: none;
   -webkit-user-select: none;
 }
 
 .paste-preview-line {
   white-space: pre;
-  color: #ccc;
+  color: var(--ui-text-soft);
 }
 
 .paste-preview-truncated {
   padding-left: 48px;
-  color: #8a8a8a;
+  color: var(--ui-text-muted);
 }
 
 .paste-preview-more {
   flex: none;
   padding: 4px 12px 6px;
   text-align: center;
-  color: #8a8a8a;
-  background: linear-gradient(to bottom, rgba(30, 30, 30, 0), #1e1e1e 40%);
+  color: var(--ui-text-muted);
+  background: linear-gradient(to bottom, transparent, var(--ui-surface) 40%);
   margin-top: -24px;
   padding-top: 18px;
   pointer-events: none;

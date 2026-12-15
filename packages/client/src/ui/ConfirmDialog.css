@@ -21,7 +21,7 @@
 .confirm-dialog-confirm {
   padding: 6px 14px;
   border-radius: 6px;
-  border: 1px solid var(--border, #3a3f45);
+  border: 1px solid var(--ui-border);
   cursor: pointer;
   font: inherit;
 }
@@ -32,7 +32,7 @@
 }
 
 .confirm-dialog-confirm {
-  background: var(--danger, #c0392b);
-  border-color: var(--danger, #c0392b);
-  color: #fff;
+  background: var(--danger-bg);
+  border-color: var(--danger-bg);
+  color: var(--ui-text-strong);
 }

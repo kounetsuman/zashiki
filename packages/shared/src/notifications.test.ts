@@ -200,9 +200,10 @@ describe("errorNotification", () => {
 });
 
 describe("notifyNotification", () => {
-  it("waiting is awaiting-response, info, dismissible; carries its Cockpit Terminal", () => {
+  it("waiting is awaiting-response, warn, dismissible; carries its Cockpit Terminal and kind", () => {
     const r = notifyNotification("id-1", "waiting", "@3", "my-window", 7);
-    expect(r.level).toBe("info");
+    expect(r.level).toBe("warn");
+    expect(r.notifyKind).toBe("waiting");
     expect(r.title).toContain("応答待ち");
     expect(r.title).toContain("my-window");
     expect(r.dismissible).toBe(true);
@@ -211,10 +212,11 @@ describe("notifyNotification", () => {
     expect(r.cockpitTerminalId).toBe("@3");
   });
 
-  it("done is completed", () => {
-    expect(notifyNotification("id-2", "done", "@1", "w", 1).title).toContain(
-      "完了",
-    );
+  it("done is completed, info, with no emoji in the title", () => {
+    const r = notifyNotification("id-2", "done", "@1", "w", 1);
+    expect(r.title).toBe("完了 w");
+    expect(r.level).toBe("info");
+    expect(r.notifyKind).toBe("done");
   });
 
   it("labels the Background Activity kinds", () => {

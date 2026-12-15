@@ -10,7 +10,7 @@
   width: 100%;
   border: 0;
   /* Pages assume a light background, and a sandboxed document is transparent by default. */
-  background: #fff;
+  background: var(--ui-page-canvas);
 }
 
 .dashboard-error {

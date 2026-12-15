@@ -1123,6 +1123,9 @@ pub struct Notification {
     /// auto-read when the target Cockpit Terminal becomes active.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cockpit_terminal_id: Option<String>,
+    /// The session event behind an ACTIVITY entry, so the client can draw its icon and status color.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notify_kind: Option<NotifyKind>,
 }
 
 /// Messages from server to client (discriminated by `t`).
@@ -2243,6 +2246,7 @@ mod tests {
                     dismissible: false,
                     toast: None,
                     cockpit_terminal_id: None,
+                    notify_kind: None,
                 },
                 Notification {
                     id: "n2".into(),
@@ -2254,6 +2258,7 @@ mod tests {
                     dismissible: true,
                     toast: None,
                     cockpit_terminal_id: None,
+                    notify_kind: None,
                 },
             ],
         };
@@ -2275,6 +2280,7 @@ mod tests {
                 dismissible: true,
                 toast: Some(false),
                 cockpit_terminal_id: None,
+                notify_kind: None,
             }],
         };
         let json = r#"{"t":"notifications.sync","items":[{"id":"e1","level":"error","title":"internal","body":"boom","createdAt":3000,"sticky":false,"dismissible":true,"toast":false}]}"#;
@@ -2287,17 +2293,18 @@ mod tests {
         let msg = ServerMessage::NotificationsSync {
             items: vec![Notification {
                 id: "a1".into(),
-                level: NotificationLevel::Info,
-                title: "⏳ 応答待ち repo-a".into(),
+                level: NotificationLevel::Warn,
+                title: "応答待ち repo-a".into(),
                 body: None,
                 created_at: 4000,
                 sticky: false,
                 dismissible: true,
                 toast: Some(false),
                 cockpit_terminal_id: Some("@3".into()),
+                notify_kind: Some(NotifyKind::Waiting),
             }],
         };
-        let json = r#"{"t":"notifications.sync","items":[{"id":"a1","level":"info","title":"⏳ 応答待ち repo-a","body":null,"createdAt":4000,"sticky":false,"dismissible":true,"toast":false,"cockpitTerminalId":"@3"}]}"#;
+        let json = r#"{"t":"notifications.sync","items":[{"id":"a1","level":"warn","title":"応答待ち repo-a","body":null,"createdAt":4000,"sticky":false,"dismissible":true,"toast":false,"cockpitTerminalId":"@3","notifyKind":"waiting"}]}"#;
         assert_eq!(to_json(&msg), json);
         assert_eq!(serde_json::from_str::<ServerMessage>(json).unwrap(), msg);
     }

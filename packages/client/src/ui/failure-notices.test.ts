@@ -92,11 +92,12 @@ describe("openInEditorFailureNotice", () => {
 });
 
 describe("unreadableFileNotice", () => {
-  it("warns that a too-large file exceeds the limit, which Settings can raise to the ceiling", () => {
+  it("reports a too-large file as a failure: it exceeds the limit, which Settings can raise to the ceiling", () => {
     expect(unreadableFileNotice("big.log", "tooLarge", 5 * MIB, t)).toEqual({
       key: "file-too-large",
       notice: {
-        level: "warn",
+        level: "error",
+        sticky: false,
         title: t("failureNotice.fileTooLargeTitle", { name: "big.log" }),
         body: t("failureNotice.fileTooLargeAdvice", {
           max: "5 MB",

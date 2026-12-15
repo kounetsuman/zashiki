@@ -1,8 +1,8 @@
 .modal-box.session-stats-modal {
   --sst-mono: ui-monospace, Menlo, monospace;
-  --sst-bad: #e06c75;
-  --sst-bad-bg: rgba(224, 108, 117, 0.1);
-  --sst-accent: #7aa2f7;
+  --sst-bad: var(--status-failure);
+  --sst-bad-bg: var(--status-failure-tint);
+  --sst-accent: var(--ui-text-secondary);
 
   width: min(94vw, 960px);
   height: min(88vh, 720px);
@@ -49,7 +49,7 @@
 
 .sst-mode[aria-checked="true"] {
   background: var(--modal-control-bg-hover);
-  color: #eee;
+  color: var(--ui-text);
 }
 
 .sst-body {
@@ -100,7 +100,7 @@
   margin: 0;
   font-size: 12px;
   font-weight: 600;
-  color: #eee;
+  color: var(--ui-text);
 }
 
 .sst-card-totals {
@@ -211,7 +211,7 @@
 }
 
 .sst-chip[aria-pressed="true"] {
-  border-color: #4a6da7;
+  border-color: var(--ui-focus);
   color: var(--modal-text);
 }
 
@@ -308,39 +308,39 @@
 }
 
 .sst-kind-prompt {
-  --sst-kind-color: #eee;
+  --sst-kind-color: var(--ui-text);
 }
 
 .sst-kind-read {
-  --sst-kind-color: #7aa2f7;
+  --sst-kind-color: var(--stats-kind-read);
 }
 
 .sst-kind-edit {
-  --sst-kind-color: #e0af68;
+  --sst-kind-color: var(--stats-kind-edit);
 }
 
 .sst-kind-command {
-  --sst-kind-color: #9ece6a;
+  --sst-kind-color: var(--stats-kind-command);
 }
 
 .sst-kind-web {
-  --sst-kind-color: #7dcfff;
+  --sst-kind-color: var(--stats-kind-web);
 }
 
 .sst-kind-search {
-  --sst-kind-color: #bb9af7;
+  --sst-kind-color: var(--stats-kind-search);
 }
 
 .sst-kind-subagent {
-  --sst-kind-color: #ff9e64;
+  --sst-kind-color: var(--stats-kind-subagent);
 }
 
 .sst-kind-skill {
-  --sst-kind-color: #73daca;
+  --sst-kind-color: var(--stats-kind-skill);
 }
 
 .sst-kind-tool {
-  --sst-kind-color: #a9b1d6;
+  --sst-kind-color: var(--stats-kind-tool);
 }
 
 .sst-kind-interrupt {

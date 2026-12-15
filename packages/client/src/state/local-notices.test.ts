@@ -33,6 +33,18 @@ describe("replaceLocalNotice", () => {
     expect(next[0]?.sticky).toBe(false);
   });
 
+  it("lets an error that asks to auto-hide go away on its own", () => {
+    const next = replaceLocalNotice(
+      [],
+      "file-too-large",
+      { ...notice, sticky: false },
+      1,
+      100,
+    );
+
+    expect(next[0]?.sticky).toBe(false);
+  });
+
   it("replaces the earlier notice with the same key under a new id, so a closed toast shows again", () => {
     const first = replaceLocalNotice([], "memo-save", notice, 1, 100);
     const second = replaceLocalNotice(

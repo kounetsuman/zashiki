@@ -6,11 +6,11 @@
   width: min(420px, calc(100% - 32px));
   display: flex;
   flex-direction: column;
-  background: #1e1e1e;
-  border: 1px solid #333;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border-subtle);
   border-radius: 8px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
-  color: #ddd;
+  box-shadow: 0 8px 24px var(--ui-shadow);
+  color: var(--ui-text-body);
   font-size: 12px;
   outline: none;
 }
@@ -24,7 +24,7 @@
 
 .sl-header-icon {
   font-size: 16px;
-  color: #999;
+  color: var(--ui-text-dim);
 }
 
 .sl-title {
@@ -32,7 +32,7 @@
   margin: 0;
   font-size: 13px;
   font-weight: 600;
-  color: #eee;
+  color: var(--ui-text);
 }
 
 .sl-icon-button {
@@ -46,7 +46,7 @@
   border: 0;
   border-radius: 4px;
   background: none;
-  color: #999;
+  color: var(--ui-text-dim);
   cursor: pointer;
   text-decoration: none;
 }
@@ -57,15 +57,15 @@
 
 .sl-icon-button:hover,
 .sl-icon-button:focus-visible {
-  background: #333;
-  color: #eee;
+  background: var(--ui-hover-strong);
+  color: var(--ui-text);
 }
 
 .sl-tabs {
   display: flex;
   gap: 16px;
   padding: 0 14px;
-  border-bottom: 1px solid #333;
+  border-bottom: 1px solid var(--ui-border-subtle);
 }
 
 .sl-tab {
@@ -77,23 +77,23 @@
   border: 0;
   border-bottom: 2px solid transparent;
   background: none;
-  color: #999;
+  color: var(--ui-text-dim);
   font: inherit;
   cursor: pointer;
 }
 
 .sl-tab[aria-selected="true"] {
-  color: #eee;
-  border-bottom-color: #7aa2f7;
+  color: var(--ui-text);
+  border-bottom-color: var(--ui-text);
 }
 
 .sl-count {
-  color: #666;
+  color: var(--ui-text-disabled);
   font-variant-numeric: tabular-nums;
 }
 
 .sl-tab[aria-selected="true"] .sl-count {
-  color: #999;
+  color: var(--ui-text-dim);
 }
 
 .sl-chips {
@@ -108,19 +108,19 @@
   align-items: center;
   gap: 5px;
   padding: 2px 10px;
-  border: 1px solid #333;
+  border: 1px solid var(--ui-border-subtle);
   border-radius: 12px;
   background: none;
-  color: #999;
+  color: var(--ui-text-dim);
   font: inherit;
   font-size: 11px;
   cursor: pointer;
 }
 
 .sl-chip[aria-pressed="true"] {
-  background: #2a2a2a;
-  border-color: #4a6da7;
-  color: #ddd;
+  background: var(--ui-active-bg);
+  border-color: var(--ui-focus);
+  color: var(--ui-text-body);
 }
 
 .sl-list {
@@ -136,11 +136,11 @@
   margin: 8px 8px 4px;
   font-size: 11px;
   font-weight: 500;
-  color: #999;
+  color: var(--ui-text-dim);
 }
 
 .sl-group-count {
-  color: #666;
+  color: var(--ui-text-disabled);
 }
 
 .sl-rows {
@@ -160,7 +160,7 @@
 
 .sl-row:hover,
 .sl-row:focus-within {
-  background: #2a2a2a;
+  background: var(--ui-active-bg);
 }
 
 .sl-row-link {
@@ -179,7 +179,7 @@
   width: 16px;
   height: 16px;
   font-size: 16px;
-  color: #bbb;
+  color: var(--ui-text-secondary);
 }
 
 img.sl-row-icon {
@@ -203,21 +203,21 @@ img.sl-row-icon {
 .sl-row-title {
   font-size: 13px;
   font-weight: 500;
-  color: #ddd;
+  color: var(--ui-text-body);
 }
 
 .sl-row-detail {
   font-size: 11px;
-  color: #888;
+  color: var(--ui-text-muted);
 }
 
 .sl-badge {
   flex: none;
   padding: 1px 7px;
-  border: 1px solid #444;
+  border: 1px solid var(--ui-border-strong);
   border-radius: 8px;
   font-size: 10px;
-  color: #888;
+  color: var(--ui-text-muted);
 }
 
 .sl-row-actions {
@@ -240,7 +240,7 @@ img.sl-row-icon {
   margin: 0;
   padding: 40px 16px;
   text-align: center;
-  color: #777;
+  color: var(--ui-text-faint);
 }
 
 .sl-sr-only {

@@ -5,17 +5,17 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.5);
+  background: var(--ui-backdrop);
 }
 
 .account-usage-modal {
   width: min(420px, 92vw);
   padding: 16px 18px;
-  background: #1e1e1e;
-  border: 1px solid #444;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border-strong);
   border-radius: 6px;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6);
-  color: #ddd;
+  box-shadow: 0 8px 32px var(--ui-shadow-strong);
+  color: var(--ui-text-body);
 }
 
 .account-usage-modal-title {
@@ -28,21 +28,21 @@
   margin: 0 0 8px;
   font-size: 12px;
   line-height: 1.5;
-  color: #ccc;
+  color: var(--ui-text-soft);
 }
 
 .account-usage-modal-note {
   margin: 0;
   font-size: 11px;
   line-height: 1.5;
-  color: #888;
+  color: var(--ui-text-muted);
 }
 
 .account-usage-modal-resume {
   margin: 10px 0 0;
   font-size: 12px;
   line-height: 1.5;
-  color: #e0af68;
+  color: var(--status-attention);
 }
 
 .account-usage-modal-actions {
@@ -54,22 +54,22 @@
 
 .account-usage-modal-cancel,
 .account-usage-modal-enable {
-  background: #2a2a2a;
-  border: 1px solid #444;
+  background: var(--ui-active-bg);
+  border: 1px solid var(--ui-border-strong);
   border-radius: 3px;
-  color: #ddd;
+  color: var(--ui-text-body);
   font: inherit;
   padding: 4px 14px;
   cursor: pointer;
 }
 
 .account-usage-modal-enable {
-  border-color: #4a7;
+  border-color: var(--ui-focus);
 }
 
 .account-usage-modal-cancel:hover,
 .account-usage-modal-enable:hover {
-  border-color: #6c9;
+  border-color: var(--ui-text-dim);
 }
 
 .account-usage-disabled {
@@ -83,5 +83,5 @@
 }
 
 .account-usage-disabled:hover {
-  color: #fff;
+  color: var(--ui-text-strong);
 }

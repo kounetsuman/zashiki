@@ -5,17 +5,17 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.5);
+  background: var(--ui-backdrop);
 }
 
 .usage-warning-dialog {
   width: min(420px, 92vw);
   padding: 16px 18px;
-  background: #1e1e1e;
-  border: 1px solid #7a5a2a;
+  background: var(--ui-surface);
+  border: 1px solid var(--status-attention-border);
   border-radius: 6px;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6);
-  color: #ddd;
+  box-shadow: 0 8px 32px var(--ui-shadow-strong);
+  color: var(--ui-text-body);
 }
 
 .usage-warning-title {
@@ -25,7 +25,7 @@
   margin: 0 0 10px;
   font-size: 14px;
   font-weight: 600;
-  color: #e0af68;
+  color: var(--status-attention);
 }
 
 .usage-warning-icon {
@@ -36,7 +36,7 @@
   margin: 0 0 10px;
   font-size: 12px;
   line-height: 1.5;
-  color: #ccc;
+  color: var(--ui-text-soft);
 }
 
 .usage-warning-facts {
@@ -44,7 +44,7 @@
   padding-left: 18px;
   font-size: 12px;
   line-height: 1.6;
-  color: #ddd;
+  color: var(--ui-text-body);
 }
 
 .usage-warning-actions {
@@ -55,15 +55,15 @@
 }
 
 .usage-warning-close {
-  background: #2a2a2a;
-  border: 1px solid #7a5a2a;
+  background: var(--ui-active-bg);
+  border: 1px solid var(--status-attention-border);
   border-radius: 3px;
-  color: #ddd;
+  color: var(--ui-text-body);
   font: inherit;
   padding: 4px 14px;
   cursor: pointer;
 }
 
 .usage-warning-close:hover {
-  border-color: #e0af68;
+  border-color: var(--status-attention);
 }

@@ -1606,7 +1606,7 @@ mod tests {
         assert_eq!(second[0].id, "id2");
         assert_eq!(second[0].created_at, 1001);
         assert_eq!(second[1].created_at, 1000);
-        assert_eq!(second[0].title, "✅ 完了 repo-a");
+        assert_eq!(second[0].title, "完了 repo-a");
         assert_eq!(second[0].cockpit_terminal_id.as_deref(), Some("@1"));
     }
 

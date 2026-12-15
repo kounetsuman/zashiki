@@ -106,7 +106,8 @@ export function unreadableFileNotice(
     ? {
         key: "file-too-large",
         notice: {
-          level: "warn",
+          level: "error",
+          sticky: false,
           title: t("failureNotice.fileTooLargeTitle", { name }),
           body:
             maxBytes < FILE_SIZE_LIMIT_CEILING_BYTES

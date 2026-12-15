@@ -1,5 +1,5 @@
 .modal-box.settings-modal {
-  --modal-save-bar-bg: #222222;
+  --modal-save-bar-bg: var(--ui-raised);
 }
 
 /* ---- Sections and rows ---- */

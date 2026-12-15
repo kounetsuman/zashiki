@@ -61,6 +61,7 @@ mod tests {
             dismissible: true,
             toast: None,
             cockpit_terminal_id: None,
+            notify_kind: None,
         }
     }
 

@@ -1,3 +1,4 @@
+import { paletteColor } from "../lib/palette.js";
 /** The app's global rules a diagram inherits, so it measures and draws as it would in the app. */
 export const DIAGRAM_BASE_CSS = `* { box-sizing: border-box; }
 html, body { margin: 0; }
@@ -6,8 +7,9 @@ body {
   font-size: 13px;
 }`;
 
-const PREVIEW_CSS = `html, body { overflow: hidden; background: transparent; }
-body { color: #ddd; }
+const previewCss =
+  (): string => `html, body { overflow: hidden; background: transparent; }
+body { color: ${paletteColor("--ui-text-body")}; }
 body > svg { display: block; width: 100%; height: auto; }`;
 
 /** Which images a framed diagram may load: only those inlined in it, or also ones from the web. */
@@ -31,7 +33,7 @@ export function diagramFrameDocument(
 ): string {
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${escapeAttribute(
     FRAME_POLICY[images],
-  )}"><style>${DIAGRAM_BASE_CSS}\n${PREVIEW_CSS}</style></head><body>${svg}</body></html>`;
+  )}"><style>${DIAGRAM_BASE_CSS}\n${previewCss()}</style></head><body>${svg}</body></html>`;
 }
 
 export interface DiagramFrameSize {

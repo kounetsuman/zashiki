@@ -39,6 +39,7 @@ export const HELP_TOPIC_SOURCES: Readonly<Record<string, readonly string[]>> = {
   ],
   notifications: [
     "ui/NotificationView.tsx",
+    "ui/notification-glyph.ts",
     "ui/NotificationSettingsField.tsx",
     "ui/useSeenNotifications.ts",
     "lib/notify.ts",

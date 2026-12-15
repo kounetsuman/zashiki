@@ -1,4 +1,5 @@
 import type { ISearchOptions } from "@xterm/addon-search";
+import { paletteColor } from "./palette.js";
 
 /**
  * Pure helpers for the in-session terminal find bar. The actual searching is done by
@@ -22,19 +23,21 @@ export const EMPTY_SEARCH_RESULTS: SearchResults = {
  * Highlight colors for matches. matchOverviewRuler / activeMatchColorOverviewRuler are required by
  * the addon's type even though the overview ruler is not shown, so they mirror the match colors.
  */
-const SEARCH_DECORATIONS: NonNullable<ISearchOptions["decorations"]> = {
-  matchBackground: "#4d4423",
-  activeMatchBackground: "#d7a100",
-  matchOverviewRuler: "#d7a100",
-  activeMatchColorOverviewRuler: "#ffcc00",
-};
+function searchDecorations(): NonNullable<ISearchOptions["decorations"]> {
+  return {
+    matchBackground: paletteColor("--find-match-bg"),
+    activeMatchBackground: paletteColor("--find-match-active-bg"),
+    matchOverviewRuler: paletteColor("--find-match-active-bg"),
+    activeMatchColorOverviewRuler: paletteColor("--find-match-active-ruler"),
+  };
+}
 
 /**
  * Options passed to findNext / findPrevious. `incremental` keeps the active match anchored while the
  * user is still typing (findNext only); it must be off for explicit next/previous navigation.
  */
 export function buildSearchOptions(incremental: boolean): ISearchOptions {
-  return { decorations: SEARCH_DECORATIONS, incremental };
+  return { decorations: searchDecorations(), incremental };
 }
 
 /**
