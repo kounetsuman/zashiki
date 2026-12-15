@@ -7,9 +7,8 @@ export function describeFocusTarget(target: EventTarget | null): string {
   if (target === target.ownerDocument.body) return "body";
   const classes = Array.from(target.classList).slice(0, 2);
   const name = [target.tagName.toLowerCase(), ...classes].join(".");
-  const slot = target.closest(".terminal-slot");
-  if (slot === null) return name;
-  return `${name} in ${slot.closest("[hidden]") ? "hidden terminal slot" : "terminal slot"}`;
+  if (target.closest(".terminal-slot") === null) return name;
+  return `${name} in terminal slot`;
 }
 
 function isTextField(target: EventTarget | null): boolean {
@@ -20,19 +19,16 @@ function isTextField(target: EventTarget | null): boolean {
   );
 }
 
-function isUnhiddenTerminalInput(target: EventTarget | null): boolean {
+function isTerminalInput(target: EventTarget | null): boolean {
   return (
-    target instanceof Element &&
-    target.classList.contains(TERMINAL_INPUT_CLASS) &&
-    target.closest("[hidden]") === null
+    target instanceof Element && target.classList.contains(TERMINAL_INPUT_CLASS)
   );
 }
 
 /**
  * Records, while `isEnabled()` holds, where keyboard focus goes in the window: focus moves between
- * elements, the window itself losing and regaining focus, and keys that land anywhere but the input
- * of a terminal that is not hidden (those are recorded by the terminal itself, which cannot say
- * whether it was hidden).
+ * elements, the window itself losing and regaining focus, and keys that land anywhere but a
+ * terminal's input (those are recorded by the terminal itself).
  */
 export function attachFocusLog(
   doc: Document,
@@ -66,7 +62,7 @@ export function attachFocusLog(
   const onWindowFocus = (): void =>
     record("window-focus", { target: describeFocusTarget(doc.activeElement) });
   const onKeyDown = (ev: KeyboardEvent): void => {
-    if (isUnhiddenTerminalInput(ev.target)) return;
+    if (isTerminalInput(ev.target)) return;
     record("keydown-elsewhere", {
       target: describeFocusTarget(ev.target),
       ...(isTextField(ev.target) ? {} : { key: ev.key }),
