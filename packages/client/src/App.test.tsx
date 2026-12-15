@@ -165,6 +165,7 @@ function fakeAppSession() {
       select: (cockpitTerminalId: string) =>
         void selected.push(cockpitTerminalId),
       getTermId: () => "term-current",
+      getViewSize: () => ({ cols: 200, rows: 50 }),
       reconnect,
       retryLostTerm,
       suspend,
@@ -624,13 +625,46 @@ describe("App", () => {
     });
   });
 
-  it("a new session from a window with no terminal view open names no view", () => {
+  it("a new session from a window with no terminal view open carries the window's measured size", () => {
     const control = createFakeAppControl();
     const { session } = fakeAppSession();
     render(
       <App
         control={control}
         session={{ ...session, getTermId: () => null }}
+        gitApi={fakeGitApi}
+        fsApi={fakeFsApi}
+        filesApi={fakeFilesApi}
+        filesListApi={fakeFilesListApi}
+        reposApi={fakeReposApi}
+      />,
+    );
+    act(() =>
+      control.emit({
+        t: "state.sync",
+        cockpitTerminals,
+        orgs: ["kilo"],
+        orgColors: {},
+        orgAliases: {},
+      }),
+    );
+    fireEvent.contextMenu(screen.getByText(/kilo \(/));
+    fireEvent.click(screen.getByRole("menuitem", { name: "新規セッション" }));
+    expect(control.sent).toContainEqual({
+      t: "cockpitTerminal.new",
+      org: "kilo",
+      cols: 200,
+      rows: 50,
+    });
+  });
+
+  it("a new session from a window that has neither a terminal view nor a measured size names no size", () => {
+    const control = createFakeAppControl();
+    const { session } = fakeAppSession();
+    render(
+      <App
+        control={control}
+        session={{ ...session, getTermId: () => null, getViewSize: () => null }}
         gitApi={fakeGitApi}
         fsApi={fakeFsApi}
         filesApi={fakeFilesApi}

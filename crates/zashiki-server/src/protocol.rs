@@ -507,9 +507,15 @@ pub enum ClientMessage {
         /// Source Claude session id to fork into the new terminal (duplicate). Absent for a plain new session.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         resume_sid: Option<String>,
-        /// The term of the view asking, whose size the terminal starts at. Absent: the size a view reported last.
+        /// The term of the view asking, whose size the terminal starts at.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         term_id: Option<String>,
+        /// The size the asking window last measured, for a window with no term open. Absent with no
+        /// `term_id`: the size a view reported last.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cols: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rows: Option<u32>,
     },
     #[serde(rename = "cockpitTerminal.close", rename_all = "camelCase")]
     CockpitTerminalClose { cockpit_terminal_id: String },
@@ -517,9 +523,15 @@ pub enum ClientMessage {
     #[serde(rename = "cockpitTerminal.restart", rename_all = "camelCase")]
     CockpitTerminalRestart {
         cockpit_terminal_id: String,
-        /// The term of the view asking, whose size the terminal restarts at. Absent: the size a view reported last.
+        /// The term of the view asking, whose size the terminal restarts at.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         term_id: Option<String>,
+        /// The size the asking window last measured, for a window with no term open. Absent with no
+        /// `term_id`: the size a view reported last.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cols: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rows: Option<u32>,
     },
     /// New SESSION LIST display order (the full ordered list of cockpit terminal ids).
     #[serde(rename = "cockpitTerminal.reorder", rename_all = "camelCase")]
@@ -1255,6 +1267,8 @@ mod tests {
                     org: "charlie".into(),
                     resume_sid: None,
                     term_id: None,
+                    cols: None,
+                    rows: None,
                 },
             ),
             (
@@ -1263,6 +1277,18 @@ mod tests {
                     org: "charlie".into(),
                     resume_sid: None,
                     term_id: Some("t1".into()),
+                    cols: None,
+                    rows: None,
+                },
+            ),
+            (
+                r#"{"t":"cockpitTerminal.new","org":"charlie","cols":200,"rows":50}"#,
+                ClientMessage::CockpitTerminalNew {
+                    org: "charlie".into(),
+                    resume_sid: None,
+                    term_id: None,
+                    cols: Some(200),
+                    rows: Some(50),
                 },
             ),
             (
@@ -1271,6 +1297,8 @@ mod tests {
                     org: "charlie".into(),
                     resume_sid: Some("1b4e28ba-2fa1-11d2-883f-0016d3cca427".into()),
                     term_id: None,
+                    cols: None,
+                    rows: None,
                 },
             ),
             (
@@ -1284,6 +1312,8 @@ mod tests {
                 ClientMessage::CockpitTerminalRestart {
                     cockpit_terminal_id: "579fa8cf-4901-45cb-b9ec-17e229231a37".into(),
                     term_id: None,
+                    cols: None,
+                    rows: None,
                 },
             ),
             (
@@ -1291,6 +1321,8 @@ mod tests {
                 ClientMessage::CockpitTerminalRestart {
                     cockpit_terminal_id: "579fa8cf-4901-45cb-b9ec-17e229231a37".into(),
                     term_id: Some("t1".into()),
+                    cols: None,
+                    rows: None,
                 },
             ),
             (

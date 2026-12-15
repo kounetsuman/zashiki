@@ -18,6 +18,7 @@ import {
   type RuntimeUpdateStatusMessage,
   resolveOrgColor,
   type ServerMessage,
+  type TerminalSize,
   type TextEncoding,
   type UpdateCheckResultMessage,
   unreadCount,
@@ -215,6 +216,8 @@ export interface AppSession extends TerminalViewSession {
   select(cockpitTerminalId: string): void;
   /** Id of the currently attached term (null if not open; used to match unknown_term). */
   getTermId(): string | null;
+  /** The last size this window's terminal view measured, kept while no term is open (null if none yet). */
+  getViewSize(): TerminalSize | null;
   /** Re-attaches the pty on term.reconnect (e.g. after a restore). */
   reconnect(): void;
   /** Re-attaches with backoff when the server reports the term as unknown. */
@@ -999,10 +1002,14 @@ export function App({
   const pendingDuplicateLabelRef = useRef<string | null>(null);
 
   // Names this window's terminal view in a start or restart, so the server starts the terminal at
-  // this view's size rather than whichever view reported a size last.
-  const askingView = useCallback((): { termId?: string } => {
+  // this view's size rather than whichever view reported a size last. While the view has no term
+  // open (its terminal is popped out, or there is none), the size it measured stands in.
+  const askingView = useCallback((): Partial<
+    { termId: string } & TerminalSize
+  > => {
     const termId = session.getTermId();
-    return termId === null ? {} : { termId };
+    if (termId !== null) return { termId };
+    return session.getViewSize() ?? {};
   }, [session]);
 
   // Create a new session and, on the immediately following state.sync, auto-switch the

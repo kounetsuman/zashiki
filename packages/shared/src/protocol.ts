@@ -305,8 +305,11 @@ export const cockpitTerminalNewSchema = z.object({
   org: z.string().min(1),
   /** Source Claude session id to fork into the new terminal (duplicate). Omitted for a plain new session. */
   resumeSid: z.string().max(256).optional(),
-  /** The term of the view asking, whose size the terminal starts at. Omitted: the size a view reported last. */
+  /** The term of the view asking, whose size the terminal starts at. */
   termId: termIdSchema.optional(),
+  /** The size the asking window last measured, for a window with no term open. Omitted with no termId: the size a view reported last. */
+  cols: colsSchema.optional(),
+  rows: rowsSchema.optional(),
 });
 
 export const cockpitTerminalCloseSchema = z.object({
@@ -318,8 +321,11 @@ export const cockpitTerminalCloseSchema = z.object({
 export const cockpitTerminalRestartSchema = z.object({
   t: z.literal("cockpitTerminal.restart"),
   cockpitTerminalId: cockpitTerminalIdSchema,
-  /** The term of the view asking, whose size the terminal restarts at. Omitted: the size a view reported last. */
+  /** The term of the view asking, whose size the terminal restarts at. */
   termId: termIdSchema.optional(),
+  /** The size the asking window last measured, for a window with no term open. Omitted with no termId: the size a view reported last. */
+  cols: colsSchema.optional(),
+  rows: rowsSchema.optional(),
 });
 
 /** New SESSION LIST display order after a row drag (the full ordered list of cockpit terminal ids). */

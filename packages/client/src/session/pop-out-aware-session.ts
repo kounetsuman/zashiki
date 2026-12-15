@@ -95,6 +95,9 @@ export class PopOutAwareSession implements AppSession {
   getTermId(): string | null {
     return this.inner.getTermId();
   }
+  getViewSize(): ReturnType<AppSession["getViewSize"]> {
+    return this.inner.getViewSize();
+  }
   reconnect(): void {
     this.inner.reconnect();
   }

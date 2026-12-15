@@ -373,7 +373,8 @@ mod ws_control_tests {
     }
 
     /// A new terminal starts at the size of the view that asked for it, even after another view
-    /// reported a different size; a request naming no view starts at the size reported last.
+    /// reported a different size: the view's term, else the size the asking window measured, else
+    /// the size reported last.
     #[cfg(unix)]
     #[tokio::test]
     async fn a_new_terminal_starts_at_the_size_of_the_view_that_asked() {
@@ -414,6 +415,30 @@ mod ws_control_tests {
             .await
             .unwrap();
         assert_eq!(new_session_size(&sessions, &before).await, (20, 90));
+
+        let before = sessions.list().await;
+        ws.send(TMsg::Text(format!(
+            r#"{{"t":"cockpitTerminal.new","org":"{org}","cols":200,"rows":50}}"#
+        )))
+        .await
+        .unwrap();
+        assert_eq!(
+            new_session_size(&sessions, &before).await,
+            (50, 200),
+            "a window with no term open sends the size it measured"
+        );
+
+        let before = sessions.list().await;
+        ws.send(TMsg::Text(format!(
+            r#"{{"t":"cockpitTerminal.new","org":"{org}","cols":1,"rows":1}}"#
+        )))
+        .await
+        .unwrap();
+        assert_eq!(
+            new_session_size(&sessions, &before).await,
+            (20, 90),
+            "a placeholder is not a size"
+        );
     }
 
     /// The `(rows, cols)` of the terminal that is registered but not in `before`, once one appears.

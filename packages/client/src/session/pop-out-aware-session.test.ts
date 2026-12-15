@@ -22,6 +22,7 @@ function fakeSession(): { session: AppSession; calls: string[] } {
     }),
     select: (id) => calls.push(`select ${id}`),
     getTermId: () => null,
+    getViewSize: () => ({ cols: 200, rows: 50 }),
     reconnect: () => calls.push("reconnect"),
     retryLostTerm: () => {},
     suspend: () => calls.push("suspend"),
@@ -31,6 +32,14 @@ function fakeSession(): { session: AppSession; calls: string[] } {
 }
 
 describe("PopOutAwareSession", () => {
+  it("reports the main window's view size while parked", () => {
+    const { session } = fakeSession();
+    const main = new PopOutAwareSession(session);
+    main.select("a");
+    main.setPoppedOut(new Set(["a"]));
+    expect(main.getViewSize()).toEqual({ cols: 200, rows: 50 });
+  });
+
   it("passes selections of terminals that are not popped out straight through", () => {
     const { session, calls } = fakeSession();
     const main = new PopOutAwareSession(session);
