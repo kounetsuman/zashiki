@@ -29,6 +29,15 @@ pub(crate) async fn handle_session_new(
     new_owned_session(socket, services, &root, &name, resume_sid, view_size).await
 }
 
+/// The size of a view showing terminal `id` (the first by term id when several do).
+fn showing_view_size(services: &ControlServices, id: &str) -> Option<(u16, u16)> {
+    let terms = services.terms.lock().unwrap();
+    terms
+        .term_ids_for_session(id)
+        .iter()
+        .find_map(|term_id| terms.view_size(term_id))
+}
+
 /// The size of the view `term_id` that asked to start a terminal. None when no view is named or it
 /// has no size yet, which leaves the size any view reported last.
 fn requesting_view_size(services: &ControlServices, term_id: Option<&str>) -> Option<(u16, u16)> {
@@ -286,7 +295,8 @@ fn relaunch_entry(id: &str, meta: &SessionMeta) -> SaveEntry {
 
 /// Swaps in a fresh PTY for a registered Cockpit Terminal, launched with `claude --resume` on the
 /// Claude Session it was last seen on so the conversation continues under the same id, and points attached terms at it. The caller reports
-/// the refresh. `view_size` is the size of the view that asked for the restart.
+/// the refresh. It restarts at the size of a view showing the terminal, else `view_size` (the size of
+/// the view that asked for the restart).
 pub(crate) async fn restart_in_place(
     services: &ControlServices,
     id: &str,
@@ -329,6 +339,7 @@ pub(crate) async fn restart_in_place(
     // second confirmed click to tear down the claude this one is starting. A mark set for a relaunch
     // that then fails costs nothing; the next poll overwrites it with what it observes.
     services.hub.mark_restarted(id);
+    let view_size = showing_view_size(services, id).or(view_size);
     let outcome = services
         .sessions
         .replace(
@@ -600,7 +611,7 @@ mod tests {
         let services = services(sessions.clone());
         services.terms.lock().unwrap().commit(TermEntry::new(
             "view-a".to_string(),
-            SID.to_string(),
+            "other".to_string(),
             120,
             40,
         ));
@@ -620,6 +631,32 @@ mod tests {
             RestartOutcome::Restarted
         );
         assert_eq!(sessions.get(SID).await.unwrap().screen_size(), (20, 90));
+    }
+
+    /// A terminal shown in another view restarts at that view's size, not the size of the view that asked.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn restart_in_place_starts_at_the_size_of_a_view_showing_the_terminal() {
+        let sessions = Arc::new(SessionRegistry::new());
+        sessions
+            .create_with_meta(SID.to_string(), sleep_cfg(), meta())
+            .await
+            .unwrap();
+        let services = services(sessions.clone());
+        {
+            let mut terms = services.terms.lock().unwrap();
+            terms.commit(TermEntry::new("pop-out".to_string(), SID.to_string(), 100, 30));
+            terms.note_view_size("pop-out", 100, 30);
+            terms.commit(TermEntry::new("main".to_string(), "other".to_string(), 200, 50));
+            terms.note_view_size("main", 200, 50);
+        }
+
+        let view_size = requesting_view_size(&services, Some("main"));
+        assert_eq!(
+            restart_in_place(&services, SID, &meta(), "/bin/sh", "/bin/echo", None, view_size).await,
+            RestartOutcome::Restarted
+        );
+        assert_eq!(sessions.get(SID).await.unwrap().screen_size(), (30, 100));
     }
 
     /// The gate matches what the client offers, and leans on the process rather than the snapshot: a
