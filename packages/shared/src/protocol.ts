@@ -460,11 +460,13 @@ const terminalOpenEntrySchema = z.strictObject({
   /** It already held the history, so nothing was replayed. */
   keptLive: z.boolean(),
   replayChars: logCount,
+  /** Always 0; kept so older logs parse. */
   sizeChanges: logCount,
   pullBacks: logCount,
   rows: logCount,
   firstByteMs: logCount.optional(),
   parseMs: logCount,
+  /** Always 0; kept so older logs parse. */
   resizeMs: logCount,
   /** How long the main thread was too busy to answer a timer. */
   blockedMs: logCount,

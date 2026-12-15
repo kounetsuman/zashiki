@@ -1502,38 +1502,25 @@ describe("TerminalView", () => {
         expect(input).not.toHaveBeenCalled();
       });
 
-      it("resizes once, after it, when the view was resized meanwhile", async () => {
+      it("resizes the terminal and its program as soon as the view is resized meanwhile, keeping the replay whole", async () => {
         const t = await replaying();
         const resize = vi.spyOn(t.f.session, "resize");
-        for (const cols of [100, 110, 120]) {
+        for (const cols of [100, 120]) {
           fitTarget = { cols, rows: 30 };
           act(() => void window.dispatchEvent(new Event("resize")));
         }
-        act(() => vi.advanceTimersByTime(1000));
-        expect(resize).not.toHaveBeenCalled();
-
-        await finish(t);
-        const before = t.term.resizeCount;
-        expect([t.term.cols, t.term.rows]).toEqual([80, 24]);
-        act(() => vi.advanceTimersByTime(300));
-        expect(resize.mock.calls).toEqual([[120, 30]]);
+        expect(resize.mock.calls).toEqual([
+          [100, 30],
+          [120, 30],
+        ]);
         expect([t.term.cols, t.term.rows]).toEqual([120, 30]);
-        expect(t.term.resizeCount).toBe(before + 1);
-      });
 
-      it("waits for a resize still under way as it ends", async () => {
-        const t = await replaying();
-        const resize = vi.spyOn(t.f.session, "resize");
-        fitTarget = { cols: 100, rows: 30 };
-        act(() => void window.dispatchEvent(new Event("resize")));
         await finish(t);
-        for (const cols of [110, 120]) {
-          act(() => vi.advanceTimersByTime(100));
-          fitTarget = { cols, rows: 30 };
-          act(() => void window.dispatchEvent(new Event("resize")));
-        }
         act(() => vi.advanceTimersByTime(300));
-        expect(resize.mock.calls).toEqual([[120, 30]]);
+        expect(resize).toHaveBeenCalledTimes(2);
+        expect([t.term.cols, t.term.rows]).toEqual([120, 30]);
+        expect(t.term.written.join("")).toContain("history");
+        expect(hidden()).toBe(false);
       });
 
       it("stays hidden when the connection is lost, until the replay after the reconnect is over", async () => {
@@ -1591,24 +1578,18 @@ describe("TerminalView", () => {
         expect(t.shown()).toBe(false);
       });
 
-      it("keeps the size it is replayed at when the same terminal is selected again", async () => {
-        const f = fakeSession();
-        fitTarget = { cols: 80, rows: 24 };
-        const view = (nonce: number) => (
-          <TerminalView
-            session={f.session}
-            cockpitTerminalId="a"
-            resizeNonce={nonce}
-          />
-        );
-        const { rerender } = render(view(0));
+      it("never resizes the terminal for a size marker in the history", async () => {
+        const t = await replaying();
+        const before = t.term.resizeCount;
         await act(async () => {
-          f.emitData(`${currentScreen("a", "a$")}\x1b]7790;size;60;20\x07old`);
+          t.f.emitData(`\x1b]7790;size;60;20\x07old`);
         });
-        const term = MockTerminal.instances[0];
-        expect([term?.cols, term?.rows]).toEqual([60, 20]);
-        rerender(view(1));
-        expect([term?.cols, term?.rows]).toEqual([60, 20]);
+        await finish(t);
+        expect(t.term.resizeCount).toBe(before);
+        expect([t.term.cols, t.term.rows]).toEqual([80, 24]);
+        const written = t.term.written.join("");
+        expect(written).toContain("historyold");
+        expect(written).not.toContain("7790");
       });
 
       it("covers it when the terminal comes into view meanwhile, timing the wait from then", async () => {

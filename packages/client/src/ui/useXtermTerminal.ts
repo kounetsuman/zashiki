@@ -45,10 +45,7 @@ import {
   type OpeningCause,
   TerminalOpenLog,
 } from "../lib/terminal-open-log.js";
-import {
-  createReplaySizedWriter,
-  RESTORE_START,
-} from "../lib/terminal-replay-size.js";
+import { createReplayWriter, RESTORE_START } from "../lib/terminal-replay.js";
 import { stripTerminalReplies } from "../lib/terminal-reply.js";
 import {
   rememberedLine,
@@ -70,8 +67,6 @@ import { loadWebglRenderer } from "./xterm-webgl.js";
 const COPY_DEBOUNCE_MS = 200;
 /** How long after a replay ends to wait for the server's redraw of the current screen. */
 const REDRAW_SETTLE_MS = 150;
-/** How long the view keeps its size for a resize made during a replay to count as over. */
-const RESIZE_SETTLE_MS = 150;
 /** How long xterm gets to draw again after a replay; it draws nothing while the window is out of view. */
 const DRAW_AGAIN_MS = 500;
 
@@ -311,8 +306,7 @@ export function useXtermTerminal({
     let lastCols = 0;
     let lastRows = 0;
 
-    // xterm draws nothing while its screen is out of view, and a replay resizes it hundreds of times:
-    // drawn, each resize takes WebKit some 35 ms.
+    // A replay is kept out of view, where xterm draws nothing, so it shows only once whole.
     let replayHidden = false;
     const hideReplay = (): void => {
       replayHidden = true;
@@ -320,28 +314,11 @@ export function useXtermTerminal({
       el.dataset.replaying = "";
       term.options.screenReaderMode = false;
     };
-    let sizeOwed = false;
-    let owedSizeTimer: ReturnType<typeof setTimeout> | null = null;
-    const payOwedSize = (): void => {
-      if (owedSizeTimer !== null) clearTimeout(owedSizeTimer);
-      owedSizeTimer = setTimeout(() => {
-        owedSizeTimer = null;
-        if (replayHidden) return;
-        sizeOwed = false;
-        applySize();
-      }, RESIZE_SETTLE_MS);
-    };
-    const oweSize = (): void => {
-      sizeOwed = true;
-      if (!replayHidden) payOwedSize();
-    };
-    const holdsSize = (): boolean => replayHidden || sizeOwed;
     const showReplayed = (): void => {
       if (!replayHidden) return;
       replayHidden = false;
       delete el.dataset.replaying;
       term.options.screenReaderMode = buildTerminalOptions().screenReaderMode;
-      if (sizeOwed) payOwedSize();
       awaitDrawn();
     };
     let drawnAgain: { dispose(): void } | null = null;
@@ -363,8 +340,8 @@ export function useXtermTerminal({
       drawnAgain = term.onRender(drawn);
       drawnAgainTimer = setTimeout(drawn, DRAW_AGAIN_MS);
     };
-    // Hidden, xterm's scrollbar goes by the heights the history was resized through and moves the view
-    // off the latest output. Scrolling a line has it read the height again.
+    // Hidden, xterm's scrollbar can go by an earlier height of the history and leave the view off the
+    // latest output. Scrolling a line has it read the height again.
     const scrollAfterReplay = (): void => {
       if (term.buffer.active.baseY === 0) return;
       const restore = restoreRef.current;
@@ -391,10 +368,6 @@ export function useXtermTerminal({
       }
       // Don't touch xterm or the session unless fit changes the dimensions (suppresses the
       // spinning loop; since onRender fires every frame, the key is not firing a same-value resize).
-      if (holdsSize()) {
-        oweSize();
-        return;
-      }
       if (!shouldSendResize({ cols: lastCols, rows: lastRows }, size)) return;
       lastCols = size.cols;
       lastRows = size.rows;
@@ -411,12 +384,6 @@ export function useXtermTerminal({
       if (!started) return;
       const size = measure();
       if (!size) return;
-      if (holdsSize()) {
-        if (shouldSendResize({ cols: lastCols, rows: lastRows }, size))
-          oweSize();
-        else session.resize(size.cols, size.rows);
-        return;
-      }
       lastCols = size.cols;
       lastRows = size.rows;
       term.resize(size.cols, size.rows);
@@ -574,9 +541,8 @@ export function useXtermTerminal({
       if (redrawTimer !== null) clearTimeout(redrawTimer);
       redrawTimer = setTimeout(settleRedraw, REDRAW_SETTLE_MS);
     };
-    const writeOutput = createReplaySizedWriter(
+    const writeOutput = createReplayWriter(
       term,
-      () => (started ? { cols: lastCols, rows: lastRows } : null),
       onReplayEnd,
       (screen) => {
         hideReplay();
@@ -588,10 +554,7 @@ export function useXtermTerminal({
       () => {
         replaysInFlight.current += 1;
       },
-      {
-        resize: (run) => openLog.resize(run),
-        pullBack: (run) => openLog.pullBack(run),
-      },
+      { pullBack: (run) => openLog.pullBack(run) },
     );
     const offData = session.onData((chunk) => {
       const replayStarts = chunk.includes(RESTORE_START);
@@ -675,7 +638,6 @@ export function useXtermTerminal({
     return () => {
       if (copyTimer !== null) clearTimeout(copyTimer);
       if (redrawTimer !== null) clearTimeout(redrawTimer);
-      if (owedSizeTimer !== null) clearTimeout(owedSizeTimer);
       stopAwaitingDrawn();
       delete el.dataset.replaying;
       replaysInFlight.current = 0;

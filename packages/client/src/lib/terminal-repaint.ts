@@ -74,45 +74,97 @@ export function splitRepaints(
   return { parts, held: cut[0] };
 }
 
+interface BufferLine {
+  /** The row it starts at. */
+  row: number;
+  /** Its characters across the rows it wraps onto, as {@link rowInk} reads them. */
+  ink: string;
+}
+
 /**
- * How many rows at the end of the scrollback a repaint is about to write again: the repaint is lined
- * up with the scrollback and the screen below it where the most rows in a run are the same. A run
- * of only a few rows has to reach into the screen, and rows that line up without the scrollback too
- * are no repeat.
+ * The lines from `count` lines above `row` to the bottom of the screen, a line wrapped onto several
+ * rows taken whole so that they compare with what a repaint wrote at another width.
  */
-export function repeatedScrollbackRows(
+function linesFrom(
+  buffer: Terminal["buffer"]["active"],
+  row: number,
+  count: number,
+  end: number,
+): BufferLine[] {
+  const wrapped = (y: number): boolean => buffer.getLine(y)?.isWrapped ?? false;
+  let start = row;
+  while (start > 0 && wrapped(start)) start--;
+  for (let found = 0; start > 0 && found < count; ) {
+    start--;
+    if (!wrapped(start)) found++;
+  }
+  const lines: BufferLine[] = [];
+  for (let y = start; y < end; ) {
+    let ink = "";
+    let next = y;
+    do {
+      ink += rowInk(buffer.getLine(next)?.translateToString(true) ?? "");
+      next++;
+    } while (next < end && wrapped(next));
+    lines.push({ row: y, ink });
+    y = next;
+  }
+  return lines;
+}
+
+/**
+ * How far the top of the screen has to move for a repaint to land on the lines it writes again: back
+ * into the scrollback (positive rows) or, on a terminal taller than the one it was painted for, on into
+ * it (negative). The repaint is lined up with the lines around the top of the screen where the most in
+ * a run are the same, its rows and the terminal's lines compared whole whatever width either was
+ * written at. A run of only a few lines has to reach below the top of the screen, and lines that line
+ * up there already are no repeat. Rows are taken back only from a terminal at least as tall as the
+ * repaint's, which erases all it shows.
+ */
+export function repaintShift(
   term: Pick<Terminal, "buffer" | "rows">,
   repaint: Repaint,
 ): number {
   const buffer = term.buffer.active;
-  if (buffer.type !== "normal" || repaint.erasedRows < term.rows) return 0;
-  const most = Math.min(buffer.baseY, term.rows - 1, repaint.rows.length);
-  const around = Array.from({ length: most + term.rows }, (_, i) =>
-    rowInk(
-      buffer.getLine(buffer.baseY - most + i)?.translateToString(true) ?? "",
-    ),
+  if (buffer.type !== "normal") return 0;
+  const taller = repaint.erasedRows < term.rows;
+  const lines = linesFrom(
+    buffer,
+    buffer.baseY,
+    taller ? 0 : repaint.rows.length,
+    buffer.baseY + term.rows,
   );
-  const runFrom = (k: number): number => {
+  const onScreen = lines.findIndex((line) => line.row >= buffer.baseY);
+  const top = onScreen === -1 ? lines.length : onScreen;
+  const runFrom = (at: number): number => {
     const differs = repaint.rows.findIndex(
-      (row, i) => around[most - k + i] !== row,
+      (row, i) => lines[at + i]?.ink !== row,
     );
     return differs === -1 ? repaint.rows.length : differs;
   };
   const inkedRows = (from: number, to: number): number =>
     new Set(repaint.rows.slice(from, to).filter((row) => row !== "")).size;
-  const unshifted = runFrom(0);
-  let repeated = 0;
+  const unshifted = lines[top]?.row === buffer.baseY ? runFrom(top) : 0;
+  let shift = 0;
   let longest = unshifted;
-  for (let k = unshifted + 1; k <= most; k++) {
-    const run = runFrom(k);
-    if (run <= longest || run < k) continue;
-    const inked = inkedRows(0, k);
-    if (inked === 0 || (inked < ENOUGH_ROWS && inkedRows(k, run) === 0))
+  for (let above = unshifted + 1; !taller && above <= top; above++) {
+    const run = runFrom(top - above);
+    if (run <= longest || run < above) continue;
+    const inked = inkedRows(0, above);
+    if (inked === 0 || (inked < ENOUGH_ROWS && inkedRows(above, run) === 0))
       continue;
     longest = run;
-    repeated = k;
+    shift = buffer.baseY - (lines[top - above]?.row ?? buffer.baseY);
   }
-  return repeated;
+  if (!taller || shift !== 0) return shift;
+  const lowest = buffer.baseY + term.rows - repaint.erasedRows;
+  for (let at = top + 1; (lines[at]?.row ?? lowest + 1) <= lowest; at++) {
+    const run = runFrom(at);
+    if (run <= longest || inkedRows(0, run) < ENOUGH_ROWS) continue;
+    longest = run;
+    shift = buffer.baseY - (lines[at]?.row ?? buffer.baseY);
+  }
+  return shift;
 }
 
 /** Whether the viewer is reading or selecting what taking rows off the scrollback would disturb. */

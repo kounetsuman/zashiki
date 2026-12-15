@@ -2,10 +2,11 @@ import { Terminal } from "@xterm/xterm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createReplayMarkerSplitter,
-  createReplaySizedWriter,
+  createReplayWriter,
   parseReplayMarker,
-} from "./terminal-replay-size.js";
+} from "./terminal-replay.js";
 
+/** A size marker, which a saved history may hold. */
 const SIZE_40x10 = "\x1b]7790;size;40;10\x07";
 const END = "\x1b]7790;end\x07";
 // The bytes pty_host's current_screen_marker_is_the_sequence_the_client_reads writes.
@@ -28,12 +29,8 @@ function lines(term: Terminal): string[] {
   return out.filter((l) => l !== "");
 }
 
-function replay(
-  term: Terminal,
-  chunks: string[],
-  ownSize: () => { cols: number; rows: number } | null,
-): Promise<void> {
-  const writer = createReplaySizedWriter(term, ownSize);
+function replay(term: Terminal, chunks: string[]): Promise<void> {
+  const writer = createReplayWriter(term);
   return Promise.all(
     chunks.map((c) => new Promise<void>((resolve) => writer.write(c, resolve))),
   ).then(() => undefined);
@@ -44,12 +41,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function recordedWriter(
-  term: Terminal,
-  ownSize: () => { cols: number; rows: number } | null,
-) {
+function recordedWriter(term: Terminal) {
   const written: (string | Uint8Array)[] = [];
-  const writer = createReplaySizedWriter(
+  const writer = createReplayWriter(
     Object.assign(Object.create(term) as Terminal, {
       write: (d: string | Uint8Array, cb?: () => void) => {
         written.push(d);
@@ -57,7 +51,6 @@ function recordedWriter(
       },
       resize: (cols: number, rows: number) => term.resize(cols, rows),
     }),
-    ownSize,
   );
   return { writer, written };
 }
@@ -94,11 +87,7 @@ async function until(condition: () => boolean): Promise<void> {
 }
 
 describe("parseReplayMarker", () => {
-  it("reads the sequences the server writes (pty_host size_markers_are_the_sequences_the_client_reads)", () => {
-    expect(parseReplayMarker("size;132;40")).toEqual({
-      kind: "size",
-      size: { cols: 132, rows: 40 },
-    });
+  it("reads the sequences the server writes (pty_host end_marker_is_the_sequence_the_client_reads)", () => {
     expect(parseReplayMarker("end")).toEqual({ kind: "end" });
     expect(parseReplayMarker("end;sess-1")).toEqual({
       kind: "end",
@@ -121,11 +110,8 @@ describe("parseReplayMarker", () => {
     expect(parseReplayMarker("screen;80;24;;YQ==")).toBeNull();
   });
 
-  it("ignores anything else, and sizes no screen could have", () => {
-    expect(parseReplayMarker("size;132")).toBeNull();
-    expect(parseReplayMarker("size;0;0")).toBeNull();
-    expect(parseReplayMarker("size;a;b")).toBeNull();
-    expect(parseReplayMarker("size;60000;60000")).toBeNull();
+  it("ignores anything else, size markers included", () => {
+    expect(parseReplayMarker("size;132;40")).toBeNull();
     expect(parseReplayMarker("other")).toBeNull();
     expect(parseReplayMarker("end;")).toBeNull();
     expect(parseReplayMarker("end;a b")).toBeNull();
@@ -133,14 +119,11 @@ describe("parseReplayMarker", () => {
 });
 
 describe("createReplayMarkerSplitter", () => {
-  const size = { kind: "size", size: { cols: 40, rows: 10 } };
-
-  it("separates markers from the output around them within a restore", () => {
+  it("separates markers from the output around them within a restore, dropping old size markers", () => {
     const split = createReplayMarkerSplitter();
     expect(split(`${RESTORE}a${SIZE_40x10}b${END}c`)).toEqual([
       RESTORE,
       "a",
-      size,
       "b",
       { kind: "end" },
       "c",
@@ -166,8 +149,11 @@ describe("createReplayMarkerSplitter", () => {
   it("holds a marker cut across chunks until the rest arrives", () => {
     const split = createReplayMarkerSplitter();
     expect(split(`${RESTORE}a\x1b]77`)).toEqual([RESTORE, "a"]);
-    expect(split("90;size;40")).toEqual([]);
-    expect(split(";10\x07b")).toEqual([size, "b"]);
+    expect(split("90;end;sess")).toEqual([]);
+    expect(split("-1\x07b")).toEqual([
+      { kind: "end", cockpitTerminalId: "sess-1" },
+      "b",
+    ]);
   });
 
   it("passes other escape sequences through untouched", () => {
@@ -228,55 +214,41 @@ describe("createReplayMarkerSplitter", () => {
   });
 });
 
-describe("createReplaySizedWriter", () => {
-  it("without markers, output written at another width leaves a redrawn row behind", async () => {
+describe("createReplayWriter", () => {
+  it("replays a history at the terminal's own width, leaving out its size markers", async () => {
     const term = new Terminal({ cols: 20, rows: 10 });
-    await replay(term, [RESTORE + REDRAWN_STATUS], () => null);
+    const resize = vi.spyOn(term, "resize");
+    await replay(term, [RESTORE + SIZE_40x10 + REDRAWN_STATUS + END]);
+    expect(resize).not.toHaveBeenCalled();
+    expect([term.cols, term.rows]).toEqual([20, 10]);
     expect(lines(term)).toEqual(["keep", "A".repeat(20), "done"]);
   });
 
-  it("rebuilds output at the width it was written at, as a live terminal showed it", async () => {
-    const term = new Terminal({ cols: 20, rows: 10 });
-    await replay(term, [RESTORE + SIZE_40x10 + REDRAWN_STATUS], () => null);
-    expect(lines(term)).toEqual(["keep", "done"]);
-  });
-
-  it("rebuilds the same way when the marker is split across chunks", async () => {
+  it("replays the same way when an old size marker is split across chunks", async () => {
     const term = new Terminal({ cols: 20, rows: 10 });
     const whole = RESTORE + SIZE_40x10 + REDRAWN_STATUS;
     const cut = RESTORE.length + 9;
-    await replay(term, [whole.slice(0, cut), whole.slice(cut)], () => null);
-    expect(lines(term)).toEqual(["keep", "done"]);
+    await replay(term, [whole.slice(0, cut), whole.slice(cut)]);
+    expect([term.cols, term.rows]).toEqual([20, 10]);
+    expect(lines(term)).toEqual(["keep", "A".repeat(20), "done"]);
   });
 
-  it("returns to the view's own size when the replay ends", async () => {
-    const term = new Terminal({ cols: 20, rows: 10 });
-    await replay(term, [RESTORE + SIZE_40x10 + REDRAWN_STATUS + END], () => ({
-      cols: 25,
-      rows: 12,
-    }));
-    expect([term.cols, term.rows]).toEqual([25, 12]);
-    expect(lines(term)).toEqual(["keep", "done"]);
-  });
-
-  it("reports the end of a replay once its history is written and the view is back at its own size", async () => {
-    const term = new Terminal({ cols: 20, rows: 10 });
+  it("reports the end of a replay once its history is written", async () => {
+    const term = new Terminal({ cols: 40, rows: 10 });
     const seen: string[] = [];
-    const writer = createReplaySizedWriter(
-      term,
-      () => ({ cols: 25, rows: 12 }),
-      () => seen.push(`end at ${term.cols}x${term.rows}: ${lines(term)}`),
+    const writer = createReplayWriter(term, () =>
+      seen.push(`end at ${term.cols}x${term.rows}: ${lines(term)}`),
     );
     await new Promise<void>((resolve) =>
-      writer.write(RESTORE + SIZE_40x10 + REDRAWN_STATUS + END, resolve),
+      writer.write(RESTORE + REDRAWN_STATUS + END, resolve),
     );
-    expect(seen).toEqual(["end at 25x12: keep,done"]);
+    expect(seen).toEqual(["end at 40x10: keep,done"]);
   });
 
   it("reports which Cockpit Terminal the server says it replayed", async () => {
     const term = new Terminal({ cols: 20, rows: 10 });
     const onEnd = vi.fn();
-    const writer = createReplaySizedWriter(term, () => null, onEnd);
+    const writer = createReplayWriter(term, onEnd);
     await new Promise<void>((resolve) =>
       writer.write(`${RESTORE}x\x1b]7790;end;sess-2\x07`, resolve),
     );
@@ -286,9 +258,8 @@ describe("createReplaySizedWriter", () => {
   it("reports the start of a replay once per end, a replay cut off by the next one counting as the same", () => {
     const { term } = manualTerm();
     const onStart = vi.fn();
-    const writer = createReplaySizedWriter(
+    const writer = createReplayWriter(
       term,
-      () => null,
       () => undefined,
       () => undefined,
       onStart,
@@ -303,12 +274,7 @@ describe("createReplaySizedWriter", () => {
   it("hands over a current screen as soon as it arrives, without writing it or waiting for the replay", () => {
     const { term, written } = manualTerm();
     const onScreen = vi.fn();
-    const writer = createReplaySizedWriter(
-      term,
-      () => null,
-      () => undefined,
-      onScreen,
-    );
+    const writer = createReplayWriter(term, () => undefined, onScreen);
     writer.write(`${RESTORE}${SCREEN}`, () => undefined);
     writer.write("history", () => undefined);
     expect(onScreen).toHaveBeenCalledWith(SCREEN_MARKER);
@@ -318,29 +284,20 @@ describe("createReplaySizedWriter", () => {
   it("reports no end for output outside a replay", async () => {
     const term = new Terminal({ cols: 20, rows: 10 });
     const onEnd = vi.fn();
-    const writer = createReplaySizedWriter(term, () => null, onEnd);
+    const writer = createReplayWriter(term, onEnd);
     await new Promise<void>((resolve) => writer.write(`plain${END}`, resolve));
     expect(onEnd).not.toHaveBeenCalled();
   });
 
-  it("stays at the replayed size on the end marker while the view has no size yet", async () => {
-    const term = new Terminal({ cols: 20, rows: 10 });
-    await replay(term, [RESTORE + SIZE_40x10 + END], () => null);
-    expect([term.cols, term.rows]).toEqual([40, 10]);
-  });
-
   it("does not resize for marker bytes a program prints", async () => {
     const term = new Terminal({ cols: 20, rows: 10 });
-    await replay(term, [SIZE_40x10], () => null);
+    await replay(term, [SIZE_40x10]);
     expect([term.cols, term.rows]).toEqual([20, 10]);
   });
 
-  it("keeps writing when the view is resized while a replay waits at a size marker", async () => {
+  it("keeps a replay whole, at the new size, when the view is resized midway", async () => {
     const term = new Terminal({ cols: 20, rows: 10 });
-    const { writer, written } = recordedWriter(term, () => ({
-      cols: 25,
-      rows: 12,
-    }));
+    const { writer, written } = recordedWriter(term);
     const done: number[] = [];
     writer.write(`${RESTORE}a${SIZE_40x10}`, () => done.push(1));
     term.resize(30, 10);
@@ -349,13 +306,13 @@ describe("createReplaySizedWriter", () => {
     await until(() => done.length >= 3);
     expect(done).toEqual([1, 2, 3]);
     expect(lines(term)).toEqual(["abc"]);
-    expect([term.cols, term.rows]).toEqual([25, 12]);
+    expect([term.cols, term.rows]).toEqual([30, 10]);
     expect(written).not.toContain("");
   });
 
   it("keeps writing when the view is resized while a chunk holding no output waits", async () => {
     const term = new Terminal({ cols: 20, rows: 10 });
-    const { writer, written } = recordedWriter(term, () => null);
+    const { writer, written } = recordedWriter(term);
     const done: number[] = [];
     writer.write(`${RESTORE}a\x1b]7790;si`, () => done.push(1));
     writer.write("ze;40;1", () => done.push(2));
@@ -365,13 +322,13 @@ describe("createReplaySizedWriter", () => {
     await until(() => done.length >= 4);
     expect(done).toEqual([1, 2, 3, 4]);
     expect(lines(term)).toEqual(["ab"]);
-    expect([term.cols, term.rows]).toEqual([40, 10]);
+    expect([term.cols, term.rows]).toEqual([30, 10]);
     expect(written).not.toContain("");
   });
 
   it("runs each chunk's done once, even when a resize makes xterm call back written chunks again", async () => {
     const term = new Terminal({ cols: 20, rows: 10 });
-    const writer = createReplaySizedWriter(term, () => null);
+    const writer = createReplayWriter(term);
     const done: number[] = [];
     let now = 0;
     vi.spyOn(performance, "now").mockImplementation(() => (now += 100));
@@ -384,7 +341,7 @@ describe("createReplaySizedWriter", () => {
     expect(done).toEqual([1, 2]);
   });
 
-  /** Output redrawn at `n` sizes in turn, rebuilt as "keep" and "done" once each. */
+  /** Output with a size marker before each redraw, rebuilt as "keep" and "done" once each. */
   const resizedHistory = (n: number): string =>
     Array.from(
       { length: n },
@@ -402,24 +359,15 @@ describe("createReplaySizedWriter", () => {
     return turns;
   };
 
-  it("rebuilds a history of many sizes without waiting on a timer at each", async () => {
-    const term = new Terminal({ cols: 20, rows: 10 });
+  it("never resizes the terminal while it replays a long history holding old size markers", async () => {
+    const term = new Terminal({ cols: 40, rows: 10 });
+    const resize = vi.spyOn(term, "resize");
     const turns = await turnsDuring(() =>
-      replay(term, [RESTORE + resizedHistory(50) + END], () => null),
+      replay(term, [RESTORE + resizedHistory(50) + END]),
     );
+    expect(resize).not.toHaveBeenCalled();
     expect(turns).toBeLessThan(5);
     expect(lines(term)).toEqual(rebuilt(50));
-  });
-
-  it("gives the rest of the app a turn while a history takes long", async () => {
-    const term = new Terminal({ cols: 20, rows: 10 });
-    let now = 0;
-    vi.spyOn(performance, "now").mockImplementation(() => (now += 200));
-    const turns = await turnsDuring(() =>
-      replay(term, [RESTORE + resizedHistory(20) + END], () => null),
-    );
-    expect(turns).toBeGreaterThan(4);
-    expect(lines(term)).toEqual(rebuilt(20));
   });
 
   it("gives the rest of the app a turn amid repaints at one size, too", async () => {
@@ -430,7 +378,7 @@ describe("createReplaySizedWriter", () => {
       `\x1b[H${"\x1b[2K\x1b[1B".repeat(4)}\x1b[Hrow ${i}\r\n\x1b[A`;
     const history = Array.from({ length: 100 }, (_, i) => repaint(i)).join("");
     const turns = await turnsDuring(() =>
-      replay(term, [RESTORE, `${SIZE_40x10}${history}${END}`], () => null),
+      replay(term, [RESTORE, `${history}${END}`]),
     );
     expect(turns).toBeGreaterThan(4);
     expect(lines(term)).toContain("row 99");
@@ -438,7 +386,7 @@ describe("createReplaySizedWriter", () => {
 
   it("writes nothing twice when a replay goes on while xterm is midway through its writes", async () => {
     const term = new Terminal({ cols: 40, rows: 10 });
-    const writer = createReplaySizedWriter(term, () => null);
+    const writer = createReplayWriter(term);
     await new Promise<void>((resolve) => writer.write(RESTORE, resolve));
     await new Promise((resolve) => setTimeout(resolve, 0));
     let now = 0;
@@ -458,7 +406,7 @@ describe("createReplaySizedWriter", () => {
   it("keeps writing after a chunk's done throws, and reports the failure outside xterm", async () => {
     const errors = catchReportedErrors();
     const term = new Terminal({ cols: 20, rows: 10 });
-    const writer = createReplaySizedWriter(term, () => null);
+    const writer = createReplayWriter(term);
     const done: number[] = [];
     writer.write("a", () => {
       throw new Error("done failed");
@@ -472,34 +420,26 @@ describe("createReplaySizedWriter", () => {
     expect(errors).toEqual([new Error("done failed")]);
   });
 
-  it("keeps writing after the done of a chunk ending at a marker throws, or the resize does", async () => {
+  it("keeps writing after the done of a chunk ending a replay throws, or what the end runs does", async () => {
     const errors = catchReportedErrors();
     const term = new Terminal({ cols: 20, rows: 10 });
-    const { writer } = recordedWriter(
-      Object.assign(term, {
-        resize: () => {
-          throw new Error("resize failed");
-        },
-      }),
-      () => null,
-    );
+    const writer = createReplayWriter(term, () => {
+      throw new Error("end failed");
+    });
     const done: number[] = [];
-    writer.write(`${RESTORE}a${SIZE_40x10}`, () => {
+    writer.write(`${RESTORE}a${END}`, () => {
       throw new Error("done failed");
     });
     writer.write("b", () => done.push(2));
     await until(() => done.length >= 1);
     expect(done).toEqual([2]);
     expect(lines(term)).toEqual(["ab"]);
-    expect(errors).toEqual([
-      new Error("resize failed"),
-      new Error("done failed"),
-    ]);
+    expect(errors).toEqual([new Error("end failed"), new Error("done failed")]);
   });
 
   it("runs done once when it writes again from inside itself", async () => {
     const { term, callBack } = manualTerm();
-    const writer = createReplaySizedWriter(term, () => null);
+    const writer = createReplayWriter(term);
     const done: string[] = [];
     writer.write("a", () => {
       done.push("a");
@@ -513,7 +453,7 @@ describe("createReplaySizedWriter", () => {
 
   it("does not hold back later output behind a chunk holding no output", async () => {
     const { term, written, callBack } = manualTerm();
-    const writer = createReplaySizedWriter(term, () => null);
+    const writer = createReplayWriter(term);
     const done: number[] = [];
     writer.write("a", () => done.push(1));
     writer.write("", () => done.push(2));
@@ -534,7 +474,7 @@ describe("createReplaySizedWriter", () => {
       },
       resize: () => undefined,
     } as unknown as Terminal;
-    const writer = createReplaySizedWriter(term, () => null);
+    const writer = createReplayWriter(term);
     let done = 0;
     writer.write("one", () => done++);
     writer.write("two", () => done++);
@@ -542,7 +482,7 @@ describe("createReplaySizedWriter", () => {
     expect(done).toBe(2);
   });
 
-  it("leaves the terminal alone once disposed, even with a resize pending", async () => {
+  it("leaves the terminal alone once disposed, even with the end of a replay pending", async () => {
     const calls: string[] = [];
     const term = {
       write: (d: string, cb?: () => void) => {
@@ -553,8 +493,8 @@ describe("createReplaySizedWriter", () => {
         calls.push(`resize:${cols}x${rows}`);
       },
     } as unknown as Terminal;
-    const writer = createReplaySizedWriter(term, () => null);
-    writer.write(`${RESTORE}a${SIZE_40x10}b`, () => undefined);
+    const writer = createReplayWriter(term);
+    writer.write(`${RESTORE}a${END}b`, () => undefined);
     writer.dispose();
     writer.write("c", () => undefined);
     await Promise.resolve();

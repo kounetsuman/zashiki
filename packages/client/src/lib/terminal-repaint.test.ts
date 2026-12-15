@@ -1,10 +1,7 @@
 import { Terminal } from "@xterm/xterm";
 import { describe, expect, it, vi } from "vitest";
 import { splitRepaints } from "./terminal-repaint.js";
-import {
-  createReplaySizedWriter,
-  RESTORE_START,
-} from "./terminal-replay-size.js";
+import { createReplayWriter, RESTORE_START } from "./terminal-replay.js";
 
 const ROWS = 10;
 const ERASE = `\x1b[H${"\x1b[2K\x1b[1B".repeat(ROWS)}\x1b[H`;
@@ -30,11 +27,28 @@ function terminal() {
     scrollback: 100,
     allowProposedApi: true,
   });
-  const writer = createReplaySizedWriter(term, () => null);
+  const writer = createReplayWriter(term);
   const write = (chunk: string): Promise<void> =>
     new Promise((resolve) => writer.write(chunk, resolve));
   return { term, write, writer };
 }
+
+/** The buffer's lines, each wrapped row joined to the one it continues, without trailing blank lines. */
+function logicalLines(term: Terminal): string[] {
+  const buffer = term.buffer.active;
+  const out: string[] = [];
+  for (let y = 0; y < buffer.length; y++) {
+    const line = buffer.getLine(y);
+    const text = line?.translateToString(true) ?? "";
+    if (line?.isWrapped && out.length > 0) out[out.length - 1] += text;
+    else out.push(text);
+  }
+  while (out.at(-1) === "") out.pop();
+  return out;
+}
+
+const count = (all: string[], one: string): number =>
+  all.filter((line) => line === one).length;
 
 /** 25 rows written, then the last 4 erased as a UI that has become shorter: rows 16-21 and 4 blank. */
 const SHRUNK = `${rows(1, 25).join("\r\n")}\r\x1b[3A\x1b[J`;
@@ -74,6 +88,61 @@ describe("a whole-screen repaint", () => {
     const erase = `\x1b[H${"\x1b[2K\x1b[1B".repeat(6)}\x1b[H`;
     await write(`${erase}${rows(18, 23).join("\r\r\n")}\x1b[1A`);
     expect(lines(term)).toEqual(rows(1, 23));
+  });
+
+  it("shows its rows once when replayed on a taller terminal than it was painted for", async () => {
+    const term = new Terminal({
+      cols: 40,
+      rows: ROWS * 2,
+      scrollback: 100,
+      allowProposedApi: true,
+    });
+    const writer = createReplayWriter(term);
+    const write = (chunk: string): Promise<void> =>
+      new Promise((resolve) => writer.write(chunk, resolve));
+    await write(
+      `${RESTORE_START}${SHRUNK}${repaint(rows(12, 21))}\x1b]7790;end\x07`,
+    );
+    const shown = logicalLines(term);
+    for (const line of rows(1, 21)) expect(count(shown, line)).toBe(1);
+  });
+
+  it("keeps the rows below what it erases on a taller terminal whose top line wraps across the screen's top", async () => {
+    const term = new Terminal({
+      cols: 20,
+      rows: ROWS * 2,
+      scrollback: 100,
+      allowProposedApi: true,
+    });
+    const writer = createReplayWriter(term);
+    const write = (chunk: string): Promise<void> =>
+      new Promise((resolve) => writer.write(chunk, resolve));
+    const wrapping = `wrapping ${"x".repeat(20)}`;
+    const after = Array.from({ length: 18 }, (_, i) => `after ${i + 1}`);
+    await write([...rows(1, 5), wrapping, ...after, "tail"].join("\r\n"));
+    const { baseY } = term.buffer.active;
+    expect(term.buffer.active.getLine(baseY)?.isWrapped).toBe(true);
+    await write(repaint([wrapping, ...after.slice(0, 3)]));
+    expect(logicalLines(term)).toContain("tail");
+  });
+
+  it("shows its rows once when replayed narrower than it was painted at", async () => {
+    const long = (from: number, to: number): string[] =>
+      rows(from, to).map((line) => `${line} ${"x".repeat(24)}`);
+    const term = new Terminal({
+      cols: 20,
+      rows: ROWS,
+      scrollback: 100,
+      allowProposedApi: true,
+    });
+    const writer = createReplayWriter(term);
+    const write = (chunk: string): Promise<void> =>
+      new Promise((resolve) => writer.write(chunk, resolve));
+    await write(
+      `${RESTORE_START}${long(1, 25).join("\r\n")}\r\x1b[3A\x1b[J${repaint(long(12, 21))}\x1b]7790;end\x07`,
+    );
+    const shown = logicalLines(term);
+    for (const line of long(1, 21)) expect(count(shown, line)).toBe(1);
   });
 
   it("keeps the history when it paints the same screen", async () => {
@@ -123,6 +192,73 @@ describe("a whole-screen repaint", () => {
     expect(lines(term).at(-1)).toBe("bottom");
   });
 
+  it("takes no rows back, and loses no output, once the view is resized after they were counted", async () => {
+    for (const size of [
+      { cols: 40, rows: ROWS + 3 },
+      { cols: 40, rows: ROWS - 3 },
+      { cols: 40, rows: 4 },
+      { cols: 20, rows: 5 },
+    ]) {
+      const term = new Terminal({
+        cols: 40,
+        rows: ROWS,
+        scrollback: 100,
+        allowProposedApi: true,
+      });
+      const resize = vi.spyOn(term, "resize");
+      const writer = createReplayWriter(term, undefined, undefined, undefined, {
+        pullBack: (run) => {
+          term.resize(size.cols, size.rows);
+          run();
+        },
+      });
+      const write = (chunk: string): Promise<void> =>
+        new Promise((resolve) => writer.write(chunk, resolve));
+      await write(SHRUNK);
+      await write(repaint(rows(12, 21)));
+      expect(resize).toHaveBeenCalledTimes(1);
+      const shown = lines(term);
+      for (const line of rows(1, 21)) expect(shown).toContain(line);
+    }
+  });
+
+  it("stops taking rows back in steps once the live terminal is being read", async () => {
+    const long = (from: number, to: number): string[] =>
+      rows(from, to).map((line) => `${line} ${"x".repeat(24)}`);
+    for (const startReading of [
+      (term: Terminal) => term.scrollLines(-3),
+      (term: Terminal) => {
+        vi.spyOn(term, "hasSelection").mockReturnValue(true);
+      },
+    ]) {
+      const term = new Terminal({
+        cols: 20,
+        rows: ROWS,
+        scrollback: 100,
+        allowProposedApi: true,
+      });
+      const resize = vi.spyOn(term, "resize");
+      let steps = 0;
+      const seen: number[] = [];
+      const writer = createReplayWriter(term, undefined, undefined, undefined, {
+        pullBack: (run) => {
+          steps += 1;
+          if (steps === 2) seen.push(term.buffer.active.viewportY);
+          run();
+          if (steps === 1) startReading(term);
+          else seen.push(term.buffer.active.viewportY);
+        },
+      });
+      const write = (chunk: string): Promise<void> =>
+        new Promise((resolve) => writer.write(chunk, resolve));
+      await write(`${long(1, 25).join("\r\n")}\r\x1b[3A\x1b[J`);
+      await write(repaint(long(12, 21)));
+      expect(steps).toBeGreaterThanOrEqual(2);
+      expect(resize).toHaveBeenCalledTimes(2);
+      expect(seen[1]).toBe(seen[0]);
+    }
+  });
+
   it("leaves the view and the selection alone while the history is being read", async () => {
     const reading = terminal();
     await reading.write(SHRUNK);
@@ -157,11 +293,7 @@ describe("a whole-screen repaint", () => {
   it("runs the done of a chunk held back before the end of the replay it is in", async () => {
     const term = new Terminal({ cols: 40, rows: ROWS, allowProposedApi: true });
     const order: string[] = [];
-    const writer = createReplaySizedWriter(
-      term,
-      () => null,
-      () => order.push("replay end"),
-    );
+    const writer = createReplayWriter(term, () => order.push("replay end"));
     await new Promise<void>((resolve) => {
       writer.write(`${RESTORE_START}${ERASE}row`, () => order.push("held"));
       writer.write("\x1b]7790;end\x07", () => {

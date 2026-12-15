@@ -55,8 +55,8 @@ describe("TerminalOpenLog", () => {
     log.received(100, true);
     log.received(50, false);
     expect(inputHandler.parse(30)).toBe("parsed");
-    log.resize(() => pass(7));
-    log.resize(() => pass(3));
+    log.pullBack(() => pass(7));
+    log.pullBack(() => pass(3));
     log.pullBack(() => pass(2));
     log.replayEnded();
     log.received(999, false);
@@ -77,12 +77,12 @@ describe("TerminalOpenLog", () => {
         cause: "switch",
         keptLive: false,
         replayChars: 150,
-        sizeChanges: 3,
-        pullBacks: 1,
+        sizeChanges: 0,
+        pullBacks: 3,
         rows: 42,
         firstByteMs: 20,
         parseMs: 30,
-        resizeMs: 12,
+        resizeMs: 0,
         blockedMs: 0,
         settleMs: 40,
         drawMs: 15,
