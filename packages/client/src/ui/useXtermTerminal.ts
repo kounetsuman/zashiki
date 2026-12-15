@@ -51,7 +51,6 @@ import {
 import {
   type OpeningCause,
   TerminalOpenLog,
-  takeSwitchTime,
 } from "../lib/terminal-open-log.js";
 import {
   createReplaySizedWriter,
@@ -533,7 +532,7 @@ export function useXtermTerminal({
         replaysInFlight.current === 0 &&
         replayedCockpitTerminalId.current === shown &&
         !openLog.isMeasuring();
-      if (drawnLive) beginUnasked("switch", takeSwitchTime(shown), true);
+      if (drawnLive) beginUnasked("switch", performance.now(), true);
       const fitOnDraw = term.onRender(() => {
         fitOnDraw.dispose();
         if (drawnLive) openLog.end("shown");

@@ -3,10 +3,8 @@ import type { Terminal } from "@xterm/xterm";
 import { logEntrySchema, type TerminalOpenEntry } from "@zashiki/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  noteSwitch,
   type Opening,
   TerminalOpenLog,
-  takeSwitchTime,
   watchBlocked,
 } from "./terminal-open-log.js";
 
@@ -168,31 +166,5 @@ describe("watchBlocked", () => {
     time = 999;
     vi.advanceTimersByTime(100);
     expect(watched.blockedMs()).toBe(100);
-  });
-});
-
-describe("takeSwitchTime", () => {
-  it("is now when the switch was measured as an opening already", () => {
-    noteSwitch("@1");
-    setup().log.begin(opening());
-    vi.advanceTimersByTime(4000);
-    expect(takeSwitchTime("@1")).toBe(performance.now());
-  });
-
-  it("is when the switch was noted, once", () => {
-    vi.setSystemTime(0);
-    noteSwitch("@1");
-    const noted = performance.now();
-    vi.advanceTimersByTime(30);
-    expect(takeSwitchTime("@1")).toBe(noted);
-    expect(takeSwitchTime("@1")).toBe(performance.now());
-  });
-
-  it("is now for another terminal, or long after", () => {
-    noteSwitch("@1");
-    vi.advanceTimersByTime(30);
-    expect(takeSwitchTime("@2")).toBe(performance.now());
-    vi.advanceTimersByTime(6000);
-    expect(takeSwitchTime("@1")).toBe(performance.now());
   });
 });

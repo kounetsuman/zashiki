@@ -118,8 +118,6 @@ export class TerminalOpenLog {
 
   begin(opening: Opening, { keptLive = false } = {}): void {
     this.end("left");
-    if (lastSwitch?.cockpitTerminalId === opening.cockpitTerminalId)
-      lastSwitch = null;
     if (finished.has(opening)) return;
     this.measuring = {
       opening,
@@ -216,22 +214,4 @@ export class TerminalOpenLog {
     this.measuring = null;
     this.restoreParser();
   }
-}
-
-/** How long a switch may take to reach the view that shows it. */
-const SWITCH_NOTED_FOR_MS = 5000;
-let lastSwitch: { cockpitTerminalId: string; at: number } | null = null;
-
-/** Notes when a switch was asked for, for a terminal shown without asking the server. */
-export function noteSwitch(cockpitTerminalId: string): void {
-  lastSwitch = { cockpitTerminalId, at: performance.now() };
-}
-
-/** When the switch to `cockpitTerminalId` was asked for, or now when none was noted. Taken once. */
-export function takeSwitchTime(cockpitTerminalId: string): number {
-  const now = performance.now();
-  const noted = lastSwitch;
-  if (noted?.cockpitTerminalId !== cockpitTerminalId) return now;
-  lastSwitch = null;
-  return now - noted.at < SWITCH_NOTED_FOR_MS ? noted.at : now;
 }
