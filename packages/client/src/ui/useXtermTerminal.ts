@@ -576,7 +576,6 @@ export function useXtermTerminal({
     };
     const writeOutput = createReplaySizedWriter(
       term,
-      () => (started ? { cols: lastCols, rows: lastRows } : null),
       onReplayEnd,
       (screen) => {
         hideReplay();
@@ -588,10 +587,7 @@ export function useXtermTerminal({
       () => {
         replaysInFlight.current += 1;
       },
-      {
-        resize: (run) => openLog.resize(run),
-        pullBack: (run) => openLog.pullBack(run),
-      },
+      { pullBack: (run) => openLog.pullBack(run) },
     );
     const offData = session.onData((chunk) => {
       const replayStarts = chunk.includes(RESTORE_START);

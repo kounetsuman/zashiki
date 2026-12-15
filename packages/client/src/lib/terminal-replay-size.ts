@@ -12,7 +12,7 @@ import {
 
 /** What the server opens every restore with (`RESTORE_CLEAR_PREFIX` in term_attach_pty.rs). */
 export const RESTORE_START = "\x1b[?1049l\x1b[H\x1b[2J\x1b[3J";
-/** zashiki's own OSC, which the server writes into a terminal's replayed history. */
+/** zashiki's own OSC, which the server writes into a terminal's replay. */
 const MARKER_START = "\x1b]7790;";
 const MARKER_END = "\x07";
 /** Longer than any marker; an OSC 7790 running past this is output, not a marker. */
@@ -31,7 +31,6 @@ const MAX_REPLAY_COLS = 2000;
 export const MAX_REPLAY_ROWS = 1000;
 
 export type ReplayMarker =
-  | { kind: "size"; size: TerminalSize }
   | { kind: "end"; cockpitTerminalId?: string }
   | CurrentScreenMarker;
 
@@ -44,7 +43,7 @@ export interface CurrentScreenMarker {
   contents: string;
 }
 
-function replaySize(cols: string, rows: string): TerminalSize | null {
+function screenSize(cols: string, rows: string): TerminalSize | null {
   const size = { cols: Number(cols), rows: Number(rows) };
   const usable =
     isUsableTerminalSize(size) &&
@@ -72,15 +71,12 @@ export function parseReplayMarker(data: string): ReplayMarker | null {
   if (screen) {
     const [, cols = "", rows = "", cockpitTerminalId = "", encoded = ""] =
       screen;
-    const size = replaySize(cols, rows);
+    const size = screenSize(cols, rows);
     const contents = decodeBase64(encoded);
     if (!size || contents === null) return null;
     return { kind: "screen", cockpitTerminalId, size, contents };
   }
-  const match = /^size;(\d+);(\d+)$/.exec(data);
-  if (!match) return null;
-  const size = replaySize(match[1] ?? "", match[2] ?? "");
-  return size ? { kind: "size", size } : null;
+  return null;
 }
 
 /** Where the start of a marker may be cut off at the end of `text` (-1 if nowhere). */
@@ -98,7 +94,8 @@ function cutMarkerStart(text: string): number {
 /**
  * Splits output into text and replay markers. Markers are read only within a restore — from the
  * server's restore prefix to its end marker — so a program printing the same bytes changes nothing.
- * A marker cut across two chunks is held back until the rest arrives.
+ * A marker cut across two chunks is held back until the rest arrives. One it cannot read, such as the
+ * size markers older versions wrote into a history, is dropped.
  */
 export function createReplayMarkerSplitter(): (
   chunk: string,
@@ -182,10 +179,10 @@ export function createReplayMarkerSplitter(): (
 
 type Write = { text: string; done?: () => void };
 /**
- * Waits for every write before it to call back, then runs `run` (if any) and `done`. A `run` that
- * leaves xterm's size alone is `prompt`: it runs inside that callback, so xterm goes on with what is
- * written next without waiting for another timer. A `replayed` one has xterm parse the writes before
- * it at once.
+ * Waits for every write before it to call back, then runs `run` (if any) and `done`. A `prompt` one
+ * runs inside that callback, so xterm goes on with what is written next without waiting for another
+ * timer; any other waits for the callback to return, as xterm re-parses the chunk it is in the middle
+ * of when resized from inside it. A `replayed` one has xterm parse the writes before it at once.
  */
 type Barrier = {
   run?: () => void;
@@ -207,8 +204,6 @@ function once(fn: () => void): () => void {
 
 /** Watches what a writer does to `term`, to measure it. */
 export interface ReplayObserver {
-  /** Runs `run`, which resizes it. */
-  resize?(run: () => void): void;
   /** Runs `run`, which takes rows a repaint repeats out of the scrollback. */
   pullBack?(run: () => void): void;
 }
@@ -230,16 +225,12 @@ function runAll(...fns: (() => void)[]): void {
 }
 
 /**
- * Writes output to `term`, rebuilding a replayed history at the sizes its output was written at and
- * returning to the view's own size (`ownSize`) when the replay ends. Claude Code redraws by moving the
- * cursor up as many rows as its output wrapped to; replayed at another width, those moves land on the
- * wrong rows and leave lines behind twice. Only `term` is resized: the PTY keeps the view's size.
+ * Writes output to `term`, a replayed history included, at the terminal's own size.
  *
- * xterm re-parses the chunk it is in the middle of when resized, so a resize waits until every write
- * before it has called back and the write has returned. `done` runs once the whole chunk is written.
- * Nothing empty is ever written: xterm's resize drops an empty write and everything queued after it.
- * After `dispose`, nothing more reaches `term`. `onReplayEnd` runs once a replayed history is fully
- * written and the view is back at its own size, with the Cockpit Terminal the server says it replayed.
+ * `done` runs once the whole chunk is written. Nothing empty is ever written: xterm's resize drops an
+ * empty write and everything queued after it. After `dispose`, nothing more reaches `term`.
+ * `onReplayEnd` runs once a replayed history is fully written, with the Cockpit Terminal the server
+ * says it replayed.
  * Rows a whole-screen repaint writes again are first taken out of the scrollback, except from a live
  * terminal being read or selected from: a replay takes those out later.
  * `onCurrentScreen` gets a terminal's current screen as soon as it arrives, ahead of what is queued.
@@ -251,7 +242,6 @@ export function createReplaySizedWriter(
     Terminal,
     "buffer" | "cols" | "hasSelection" | "resize" | "rows" | "write"
   >,
-  ownSize: () => TerminalSize | null,
   onReplayEnd: (cockpitTerminalId?: string) => void = () => undefined,
   onCurrentScreen: (screen: CurrentScreenMarker) => void = () => undefined,
   onReplayStart: () => void = () => undefined,
@@ -271,14 +261,6 @@ export function createReplaySizedWriter(
   let held = "";
   const heldDones: (() => void)[] = [];
   let heldTimer: ReturnType<typeof setTimeout> | null = null;
-
-  const applyMarker = (
-    marker: Exclude<ReplayMarker, CurrentScreenMarker>,
-  ): void =>
-    runAll(
-      () => resize(marker),
-      () => marker.kind === "end" && onReplayEnd(marker.cockpitTerminalId),
-    );
 
   const takeBackRepeatedRows = (repaint: Repaint, replayed: boolean): void => {
     if (!replayed && isBeingRead(term)) return;
@@ -346,14 +328,6 @@ export function createReplaySizedWriter(
     else if (done) steps.push({ done });
     pending.push(...steps);
     run();
-  };
-
-  const resize = (marker: Exclude<ReplayMarker, CurrentScreenMarker>): void => {
-    const size = marker.kind === "end" ? ownSize() : marker.size;
-    if (!size) return;
-    const run = (): void => term.resize(size.cols, size.rows);
-    if (observer.resize) observer.resize(run);
-    else run();
   };
 
   const sliceSpent = (): boolean =>
@@ -444,11 +418,10 @@ export function createReplaySizedWriter(
         } else if (part.kind === "screen") runAll(() => onCurrentScreen(part));
         else {
           steps.push(...outputSteps("", true));
-          if (part.kind === "end") {
-            replaying = false;
-            endAwaited = false;
-          }
-          steps.push({ run: () => applyMarker(part), replayed: true });
+          replaying = false;
+          endAwaited = false;
+          const replayed = part.cockpitTerminalId;
+          steps.push({ run: () => onReplayEnd(replayed), replayed: true });
         }
       }
       enqueue(steps, done);

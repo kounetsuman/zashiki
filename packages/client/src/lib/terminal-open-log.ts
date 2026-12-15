@@ -141,7 +141,7 @@ export class TerminalOpenLog {
       m.replayChars += chars;
   }
 
-  resize(run: () => void): void {
+  private resize(run: () => void): void {
     const m = this.measuring;
     if (!m) {
       run();

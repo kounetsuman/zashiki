@@ -1591,24 +1591,18 @@ describe("TerminalView", () => {
         expect(t.shown()).toBe(false);
       });
 
-      it("keeps the size it is replayed at when the same terminal is selected again", async () => {
-        const f = fakeSession();
-        fitTarget = { cols: 80, rows: 24 };
-        const view = (nonce: number) => (
-          <TerminalView
-            session={f.session}
-            cockpitTerminalId="a"
-            resizeNonce={nonce}
-          />
-        );
-        const { rerender } = render(view(0));
+      it("never resizes the terminal for a size marker an older version wrote into the history", async () => {
+        const t = await replaying();
+        const before = t.term.resizeCount;
         await act(async () => {
-          f.emitData(`${currentScreen("a", "a$")}\x1b]7790;size;60;20\x07old`);
+          t.f.emitData(`\x1b]7790;size;60;20\x07old`);
         });
-        const term = MockTerminal.instances[0];
-        expect([term?.cols, term?.rows]).toEqual([60, 20]);
-        rerender(view(1));
-        expect([term?.cols, term?.rows]).toEqual([60, 20]);
+        await finish(t);
+        expect(t.term.resizeCount).toBe(before);
+        expect([t.term.cols, t.term.rows]).toEqual([80, 24]);
+        const written = t.term.written.join("");
+        expect(written).toContain("historyold");
+        expect(written).not.toContain("7790");
       });
 
       it("covers it when the terminal comes into view meanwhile, timing the wait from then", async () => {

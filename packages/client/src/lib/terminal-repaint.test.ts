@@ -30,7 +30,7 @@ function terminal() {
     scrollback: 100,
     allowProposedApi: true,
   });
-  const writer = createReplaySizedWriter(term, () => null);
+  const writer = createReplaySizedWriter(term);
   const write = (chunk: string): Promise<void> =>
     new Promise((resolve) => writer.write(chunk, resolve));
   return { term, write, writer };
@@ -157,10 +157,8 @@ describe("a whole-screen repaint", () => {
   it("runs the done of a chunk held back before the end of the replay it is in", async () => {
     const term = new Terminal({ cols: 40, rows: ROWS, allowProposedApi: true });
     const order: string[] = [];
-    const writer = createReplaySizedWriter(
-      term,
-      () => null,
-      () => order.push("replay end"),
+    const writer = createReplaySizedWriter(term, () =>
+      order.push("replay end"),
     );
     await new Promise<void>((resolve) => {
       writer.write(`${RESTORE_START}${ERASE}row`, () => order.push("held"));
