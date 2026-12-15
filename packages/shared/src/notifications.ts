@@ -49,6 +49,8 @@ export const notificationSchema = z.object({
    * target Cockpit Terminal becomes active.
    */
   cockpitTerminalId: z.string().min(1).optional(),
+  /** The session's title when an ACTIVITY entry was recorded, which outlives the terminal. */
+  sessionTitle: z.string().optional(),
   /** The session event behind an ACTIVITY entry, so the client can draw its icon and status color. */
   notifyKind: notifyKindSchema.optional(),
 });
@@ -145,6 +147,7 @@ export function notifyNotification(
   cockpitTerminalId: string,
   windowTitle: string,
   createdAt: number,
+  sessionTitle?: string,
 ): Notification {
   return {
     id,
@@ -155,6 +158,7 @@ export function notifyNotification(
     sticky: false,
     dismissible: true,
     cockpitTerminalId,
+    ...(sessionTitle === undefined ? {} : { sessionTitle }),
     notifyKind: kind,
   };
 }

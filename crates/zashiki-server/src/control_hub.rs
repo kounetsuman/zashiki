@@ -50,6 +50,16 @@ struct HubState {
     account_limits: Option<UsageLimits>,
 }
 
+impl HubState {
+    fn session_title(&self, cockpit_terminal_id: &str) -> Option<String> {
+        self.snapshot
+            .sessions
+            .iter()
+            .find(|s| s.cockpit_terminal_id == cockpit_terminal_id)
+            .and_then(|s| s.title.clone())
+    }
+}
+
 /// Epoch-ms slack that absorbs tiny reset-time jitter between sessions reporting the same window, so
 /// only a genuine window rollover (hours/days later) counts as a newer window.
 const RESET_EPSILON_MS: u64 = 5 * 60 * 1000;
@@ -783,20 +793,22 @@ impl ControlHub {
     pub fn record_activity(
         &self,
         id: String,
-        kind: crate::protocol::NotifyKind,
-        cockpit_terminal_id: String,
-        window_title: &str,
+        event: &NotifyEvent,
         now_ms: u64,
     ) {
         let items = {
             let mut state = self.inner.write().unwrap();
             let created = now_ms.max(state.last_notification_at + 1);
             state.last_notification_at = created;
+            let session_title = Some(event.session_title.clone())
+                .filter(|title| !title.is_empty())
+                .or_else(|| state.session_title(&event.cockpit_terminal_id));
             let n = crate::notifications::notify_notification(
                 id,
-                kind,
-                cockpit_terminal_id,
-                window_title,
+                event.kind,
+                event.cockpit_terminal_id.clone(),
+                &event.name,
+                session_title,
                 created,
             );
             let next = crate::notifications::append_notification(
@@ -906,6 +918,7 @@ impl ControlHub {
             state.last_notification_at = created;
             let mut n = crate::notifications::error_notification(id, code, message, created);
             n.cockpit_terminal_id = Some(cockpit_terminal_id.to_string());
+            n.session_title = state.session_title(cockpit_terminal_id);
             let next = crate::notifications::append_notification(
                 &state.notifications,
                 n,
@@ -1541,9 +1554,7 @@ mod tests {
         hub.set_notifications_store(path.clone());
         hub.record_activity(
             "id1".to_string(),
-            crate::protocol::NotifyKind::Done,
-            "@1".to_string(),
-            "repo",
+            &activity_event(crate::protocol::NotifyKind::Done, "repo"),
             1000,
         );
         // The list is written to disk on the mutation...
@@ -1592,8 +1603,8 @@ mod tests {
         let hub = ControlHub::new(ConfigView::default(), vec![], snapshot_with("@1"));
         let mut rx = hub.subscribe();
         // Even with the same now_ms, createdAt is kept monotonically increasing so occurrence order is preserved (newest-first, so the second entry is at the head).
-        hub.record_activity("id1".to_string(), crate::protocol::NotifyKind::Waiting, "@1".to_string(), "repo-a", 1000);
-        hub.record_activity("id2".to_string(), crate::protocol::NotifyKind::Done, "@1".to_string(), "repo-a", 1000);
+        hub.record_activity("id1".to_string(), &activity_event(crate::protocol::NotifyKind::Waiting, "repo-a"), 1000);
+        hub.record_activity("id2".to_string(), &activity_event(crate::protocol::NotifyKind::Done, "repo-a"), 1000);
         let _first = next_notifications(&mut rx).await;
         let second = next_notifications(&mut rx).await;
         assert_eq!(second.len(), 2);
@@ -1601,6 +1612,7 @@ mod tests {
         assert_eq!(second[0].created_at, 1001);
         assert_eq!(second[1].created_at, 1000);
         assert_eq!(second[0].title, "完了 repo-a");
+        assert_eq!(second[0].session_title.as_deref(), Some("Fix the login form"));
         assert_eq!(second[0].cockpit_terminal_id.as_deref(), Some("@1"));
     }
 
@@ -1635,11 +1647,27 @@ mod tests {
         assert_eq!(items[0].toast, Some(false));
     }
 
+    #[test]
+    fn activity_entries_fall_back_to_the_last_known_session_title() {
+        let mut snapshot = snapshot_with("@1");
+        snapshot.sessions[0].title = Some("Known title".to_string());
+        let hub = ControlHub::new(ConfigView::default(), vec![], snapshot);
+        let untitled = NotifyEvent {
+            session_title: String::new(),
+            ..activity_event(crate::protocol::NotifyKind::Done, "repo")
+        };
+        hub.record_activity("a".to_string(), &untitled, 1);
+        hub.record_terminal_error("e".to_string(), "restart_failed", "body", "@1", 2);
+        let recorded = hub.inner.read().unwrap().notifications.clone();
+        assert_eq!(recorded.len(), 2);
+        assert!(recorded.iter().all(|n| n.session_title.as_deref() == Some("Known title")));
+    }
+
     #[tokio::test]
     async fn record_error_shares_monotonic_clock_with_activity() {
         let hub = ControlHub::new(ConfigView::default(), vec![], snapshot_with("@1"));
         let mut rx = hub.subscribe();
-        hub.record_activity("a".to_string(), crate::protocol::NotifyKind::Waiting, "@1".to_string(), "repo", 1000);
+        hub.record_activity("a".to_string(), &activity_event(crate::protocol::NotifyKind::Waiting, "repo"), 1000);
         hub.record_error("e".to_string(), "internal", "boom", 1000);
         let _first = next_notifications(&mut rx).await;
         let second = next_notifications(&mut rx).await;
@@ -1706,6 +1734,15 @@ mod tests {
         let sink = log.clone();
         hub.set_notifier(NotifyMode::Both, Arc::new(move |n| sink.lock().unwrap().push(n)));
         (hub, log)
+    }
+
+    fn activity_event(kind: crate::protocol::NotifyKind, name: &str) -> NotifyEvent {
+        NotifyEvent {
+            kind,
+            cockpit_terminal_id: "@1".to_string(),
+            name: name.to_string(),
+            session_title: "Fix the login form".to_string(),
+        }
     }
 
     fn subagent_start_event() -> NotifyEvent {

@@ -21,6 +21,7 @@ pub fn error_notification(id: String, code: &str, message: &str, created_at: u64
         dismissible: true,
         toast: Some(false),
         cockpit_terminal_id: None,
+        session_title: None,
         notify_kind: None,
     }
 }
@@ -43,6 +44,7 @@ pub fn warn_notification(
         dismissible: true,
         toast: None,
         cockpit_terminal_id: None,
+        session_title: None,
         notify_kind: None,
     }
 }
@@ -56,6 +58,7 @@ pub fn notify_notification(
     kind: NotifyKind,
     cockpit_terminal_id: String,
     window_title: &str,
+    session_title: Option<String>,
     created_at: u64,
 ) -> Notification {
     let label = match kind {
@@ -80,6 +83,7 @@ pub fn notify_notification(
         dismissible: true,
         toast: Some(false),
         cockpit_terminal_id: Some(cockpit_terminal_id),
+        session_title,
         notify_kind: Some(kind),
     }
 }
@@ -116,6 +120,7 @@ pub fn pty_exhaustion_notification(created_at: u64) -> Notification {
         // Panel only, to avoid double-toasting with the ErrorDialog (same policy as error_notification).
         toast: Some(false),
         cockpit_terminal_id: None,
+        session_title: None,
         notify_kind: None,
     }
 }
@@ -142,6 +147,7 @@ pub fn scrollback_pressure_notification(used_bytes: usize, created_at: u64) -> N
         dismissible: true,
         toast: Some(true),
         cockpit_terminal_id: None,
+        session_title: None,
         notify_kind: None,
     }
 }
@@ -169,6 +175,7 @@ pub fn update_available_notification(version: &str, url: &str, created_at: u64) 
         dismissible: false,
         toast: Some(true),
         cockpit_terminal_id: None,
+        session_title: None,
         notify_kind: None,
     }
 }
@@ -245,6 +252,7 @@ pub fn boundary_notification(failure: BoundaryFailure, created_at: u64) -> Notif
         dismissible: true,
         toast: None,
         cockpit_terminal_id: None,
+        session_title: None,
         notify_kind: None,
     }
 }
@@ -313,6 +321,7 @@ mod tests {
             dismissible: true,
             toast: None,
             cockpit_terminal_id: None,
+            session_title: None,
             notify_kind: None,
         }
     }
@@ -396,8 +405,11 @@ mod tests {
             NotifyKind::Waiting,
             "@3".to_string(),
             "repo-a",
+            Some("Fix the login form".to_string()),
             5,
         );
+        assert_eq!(w.session_title.as_deref(), Some("Fix the login form"));
+        assert_eq!(w.body, None);
         assert_eq!(w.title, "応答待ち repo-a");
         assert_eq!(w.level, NotificationLevel::Warn);
         assert_eq!(w.notify_kind, Some(NotifyKind::Waiting));
@@ -409,8 +421,10 @@ mod tests {
             NotifyKind::Done,
             "@1".to_string(),
             "repo-b",
+            None,
             6,
         );
+        assert_eq!(d.session_title, None);
         assert_eq!(d.title, "完了 repo-b");
         assert_eq!(d.level, NotificationLevel::Info);
         assert_eq!(d.notify_kind, Some(NotifyKind::Done));

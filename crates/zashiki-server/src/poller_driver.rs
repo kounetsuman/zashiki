@@ -24,13 +24,7 @@ use crate::status_poller::{
 fn deliver_transitions(hub: &ControlHub, events: Vec<NotifyEvent>, now_ms: u64) {
     for event in events {
         if hub.notification_settings().delivers(event.kind) {
-            hub.record_activity(
-                uuid::Uuid::new_v4().to_string(),
-                event.kind,
-                event.cockpit_terminal_id.clone(),
-                &event.name,
-                now_ms,
-            );
+            hub.record_activity(uuid::Uuid::new_v4().to_string(), &event, now_ms);
         }
         hub.notify(event);
     }
@@ -383,6 +377,7 @@ mod tests {
         // The Cockpit Terminal reference is what classifies the entry as ACTIVITY (isActivityNotification).
         assert_eq!(items[0].cockpit_terminal_id.as_deref(), Some("@1"));
         assert!(items[0].title.contains("サブエージェント開始"));
+        assert_eq!(items[0].session_title.as_deref(), Some("題名"));
     }
 
     #[test]

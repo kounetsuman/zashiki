@@ -18,7 +18,7 @@ const toastKey = (toast: SessionToast): string => toast.cockpitTerminalId;
 export interface SessionToasterProps {
   toasts: readonly SessionToast[];
   /** Brings the tab to front and selects the toast's terminal. */
-  onActivate: (cockpitTerminalId: string) => void;
+  onActivate: (toast: SessionToast) => void;
   /** Dismisses the toast without selecting (× button). */
   onDismiss: (cockpitTerminalId: string) => void;
   /** Toasts shown at once (the notification settings' `maxVisibleToasts`). */
@@ -63,7 +63,7 @@ export function SessionToaster({
             type="button"
             className="session-toast-main"
             title={t("notification.activate")}
-            onClick={() => onActivate(toast.cockpitTerminalId)}
+            onClick={() => onActivate(toast)}
           >
             <span className="session-toast-status">
               <span

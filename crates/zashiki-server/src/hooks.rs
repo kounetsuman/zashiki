@@ -179,8 +179,8 @@ pub struct NotifyEvent {
 pub struct HookActions {
     /// Whether the event was mapped to a work window (response `matched`).
     pub matched: bool,
-    /// Accumulate into ACTIVITY (kind, Cockpit Terminal id, window name). None when off.
-    pub record: Option<(NotifyKind, String, String)>,
+    /// The event to accumulate into ACTIVITY. None when off.
+    pub record: Option<NotifyEvent>,
     /// The notification to hand to the hub for delivery. None when there is nothing to deliver.
     pub notify: Option<NotifyEvent>,
 }
@@ -230,17 +230,18 @@ pub fn decide(
     if mode == NotifyMode::Off {
         return actions;
     }
-    // The panel record is additionally suppressed when history is off (ZK_NOTIFY_HISTORY=off), which
-    // still delivers the toast; the caller further gates it by the per-category switches.
-    if record_history {
-        actions.record = Some((nk, win.cockpit_terminal_id.clone(), win.name.clone()));
-    }
-    actions.notify = Some(NotifyEvent {
+    let event = NotifyEvent {
         kind: nk,
         cockpit_terminal_id: win.cockpit_terminal_id.clone(),
         name: win.name.clone(),
         session_title: snap_title.unwrap_or_default(),
-    });
+    };
+    // The panel record is additionally suppressed when history is off (ZK_NOTIFY_HISTORY=off), which
+    // still delivers the toast; the caller further gates it by the per-category switches.
+    if record_history {
+        actions.record = Some(event.clone());
+    }
+    actions.notify = Some(event);
     actions
 }
 
@@ -441,10 +442,7 @@ mod tests {
         };
         let a = decide(HookKind::Waiting, Some(&win), NotifyMode::Web, true, Some("題名".to_string()));
         assert!(a.matched);
-        assert_eq!(
-            a.record,
-            Some((NotifyKind::Waiting, "@1".to_string(), "repo-a".to_string()))
-        );
+        assert_eq!(a.record, a.notify);
         assert_eq!(
             a.notify,
             Some(NotifyEvent {
