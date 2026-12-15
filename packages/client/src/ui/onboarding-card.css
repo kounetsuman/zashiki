@@ -164,7 +164,7 @@
 }
 
 .onboarding-button-primary:hover {
-  background: var(--ui-text-strong);
+  background: var(--ui-primary-bg-hover);
   color: var(--ui-primary-text);
 }
 
