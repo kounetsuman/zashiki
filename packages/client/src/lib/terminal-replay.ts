@@ -6,7 +6,7 @@ import {
   isBeingRead,
   pullBackScrollback,
   type Repaint,
-  repeatedScrollbackRows,
+  repaintShift,
   splitRepaints,
 } from "./terminal-repaint.js";
 
@@ -263,26 +263,39 @@ export function createReplayWriter(
   const heldDones: (() => void)[] = [];
   let heldTimer: ReturnType<typeof setTimeout> | null = null;
 
-  const takeBackRepeatedRows = (repaint: Repaint, replayed: boolean): void => {
+  const takeBackRepeatedRows = (
+    repaint: Repaint,
+    replayed: boolean,
+    painted: Write,
+  ): void => {
     if (!replayed && isBeingRead(term)) return;
-    const rows = repeatedScrollbackRows(term, repaint);
-    if (rows === 0) return;
+    const shift = repaintShift(term, repaint);
+    if (shift < 0) {
+      painted.text = `\x1b[${term.rows};1H${"\n".repeat(-shift)}${painted.text}`;
+      return;
+    }
     const counted = { cols: term.cols, rows: term.rows };
-    pending.unshift(
-      { text: cursorForPullBack(term, rows) },
-      {
-        run: () => {
-          const run = (): void => {
-            const resized =
-              term.cols !== counted.cols || term.rows !== counted.rows;
-            if (!resized) pullBackScrollback(term, rows);
-          };
-          if (observer.pullBack) observer.pullBack(run);
-          else run();
+    if (counted.rows < 2) return;
+    let resized = false;
+    const steps: Step[] = [];
+    for (let left = shift; left > 0; left -= counted.rows - 1) {
+      const rows = Math.min(left, counted.rows - 1);
+      const pullBack = (): void => {
+        resized ||= term.cols !== counted.cols || term.rows !== counted.rows;
+        if (!resized) pullBackScrollback(term, rows);
+      };
+      steps.push(
+        { text: cursorForPullBack(counted, rows) },
+        {
+          run: () => {
+            if (observer.pullBack) observer.pullBack(pullBack);
+            else pullBack();
+          },
+          replayed,
         },
-        replayed,
-      },
-    );
+      );
+    }
+    pending.unshift(...steps);
   };
 
   const addDone = (step: Step, done: () => void): void => {
@@ -294,6 +307,18 @@ export function createReplayWriter(
       );
   };
 
+  const repaintSteps = (repaint: Repaint, replayed: boolean): Step[] => {
+    const painted: Write = { text: repaint.text };
+    return [
+      {
+        run: () => takeBackRepeatedRows(repaint, replayed, painted),
+        prompt: true,
+        replayed,
+      },
+      painted,
+    ];
+  };
+
   const outputSteps = (output: string, flush: boolean): Step[] => {
     const split = splitRepaints(held + output, flush);
     held = split.held;
@@ -301,14 +326,7 @@ export function createReplayWriter(
     const steps = split.parts.flatMap((part): Step[] =>
       typeof part === "string"
         ? [{ text: part }]
-        : [
-            {
-              run: () => takeBackRepeatedRows(part, replayed),
-              prompt: true,
-              replayed,
-            },
-            { text: part.text },
-          ],
+        : repaintSteps(part, replayed),
     );
     const last = steps.at(-1);
     if (last) for (const done of heldDones.splice(0)) addDone(last, done);

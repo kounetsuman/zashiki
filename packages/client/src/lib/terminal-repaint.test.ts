@@ -33,6 +33,23 @@ function terminal() {
   return { term, write, writer };
 }
 
+/** The buffer's lines, each wrapped row joined to the one it continues, without trailing blank lines. */
+function logicalLines(term: Terminal): string[] {
+  const buffer = term.buffer.active;
+  const out: string[] = [];
+  for (let y = 0; y < buffer.length; y++) {
+    const line = buffer.getLine(y);
+    const text = line?.translateToString(true) ?? "";
+    if (line?.isWrapped && out.length > 0) out[out.length - 1] += text;
+    else out.push(text);
+  }
+  while (out.at(-1) === "") out.pop();
+  return out;
+}
+
+const count = (all: string[], one: string): number =>
+  all.filter((line) => line === one).length;
+
 /** 25 rows written, then the last 4 erased as a UI that has become shorter: rows 16-21 and 4 blank. */
 const SHRUNK = `${rows(1, 25).join("\r\n")}\r\x1b[3A\x1b[J`;
 
@@ -71,6 +88,42 @@ describe("a whole-screen repaint", () => {
     const erase = `\x1b[H${"\x1b[2K\x1b[1B".repeat(6)}\x1b[H`;
     await write(`${erase}${rows(18, 23).join("\r\r\n")}\x1b[1A`);
     expect(lines(term)).toEqual(rows(1, 23));
+  });
+
+  it("shows its rows once when replayed on a taller terminal than it was painted for", async () => {
+    const term = new Terminal({
+      cols: 40,
+      rows: ROWS * 2,
+      scrollback: 100,
+      allowProposedApi: true,
+    });
+    const writer = createReplayWriter(term);
+    const write = (chunk: string): Promise<void> =>
+      new Promise((resolve) => writer.write(chunk, resolve));
+    await write(
+      `${RESTORE_START}${SHRUNK}${repaint(rows(12, 21))}\x1b]7790;end\x07`,
+    );
+    const shown = logicalLines(term);
+    for (const line of rows(1, 21)) expect(count(shown, line)).toBe(1);
+  });
+
+  it("shows its rows once when replayed narrower than it was painted at", async () => {
+    const long = (from: number, to: number): string[] =>
+      rows(from, to).map((line) => `${line} ${"x".repeat(24)}`);
+    const term = new Terminal({
+      cols: 20,
+      rows: ROWS,
+      scrollback: 100,
+      allowProposedApi: true,
+    });
+    const writer = createReplayWriter(term);
+    const write = (chunk: string): Promise<void> =>
+      new Promise((resolve) => writer.write(chunk, resolve));
+    await write(
+      `${RESTORE_START}${long(1, 25).join("\r\n")}\r\x1b[3A\x1b[J${repaint(long(12, 21))}\x1b]7790;end\x07`,
+    );
+    const shown = logicalLines(term);
+    for (const line of long(1, 21)) expect(count(shown, line)).toBe(1);
   });
 
   it("keeps the history when it paints the same screen", async () => {
