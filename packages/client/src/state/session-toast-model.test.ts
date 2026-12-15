@@ -24,6 +24,33 @@ describe("session-toast-model", () => {
     expect(list[0]?.kind).toBe("done");
   });
 
+  it("keeps a waiting/done toast when a subagent or shell event follows", () => {
+    for (const kept of ["waiting", "done"] as const) {
+      for (const later of [
+        "subagent_start",
+        "subagent_end",
+        "shell_start",
+        "shell_end",
+      ] as const) {
+        const list = upsertSessionToast(
+          [toast("@1", kept)],
+          toast("@1", later),
+        );
+        expect(list.map((t) => t.kind)).toEqual([kept]);
+      }
+    }
+  });
+
+  it("replaces a subagent toast with any later event", () => {
+    const list = [toast("@1", "subagent_start")];
+    expect(upsertSessionToast(list, toast("@1", "subagent_end"))[0]?.kind).toBe(
+      "subagent_end",
+    );
+    expect(upsertSessionToast(list, toast("@1", "waiting"))[0]?.kind).toBe(
+      "waiting",
+    );
+  });
+
   it("removes a terminal's toast on activation/dismissal", () => {
     const list = [toast("@1"), toast("@2")];
     expect(

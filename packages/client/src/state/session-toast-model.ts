@@ -15,11 +15,27 @@ export interface SessionToast {
   title: string | null;
 }
 
-/** Upsert by cockpitTerminalId, moving the (possibly updated) toast to the front. Newest first. */
+const needsUser = (kind: NotifyKind): boolean =>
+  kind === "waiting" || kind === "done";
+
+/**
+ * Upsert by cockpitTerminalId, moving the (possibly updated) toast to the front. Newest first.
+ * A waiting/done toast is not replaced by a subagent/shell event, which would hide that the
+ * session needs the user.
+ */
 export function upsertSessionToast(
   list: readonly SessionToast[],
   toast: SessionToast,
 ): SessionToast[] {
+  const current = list.find(
+    (t) => t.cockpitTerminalId === toast.cockpitTerminalId,
+  );
+  if (
+    current !== undefined &&
+    needsUser(current.kind) &&
+    !needsUser(toast.kind)
+  )
+    return [...list];
   return [
     toast,
     ...list.filter((t) => t.cockpitTerminalId !== toast.cockpitTerminalId),
