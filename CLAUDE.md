@@ -12,9 +12,9 @@ The principle is "let naming and structure speak first." When you feel a comment
 
 Every color in the client comes from the shared palette: the CSS custom properties in `:root` of `packages/client/src/styles.css`.
 
-- Reference a color only as `var(--token)`. Don't write a color literal (`#hex`, `rgb()` / `rgba()`, a named color) in a component stylesheet, an inline style, or a TS constant.
-- If the palette has no token for what you need, add one to the palette first. Name it by role (`--ui-text-dim`, `--status-waiting`), not by hue (`--blue`).
-- Code that reads a color in TS (an xterm theme, an inline style) reads the token value instead of holding its own copy.
+- Don't write a color literal (`#hex`, `rgb()` / `rgba()`, a named color) anywhere outside the `:root` palette: not in other rules of `styles.css`, component stylesheets, inline styles, SVG attributes, or TS.
+- In CSS and inline styles, use `var(--token)`. Where a real color value is needed (the xterm theme, terminal search highlights), read the token's computed value instead of holding a copy.
+- If the palette has no token for what you need, add one to the palette first. Name it by its role (like the existing `--ui-text-dim` or `--severity-warn`), not by its hue (`--blue`).
 - The only colors that don't come from the palette are the ones a user sets, such as an org color in `repos.conf`.
 - When you edit a rule that still has a literal, replace it with a token in the same change.
 
