@@ -233,7 +233,8 @@ function runAll(...fns: (() => void)[]): void {
  * says it replayed.
  * Rows a whole-screen repaint writes again are first taken out of the scrollback, except from a live
  * terminal being read or selected from: a replay takes those out later. They stay when the terminal is
- * resized between counting them and taking them out, which would take out other rows.
+ * resized between counting them and taking them out, which would take out other rows, or once a live
+ * terminal is being read or selected from.
  * `onCurrentScreen` gets a terminal's current screen as soon as it arrives, ahead of what is queued.
  * `onReplayStart` runs as a replay starts arriving, once per `onReplayEnd`: one starting before the last
  * one's end arrived (the connection was lost) takes its place.
@@ -276,13 +277,16 @@ export function createReplayWriter(
     }
     const counted = { cols: term.cols, rows: term.rows };
     if (counted.rows < 2) return;
-    let resized = false;
+    let stopped = false;
     const steps: Step[] = [];
     for (let left = shift; left > 0; left -= counted.rows - 1) {
       const rows = Math.min(left, counted.rows - 1);
       const pullBack = (): void => {
-        resized ||= term.cols !== counted.cols || term.rows !== counted.rows;
-        if (!resized) pullBackScrollback(term, rows);
+        stopped ||=
+          term.cols !== counted.cols ||
+          term.rows !== counted.rows ||
+          (!replayed && isBeingRead(term));
+        if (!stopped) pullBackScrollback(term, rows);
       };
       steps.push(
         { text: cursorForPullBack(counted, rows) },

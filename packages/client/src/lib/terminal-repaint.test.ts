@@ -222,6 +222,43 @@ describe("a whole-screen repaint", () => {
     }
   });
 
+  it("stops taking rows back in steps once the live terminal is being read", async () => {
+    const long = (from: number, to: number): string[] =>
+      rows(from, to).map((line) => `${line} ${"x".repeat(24)}`);
+    for (const startReading of [
+      (term: Terminal) => term.scrollLines(-3),
+      (term: Terminal) => {
+        vi.spyOn(term, "hasSelection").mockReturnValue(true);
+      },
+    ]) {
+      const term = new Terminal({
+        cols: 20,
+        rows: ROWS,
+        scrollback: 100,
+        allowProposedApi: true,
+      });
+      const resize = vi.spyOn(term, "resize");
+      let steps = 0;
+      const seen: number[] = [];
+      const writer = createReplayWriter(term, undefined, undefined, undefined, {
+        pullBack: (run) => {
+          steps += 1;
+          if (steps === 2) seen.push(term.buffer.active.viewportY);
+          run();
+          if (steps === 1) startReading(term);
+          else seen.push(term.buffer.active.viewportY);
+        },
+      });
+      const write = (chunk: string): Promise<void> =>
+        new Promise((resolve) => writer.write(chunk, resolve));
+      await write(`${long(1, 25).join("\r\n")}\r\x1b[3A\x1b[J`);
+      await write(repaint(long(12, 21)));
+      expect(steps).toBeGreaterThanOrEqual(2);
+      expect(resize).toHaveBeenCalledTimes(2);
+      expect(seen[1]).toBe(seen[0]);
+    }
+  });
+
   it("leaves the view and the selection alone while the history is being read", async () => {
     const reading = terminal();
     await reading.write(SHRUNK);
