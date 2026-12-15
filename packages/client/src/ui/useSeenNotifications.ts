@@ -12,10 +12,11 @@ export interface SeenNotifications {
 /**
  * Tracks which notifications the user has seen (persisted in localStorage) for the unread badge.
  * Notifications are marked read individually or in bulk; ids for notifications that are gone are
- * dropped so storage does not grow without bound.
+ * dropped so storage does not grow without bound, but only once the list has been `synced`.
  */
 export function useSeenNotifications(
   notifications: readonly Notification[],
+  synced: boolean,
   storage: StoragePart | null,
 ): SeenNotifications {
   const [seenIds, setSeenIds] = useState(() => loadSeenIds(storage));
@@ -28,14 +29,13 @@ export function useSeenNotifications(
   }, []);
 
   useEffect(() => {
-    // Empty also means "not synced yet" at startup, where pruning would forget everything read.
-    if (notifications.length === 0) return;
+    if (!synced) return;
     const live = new Set(notifications.map((n) => n.id));
     setSeenIds((prev) => {
       const next = prev.filter((id) => live.has(id));
       return next.length === prev.length ? prev : next;
     });
-  }, [notifications]);
+  }, [notifications, synced]);
 
   useEffect(() => {
     saveSeenIds(storage, seenIds);

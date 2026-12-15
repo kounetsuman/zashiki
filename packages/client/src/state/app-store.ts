@@ -57,6 +57,8 @@ export interface AppState {
   memo: MemoBuffer;
   /** In-app notifications. The server holds them and broadcasts the full set via notifications.sync. */
   notifications: Notification[];
+  /** Whether `notifications` has arrived yet, so an empty list can be told from an unknown one. */
+  notificationsSynced: boolean;
   /** Transient waiting/done session toasts, driven by the notify push and held only client-side. */
   sessionToasts: SessionToast[];
   /** The signed-in Claude account (auth is global per OS user). Delivered via account.status. */
@@ -182,6 +184,7 @@ const INITIAL_STATE: AppState = {
   accountLimits: null,
   memo: EMPTY_MEMO,
   notifications: [],
+  notificationsSynced: false,
   sessionToasts: [],
   account: { loggedIn: false, email: null },
   accountRefreshing: false,
@@ -295,7 +298,7 @@ export function createAppStore(deps: AppStoreDeps): AppStore {
       }
     } else if (m.t === "notifications.sync") {
       // The full notification list held by the server. Replace it wholesale.
-      setState({ notifications: m.items });
+      setState({ notifications: m.items, notificationsSynced: true });
     } else if (m.t === "memo.sync") {
       setState({ memo: syncMemo(state.memo, m.text) });
     } else if (m.t === "account.status") {

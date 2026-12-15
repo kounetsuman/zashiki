@@ -13,6 +13,7 @@ import {
   loadConversationTitles,
   resolveTitle,
 } from "../lib/conversation-title.js";
+import { announceWindowFocus } from "../lib/foreground.js";
 import { recoverTerm } from "../session/term-recovery.js";
 import { TerminalView } from "./TerminalView.js";
 import { TAB_ICON } from "./tab-bar-model.js";
@@ -59,6 +60,7 @@ export function PopOutApp({
   const clipboardEdit = useClipboardEditEnabled();
   useBrowserLinks();
   useEditMenuHistory();
+  useEffect(() => announceWindowFocus(cockpitTerminalId), [cockpitTerminalId]);
   const [roster, setRoster] = useState<Roster | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const updating = useUpdateInProgress(control);

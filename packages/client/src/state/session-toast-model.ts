@@ -2,8 +2,7 @@ import type { NotifyKind } from "@zashiki/shared";
 
 /**
  * A transient toast for a Claude Code waiting/done event, driven by the notify push (not the
- * NOTIFICATION list). One toast per Cockpit Terminal — a newer event for the same terminal
- * replaces the old one with the latest kind. Persists until the terminal is activated or dismissed.
+ * NOTIFICATION list). One toast per Cockpit Terminal (see {@link upsertSessionToast}). Persists until the terminal is activated or dismissed.
  */
 export interface SessionToast {
   /** cockpitTerminalId; also the coalescing key. */

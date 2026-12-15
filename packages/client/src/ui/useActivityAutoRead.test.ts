@@ -17,7 +17,11 @@ function setup(initial: {
 }) {
   return renderHook(
     ({ notifications, selected }) => {
-      const { seenIds, markRead } = useSeenNotifications(notifications, null);
+      const { seenIds, markRead } = useSeenNotifications(
+        notifications,
+        true,
+        null,
+      );
       const { readToastEntry } = useActivityAutoRead({
         notifications,
         seenIds,
@@ -91,11 +95,14 @@ describe("useSeenNotifications", () => {
       setItem: (k: string, v: string) => void data.set(k, v),
     };
     const { result, rerender } = renderHook(
-      ({ list }) => useSeenNotifications(list, storage),
-      { initialProps: { list: [] as Notification[] } },
+      ({ list, synced }) => useSeenNotifications(list, synced, storage),
+      { initialProps: { list: [] as Notification[], synced: false } },
     );
     expect(result.current.seenIds).toEqual(["old", "gone"]);
-    rerender({ list: all });
+    rerender({ list: all, synced: true });
     expect(result.current.seenIds).toEqual(["old"]);
+    // A fixed-id notification that clears and comes back must be unread again.
+    rerender({ list: [], synced: true });
+    expect(result.current.seenIds).toEqual([]);
   });
 });

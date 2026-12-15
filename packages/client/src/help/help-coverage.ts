@@ -44,6 +44,7 @@ export const HELP_TOPIC_SOURCES: Readonly<Record<string, readonly string[]>> = {
     "ui/useSeenNotifications.ts",
     "ui/useActivityAutoRead.ts",
     "lib/activity-sessions.ts",
+    "lib/foreground.ts",
     "lib/notify.ts",
     "lib/notify-sound.ts",
     "lib/notifications-seen.ts",

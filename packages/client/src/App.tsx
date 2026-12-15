@@ -375,6 +375,7 @@ export function App({
     accountLimits: rawAccountLimits,
     memo,
     notifications,
+    notificationsSynced,
     sessionToasts,
     account,
     accountRefreshing,
@@ -420,6 +421,7 @@ export function App({
 
   const { seenIds, markRead } = useSeenNotifications(
     notifications,
+    notificationsSynced,
     viewStorage,
   );
   const { activity: activityNotifications, system: systemNotifications } =
