@@ -13,7 +13,7 @@ import {
   loadConversationTitles,
   resolveTitle,
 } from "../lib/conversation-title.js";
-import { announceWindowFocus } from "../lib/foreground.js";
+import { announceWindowFocus } from "../lib/viewed-terminals.js";
 import { recoverTerm } from "../session/term-recovery.js";
 import { TerminalView } from "./TerminalView.js";
 import { TAB_ICON } from "./tab-bar-model.js";

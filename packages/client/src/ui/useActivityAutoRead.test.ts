@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { act, renderHook } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { type Notification, notifyNotification } from "@zashiki/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { announceWindowFocus } from "../lib/viewed-terminals.js";
 import { useActivityAutoRead } from "./useActivityAutoRead.js";
 import { useSeenNotifications } from "./useSeenNotifications.js";
 
@@ -82,6 +83,15 @@ describe("useActivityAutoRead", () => {
       window.dispatchEvent(new Event("focus"));
     });
     expect(result.current.seenIds).toEqual(["other"]);
+  });
+
+  it("reads a focused pop-out's own entries, not those of the terminal selected in the main window", async () => {
+    vi.mocked(document.hasFocus).mockReturnValue(false);
+    const { result } = setup({ notifications: all, selected: "@1" });
+    vi.mocked(document.hasFocus).mockReturnValueOnce(true);
+    const closePopOut = announceWindowFocus("@2");
+    await waitFor(() => expect(result.current.seenIds).toEqual(["other"]));
+    closePopOut();
   });
 });
 

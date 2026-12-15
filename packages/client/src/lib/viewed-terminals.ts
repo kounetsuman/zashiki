@@ -1,7 +1,7 @@
 const CHANNEL = "zk.window-focus";
 
 interface WindowFocusMessage {
-  windowId: string;
+  cockpitTerminalId: string;
   focused: boolean;
 }
 
@@ -12,10 +12,13 @@ function openChannel(): BroadcastChannel | null {
 }
 
 /** Tells the main window whenever this pop-out window gains or loses focus. Returns the stop function. */
-export function announceWindowFocus(windowId: string): () => void {
+export function announceWindowFocus(cockpitTerminalId: string): () => void {
   const channel = openChannel();
   const announce = (focused: boolean): void =>
-    channel?.postMessage({ windowId, focused } satisfies WindowFocusMessage);
+    channel?.postMessage({
+      cockpitTerminalId,
+      focused,
+    } satisfies WindowFocusMessage);
   const onFocus = (): void => announce(true);
   const onBlur = (): void => announce(false);
   window.addEventListener("focus", onFocus);
@@ -31,18 +34,23 @@ export function announceWindowFocus(windowId: string): () => void {
   };
 }
 
-export interface Foreground {
-  /** Whether the main window or one of its pop-outs has focus. */
-  isForeground(): boolean;
+export interface ViewedTerminals {
+  /** The terminals on a focused window: the main window's selected one, or a pop-out's own. */
+  ids(selectedInMain: string | null): string[];
   /** Calls back each time one of the windows gains focus. Returns the stop function. */
   watch(onFocus: () => void): () => void;
 }
 
-/** The main window's view of whether the app is in front; focus in a pop-out counts too. */
-export function createForeground(): Foreground {
+/** The main window's view of which Cockpit Terminals the user is looking at, pop-outs included. */
+export function createViewedTerminals(): ViewedTerminals {
   const focusedPopOuts = new Set<string>();
   return {
-    isForeground: () => document.hasFocus() || focusedPopOuts.size > 0,
+    ids: (selectedInMain) =>
+      document.hasFocus()
+        ? selectedInMain === null
+          ? []
+          : [selectedInMain]
+        : [...focusedPopOuts],
     watch: (onFocus) => {
       const channel = openChannel();
       const onMainFocus = (): void => {
@@ -52,10 +60,10 @@ export function createForeground(): Foreground {
       if (channel !== null) {
         channel.onmessage = (ev: MessageEvent<WindowFocusMessage>) => {
           if (!ev.data.focused) {
-            focusedPopOuts.delete(ev.data.windowId);
+            focusedPopOuts.delete(ev.data.cockpitTerminalId);
             return;
           }
-          focusedPopOuts.add(ev.data.windowId);
+          focusedPopOuts.add(ev.data.cockpitTerminalId);
           onFocus();
         };
       }
