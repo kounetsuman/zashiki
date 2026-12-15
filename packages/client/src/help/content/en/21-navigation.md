@@ -4,7 +4,7 @@ Down the far left of the window is a vertical activity bar (VS Code style) whose
 
 - The icons are **single-select**. Only one sub-view can be shown at a time; there is no split view. The selected icon is colored.
 - The icons and their views are as follows:
-  - Activity (`Ctrl+Alt+A`) — **ACTIVITY** (notifications about a session; each is marked read once you open that session)
+  - Activity (`Ctrl+Alt+A`) — **ACTIVITY** (notifications about a session, each with the session's name. Opening a session marks its notifications as read; clicking a toast marks only that one. While zashiki is in the background nothing is marked read until you come back)
   - Background Tasks (`Ctrl+Alt+B`) — **BACKGROUND TASKS** (background commands in the open Claude Sessions, with stalled ones flagged)
   - Notifications (`Ctrl+Alt+N`) — **NOTIFICATION** (a count badge appears when there are unread items)
 - Clicking the icon of the visible view again (or pressing the same `Ctrl+Alt+<key>` again) closes that view.

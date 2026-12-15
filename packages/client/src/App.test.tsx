@@ -16,6 +16,7 @@ import {
   DEFAULT_FILE_SIZE_LIMITS,
   DEFAULT_FOOTER_THRESHOLDS,
   DEFAULT_NOTIFICATION_SETTINGS,
+  notifyNotification,
   type ServerMessage,
 } from "@zashiki/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -1094,6 +1095,60 @@ describe("App", () => {
     expect(
       screen.queryByRole("button", { name: "セッションを復元" }),
     ).toBeNull();
+  });
+
+  it("clicking a session toast leaves the terminal's older ACTIVITY entries unread, and each entry names its session", () => {
+    const control = createFakeAppControl();
+    const f = fakeAppSession();
+    const { notifier } = fakeNotifier();
+    vi.spyOn(window, "focus").mockImplementation(() => {});
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const { container } = render(
+      <App
+        control={control}
+        session={f.session}
+        gitApi={fakeGitApi}
+        fsApi={fakeFsApi}
+        filesApi={fakeFilesApi}
+        filesListApi={fakeFilesListApi}
+        reposApi={fakeReposApi}
+        notifier={notifier}
+        viewStorage={null}
+      />,
+    );
+    act(() => {
+      control.emit({
+        t: "state.sync",
+        cockpitTerminals,
+        orgs: [],
+        orgColors: {},
+        orgAliases: {},
+      });
+      control.emit({
+        t: "notifications.sync",
+        items: [
+          notifyNotification("new", "waiting", "@2", "api", 2, "Second task"),
+          notifyNotification("old", "done", "@2", "api", 1, "First task"),
+        ],
+      });
+      control.emit({
+        t: "notify",
+        kind: "waiting",
+        cockpitTerminalId: "@2",
+        title: "api",
+      });
+    });
+    fireEvent.click(screen.getByRole("radio", { name: /アクティビティ/ }));
+    const bodies = () =>
+      [...container.querySelectorAll(".notification-body")].map(
+        (el) => el.textContent,
+      );
+    expect(bodies()).toEqual(["Second task", "First task"]);
+    fireEvent.click(
+      container.querySelector(".session-toast-main") as HTMLElement,
+    );
+    expect(f.selected).toContain("@2");
+    expect(bodies()).toEqual(["First task"]);
   });
 
   it("receiving notify plays the sound and shows a session toast; clicking it brings to front + selects", () => {

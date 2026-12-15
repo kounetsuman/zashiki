@@ -1,5 +1,4 @@
 import {
-  activityIdsForCockpitTerminal,
   type ClaudeInstall,
   type ClientMessage,
   claudeSessionId,
@@ -50,6 +49,7 @@ import {
 import { diffSide } from "./diff/diff-model.js";
 import type { Locale } from "./i18n/detect.js";
 import i18n from "./i18n/index.js";
+import { nameActivitySessions } from "./lib/activity-sessions.js";
 import {
   commitTitle,
   effectiveCustomTitle,
@@ -97,6 +97,7 @@ import {
   createAppStore,
   newestAddedCockpitTerminalId,
 } from "./state/app-store.js";
+import type { SessionToast } from "./state/session-toast-model.js";
 import { isPinned, tabKey } from "./tabs/tab-model.js";
 import { AccountIndicator } from "./ui/AccountIndicator.js";
 import { AccountUsageFooter } from "./ui/AccountUsageFooter.js";
@@ -142,6 +143,7 @@ import { Toaster } from "./ui/Toaster.js";
 import { UpdateBanner } from "./ui/UpdateBanner.js";
 import { UpdateOverlay } from "./ui/UpdateOverlay.js";
 import { UsageLimitWarningDialog } from "./ui/UsageLimitWarningDialog.js";
+import { useActivityAutoRead } from "./ui/useActivityAutoRead.js";
 import { useAppKeyboardShortcuts } from "./ui/useAppKeyboardShortcuts.js";
 import { useAppTabs } from "./ui/useAppTabs.js";
 import { useBackgroundTasks } from "./ui/useBackgroundTasks.js";
@@ -424,17 +426,16 @@ export function App({
     partitionNotifications(notifications);
   const activityUnread = unreadCount(activityNotifications, seenIds);
   const systemUnread = unreadCount(systemNotifications, seenIds);
-  // Auto-read: an activity entry is read once its target Cockpit Terminal is active. Selecting a
-  // terminal by any means (toast, tab, keyboard, external select) funnels through
-  // selectedCockpitTerminalId, so watching it covers "reached via toast" and "activated otherwise".
-  useEffect(() => {
-    if (selectedCockpitTerminalId === null) return;
-    const ids = activityIdsForCockpitTerminal(
-      notifications,
-      selectedCockpitTerminalId,
-    );
-    if (ids.length > 0) markRead(ids);
-  }, [selectedCockpitTerminalId, notifications, markRead]);
+  const { readToastEntry } = useActivityAutoRead({
+    notifications,
+    seenIds,
+    selectedCockpitTerminalId,
+    markRead,
+  });
+  const activateSessionToast = (toast: SessionToast): void => {
+    readToastEntry(toast);
+    store.activateSessionToast(toast.cockpitTerminalId);
+  };
   const updateVersion = updateAvailableVersion(notifications);
   // Number of cockpit terminals that have hit the usage limit (input for the footer warning).
   const limitedCount = cockpitTerminals.filter(
@@ -1438,7 +1439,11 @@ export function App({
                   <NotificationView
                     title="ACTIVITY"
                     dataView="activity"
-                    notifications={activityNotifications}
+                    notifications={nameActivitySessions(
+                      activityNotifications,
+                      cockpitTerminals,
+                      conversationTitles,
+                    )}
                     seenIds={seenIds}
                     onMarkRead={markRead}
                     onDelete={deleteNotifications}
@@ -1850,7 +1855,7 @@ export function App({
         <Toaster notifications={toasts} />
         <SessionToaster
           toasts={sessionToasts}
-          onActivate={store.activateSessionToast}
+          onActivate={activateSessionToast}
           onDismiss={store.dismissSessionToast}
           max={notificationSettings.maxVisibleToasts}
         />
