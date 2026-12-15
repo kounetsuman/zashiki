@@ -801,8 +801,7 @@ fn tail_lines(rows: &[String], max_lines: usize) -> Vec<String> {
     lines[start..end].iter().map(|l| l.to_string()).collect()
 }
 
-/// `saved` without the size markers older versions wrote into a terminal's file
-/// (`ESC ] 7790;size;<cols>;<rows> BEL`).
+/// `saved` without any size marker (`ESC ] 7790;size;<cols>;<rows> BEL`) a terminal's file may hold.
 fn without_size_markers(saved: Vec<u8>) -> Vec<u8> {
     let finder = memchr::memmem::Finder::new(SIZE_MARKER_START);
     let Some(first) = finder.find(&saved) else {
@@ -1669,7 +1668,7 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn size_markers_an_older_version_saved_are_left_out_of_the_restored_history() {
+    async fn size_markers_in_the_terminal_file_are_left_out_of_the_restored_history() {
         let dir = tempfile::tempdir().unwrap();
         let older = format!("\x1b]7790;size;80;24\x07{EARLIER_RUN}\x1b]7790;size;40;10\x07after\r\n");
         std::fs::write(dir.path().join(format!("{TERMINAL_ID}.out")), older).unwrap();

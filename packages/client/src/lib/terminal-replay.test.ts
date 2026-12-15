@@ -6,7 +6,7 @@ import {
   parseReplayMarker,
 } from "./terminal-replay.js";
 
-/** A size marker, as older versions wrote into a history. */
+/** A size marker, which a saved history may hold. */
 const SIZE_40x10 = "\x1b]7790;size;40;10\x07";
 const END = "\x1b]7790;end\x07";
 // The bytes pty_host's current_screen_marker_is_the_sequence_the_client_reads writes.
@@ -110,7 +110,7 @@ describe("parseReplayMarker", () => {
     expect(parseReplayMarker("screen;80;24;;YQ==")).toBeNull();
   });
 
-  it("ignores anything else, the size markers older versions wrote included", () => {
+  it("ignores anything else, size markers included", () => {
     expect(parseReplayMarker("size;132;40")).toBeNull();
     expect(parseReplayMarker("other")).toBeNull();
     expect(parseReplayMarker("end;")).toBeNull();
@@ -215,7 +215,7 @@ describe("createReplayMarkerSplitter", () => {
 });
 
 describe("createReplayWriter", () => {
-  it("replays a history at the terminal's own width, leaving out the size markers older versions wrote", async () => {
+  it("replays a history at the terminal's own width, leaving out its size markers", async () => {
     const term = new Terminal({ cols: 20, rows: 10 });
     const resize = vi.spyOn(term, "resize");
     await replay(term, [RESTORE + SIZE_40x10 + REDRAWN_STATUS + END]);
@@ -341,7 +341,7 @@ describe("createReplayWriter", () => {
     expect(done).toEqual([1, 2]);
   });
 
-  /** Output an older version marked as redrawn at `n` sizes in turn, rebuilt as "keep" and "done" once each. */
+  /** Output with a size marker before each redraw, rebuilt as "keep" and "done" once each. */
   const resizedHistory = (n: number): string =>
     Array.from(
       { length: n },

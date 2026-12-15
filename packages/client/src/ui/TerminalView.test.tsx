@@ -1578,7 +1578,7 @@ describe("TerminalView", () => {
         expect(t.shown()).toBe(false);
       });
 
-      it("never resizes the terminal for a size marker an older version wrote into the history", async () => {
+      it("never resizes the terminal for a size marker in the history", async () => {
         const t = await replaying();
         const before = t.term.resizeCount;
         await act(async () => {

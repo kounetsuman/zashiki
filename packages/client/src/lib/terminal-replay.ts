@@ -94,8 +94,8 @@ function cutMarkerStart(text: string): number {
 /**
  * Splits output into text and replay markers. Markers are read only within a restore — from the
  * server's restore prefix to its end marker — so a program printing the same bytes changes nothing.
- * A marker cut across two chunks is held back until the rest arrives. One it cannot read, such as the
- * size markers older versions wrote into a history, is dropped.
+ * A marker cut across two chunks is held back until the rest arrives. One it cannot read, such as a
+ * size marker in a saved history, is dropped.
  */
 export function createReplayMarkerSplitter(): (
   chunk: string,
