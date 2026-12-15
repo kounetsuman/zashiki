@@ -120,6 +120,36 @@ describe("a whole-screen repaint", () => {
     expect(lines(term).at(-1)).toBe("bottom");
   });
 
+  it("takes no rows back, and loses no output, once the view is resized after they were counted", async () => {
+    for (const size of [
+      { cols: 40, rows: ROWS + 3 },
+      { cols: 40, rows: ROWS - 3 },
+      { cols: 40, rows: 4 },
+      { cols: 20, rows: 5 },
+    ]) {
+      const term = new Terminal({
+        cols: 40,
+        rows: ROWS,
+        scrollback: 100,
+        allowProposedApi: true,
+      });
+      const resize = vi.spyOn(term, "resize");
+      const writer = createReplayWriter(term, undefined, undefined, undefined, {
+        pullBack: (run) => {
+          term.resize(size.cols, size.rows);
+          run();
+        },
+      });
+      const write = (chunk: string): Promise<void> =>
+        new Promise((resolve) => writer.write(chunk, resolve));
+      await write(SHRUNK);
+      await write(repaint(rows(12, 21)));
+      expect(resize).toHaveBeenCalledTimes(1);
+      const shown = lines(term);
+      for (const line of rows(1, 21)) expect(shown).toContain(line);
+    }
+  });
+
   it("leaves the view and the selection alone while the history is being read", async () => {
     const reading = terminal();
     await reading.write(SHRUNK);

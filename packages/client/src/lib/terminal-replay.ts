@@ -232,7 +232,8 @@ function runAll(...fns: (() => void)[]): void {
  * `onReplayEnd` runs once a replayed history is fully written, with the Cockpit Terminal the server
  * says it replayed.
  * Rows a whole-screen repaint writes again are first taken out of the scrollback, except from a live
- * terminal being read or selected from: a replay takes those out later.
+ * terminal being read or selected from: a replay takes those out later. They stay when the terminal is
+ * resized between counting them and taking them out, which would take out other rows.
  * `onCurrentScreen` gets a terminal's current screen as soon as it arrives, ahead of what is queued.
  * `onReplayStart` runs as a replay starts arriving, once per `onReplayEnd`: one starting before the last
  * one's end arrived (the connection was lost) takes its place.
@@ -266,11 +267,16 @@ export function createReplayWriter(
     if (!replayed && isBeingRead(term)) return;
     const rows = repeatedScrollbackRows(term, repaint);
     if (rows === 0) return;
+    const counted = { cols: term.cols, rows: term.rows };
     pending.unshift(
       { text: cursorForPullBack(term, rows) },
       {
         run: () => {
-          const run = (): void => pullBackScrollback(term, rows);
+          const run = (): void => {
+            const resized =
+              term.cols !== counted.cols || term.rows !== counted.rows;
+            if (!resized) pullBackScrollback(term, rows);
+          };
           if (observer.pullBack) observer.pullBack(run);
           else run();
         },
