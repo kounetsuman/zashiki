@@ -1014,8 +1014,7 @@ mod tests {
 
     #[tokio::test]
     async fn initial_restore_ends_the_replay_before_redrawing_the_screen() {
-        // The replay is rebuilt at the sizes its output was written at; the client returns to its own
-        // size on the end marker, which must come after the replayed output so the redraw lands there.
+        // The client takes the end marker as the end of the replayed history, so it must follow it.
         let services = services_with_pty("t1", "sess-1", cat_cfg()).await;
         let session = services.sessions.get("sess-1").await.unwrap();
         session.write_input(b"HELLO-END\n").unwrap();

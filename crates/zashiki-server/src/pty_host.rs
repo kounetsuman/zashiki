@@ -90,9 +90,6 @@ struct Inner {
     retain: bool,
     /// Writes output to the terminal's file as it arrives.
     saving: Option<Writer>,
-    /// The size last marked in the terminal's file, which can differ from the history's: a resize
-    /// that is undone before any output takes its marker back out of the history, but not the file.
-    saved_size: (u16, u16),
     /// Output an earlier run saved, held until the seam with this run's redraw is found.
     restoring: Option<Restoring>,
     /// Bumped when output was put in front of the history, so attached views replay it again.
@@ -318,11 +315,11 @@ impl PtySession {
         let writer = pair.master.take_writer().map_err(to_io)?;
 
         let (tx, _rx) = broadcast::channel(BROADCAST_CAPACITY);
-        let scrollback = ScrollbackBuffer::sized(config.cols, config.rows);
+        let scrollback = ScrollbackBuffer::new();
         let (saving, saving_handle, restoring) = match config.saved_output.map(|s| (s.take(), s)) {
             Some((Ok(saved), file)) => {
                 let (writer, handle) = Writer::start(file);
-                writer.append(Arc::from(scrollback.snapshot()));
+                let saved = without_size_markers(&saved);
                 let restoring = (!saved.is_empty()).then(|| Restoring {
                     saved,
                     seen: Vec::new(),
@@ -344,7 +341,6 @@ impl PtySession {
             reader_done: false,
             retain: true,
             saving,
-            saved_size: (config.cols, config.rows),
             restoring,
             history_replaced: watch::Sender::new(0),
         }));
@@ -425,8 +421,7 @@ impl PtySession {
     }
 
     /// Matches the size of the PTY and the reconstruction parser. Applied immediately since the server
-    /// is the size authority. The output lock is held across the PTY resize so the size marker lands
-    /// before anything the program redraws at the new size.
+    /// is the size authority.
     pub fn resize(&self, cols: u16, rows: u16) -> std::io::Result<()> {
         let mut inner = lock_recover(&self.inner);
         lock_recover(&self.master)
@@ -438,13 +433,6 @@ impl PtySession {
             })
             .map_err(to_io)?;
         inner.parser.screen_mut().set_size(rows, cols);
-        if inner.retain {
-            inner.scrollback.mark_size(cols, rows);
-            if inner.saved_size != (cols, rows) {
-                inner.saved_size = (cols, rows);
-                inner.save(Arc::from(replay_size_marker(cols, rows)));
-            }
-        }
         Ok(())
     }
 
@@ -813,20 +801,40 @@ fn tail_lines(rows: &[String], max_lines: usize) -> Vec<String> {
     lines[start..end].iter().map(|l| l.to_string()).collect()
 }
 
-/// Marks where the PTY took a new size, so the client can replay what follows at that size.
-/// Programs like Claude Code redraw by moving the cursor up as many rows as their output wrapped to
-/// at the size they ran at; replayed at another size, those moves land on the wrong rows.
-/// OSC 7790 is zashiki's own; terminals ignore an OSC they do not know.
-pub(crate) fn replay_size_marker(cols: u16, rows: u16) -> Vec<u8> {
-    format!("\x1b]7790;size;{cols};{rows}\x07").into_bytes()
+/// `saved` without the size markers older versions wrote into a terminal's file
+/// (`ESC ] 7790;size;<cols>;<rows> BEL`).
+fn without_size_markers(saved: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(saved.len());
+    let mut at = 0;
+    while at < saved.len() {
+        match size_marker_len(&saved[at..]) {
+            Some(len) => at += len,
+            None => {
+                out.push(saved[at]);
+                at += 1;
+            }
+        }
+    }
+    out
+}
+
+/// The length of the size marker `bytes` starts with, if it starts with one.
+fn size_marker_len(bytes: &[u8]) -> Option<usize> {
+    const START: &[u8] = b"\x1b]7790;size;";
+    let rest = bytes.strip_prefix(START)?;
+    let cols = rest.iter().take_while(|b| b.is_ascii_digit()).count();
+    let rest = rest[cols..].strip_prefix(b";").filter(|_| cols > 0)?;
+    let rows = rest.iter().take_while(|b| b.is_ascii_digit()).count();
+    rest[rows..].strip_prefix(b"\x07").filter(|_| rows > 0)?;
+    Some(START.len() + cols + 1 + rows + 1)
 }
 
 /// Longest Cockpit Terminal id an end marker carries; the client reads no marker longer than 64 bytes.
 const MAX_MARKED_ID_LEN: usize = 48;
 
-/// Ends a replay: the client returns to its own size before the current screen is redrawn. It names
-/// the Cockpit Terminal replayed, so the client can tell it from a replay of one it already switched
-/// away from; an id it could not read back is left out.
+/// Ends a replay. It names the Cockpit Terminal replayed, so the client can tell it from a replay of one it already switched
+/// away from; an id it could not read back is left out. OSC 7790 is zashiki's own; terminals ignore an
+/// OSC they do not know.
 pub(crate) fn replay_end_marker(cockpit_terminal_id: &str) -> Vec<u8> {
     if is_markable_id(cockpit_terminal_id) {
         format!("\x1b]7790;end;{cockpit_terminal_id}\x07").into_bytes()
@@ -877,58 +885,24 @@ fn base64(bytes: &[u8]) -> String {
     out
 }
 
-/// An append-only buffer that retains the full raw output of a session (the scrollback), with a
-/// [`replay_size_marker`] wherever the PTY size changed.
+/// An append-only buffer that retains the full raw output of a session (the scrollback).
 /// Nothing is evicted, so replay on attach can restore the session from its very first
 /// prompt; the aggregate memory across sessions is watched by the scrollback-memory monitor via
 /// [`len`](Self::len) rather than bounded here.
 struct ScrollbackBuffer {
     buf: Vec<u8>,
-    marked_size: Option<(u16, u16)>,
-    /// The marker at the very end of `buf` (where it starts, and the size marked before it), which a
-    /// further resize replaces since no output was written at its size.
-    trailing_marker: Option<(usize, Option<(u16, u16)>)>,
 }
 
 impl ScrollbackBuffer {
     fn new() -> Self {
-        Self {
-            buf: Vec::new(),
-            marked_size: None,
-            trailing_marker: None,
-        }
-    }
-
-    fn sized(cols: u16, rows: u16) -> Self {
-        let mut sb = Self::new();
-        sb.mark_size(cols, rows);
-        sb
-    }
-
-    fn mark_size(&mut self, cols: u16, rows: u16) {
-        if let Some((start, size_before)) = self.trailing_marker.take() {
-            self.buf.truncate(start);
-            self.marked_size = size_before;
-        }
-        if self.marked_size == Some((cols, rows)) {
-            return;
-        }
-        self.trailing_marker = Some((self.buf.len(), self.marked_size));
-        self.marked_size = Some((cols, rows));
-        self.buf.extend_from_slice(&replay_size_marker(cols, rows));
+        Self { buf: Vec::new() }
     }
 
     fn prepend(&mut self, bytes: &[u8]) {
         self.buf.splice(0..0, bytes.iter().copied());
-        if let Some((start, _)) = self.trailing_marker.as_mut() {
-            *start += bytes.len();
-        }
     }
 
     fn push(&mut self, bytes: &[u8]) {
-        if !bytes.is_empty() {
-            self.trailing_marker = None;
-        }
         self.buf.extend_from_slice(bytes);
     }
 
@@ -1327,64 +1301,25 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn replay_opens_with_the_size_the_session_was_spawned_at() {
+    async fn a_new_session_has_an_empty_history() {
         let session = PtySession::spawn(sh("sleep 1")).unwrap();
-        let replay = session.subscribe().replay;
-        assert!(
-            replay.starts_with(&replay_size_marker(80, 24)),
-            "replay does not open with the spawn size: {replay:?}"
-        );
+        assert!(session.subscribe().replay.is_empty());
     }
 
     #[tokio::test]
-    async fn replay_marks_each_size_change_where_it_happened() {
+    async fn resizes_leave_no_marker_in_the_history() {
         let session = PtySession::spawn(sh("cat")).unwrap();
         let mut sub = session.subscribe();
         session.write_input(b"before-resize\n").unwrap();
         drain_until(&mut sub, "before-resize", 2000).await;
         session.resize(40, 10).unwrap();
+        session.resize(60, 14).unwrap();
         session.write_input(b"after-resize\n").unwrap();
         drain_until(&mut sub, "after-resize", 2000).await;
 
-        let replay = session.subscribe().replay;
-        let marker = find(&replay, &replay_size_marker(40, 10)).expect("no marker for the new size");
-        let before = find(&replay, b"before-resize").unwrap();
-        let after = find(&replay, b"after-resize").unwrap();
-        assert!(before < marker && marker < after, "marker out of place: {replay:?}");
-    }
-
-    #[test]
-    fn scrollback_does_not_mark_a_resize_to_the_same_size() {
-        let mut sb = ScrollbackBuffer::sized(80, 24);
-        sb.push(b"out");
-        sb.mark_size(80, 24);
-        assert_eq!(sb.snapshot(), [&replay_size_marker(80, 24)[..], b"out"].concat());
-    }
-
-    #[test]
-    fn scrollback_keeps_only_the_last_of_sizes_with_no_output_between() {
-        // Dragging a window edge resizes many times in a row; each kept marker would cost the replay a
-        // full re-wrap of the history.
-        let mut sb = ScrollbackBuffer::sized(80, 24);
-        sb.push(b"a");
-        sb.mark_size(40, 10);
-        sb.mark_size(50, 12);
-        sb.mark_size(60, 14);
-        sb.push(b"b");
-        assert_eq!(
-            sb.snapshot(),
-            [&replay_size_marker(80, 24)[..], b"a", &replay_size_marker(60, 14), b"b"].concat()
-        );
-    }
-
-    #[test]
-    fn scrollback_drops_a_superseded_marker_back_to_the_size_before_it() {
-        let mut sb = ScrollbackBuffer::sized(80, 24);
-        sb.push(b"a");
-        sb.mark_size(40, 10);
-        sb.mark_size(80, 24);
-        sb.push(b"b");
-        assert_eq!(sb.snapshot(), [&replay_size_marker(80, 24)[..], b"ab"].concat());
+        let replay = String::from_utf8_lossy(&session.subscribe().replay).into_owned();
+        assert!(replay.contains("before-resize") && replay.contains("after-resize"), "{replay:?}");
+        assert!(!replay.contains("\x1b]7790;"), "marker in the history: {replay:?}");
     }
 
     #[tokio::test]
@@ -1396,20 +1331,33 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn live_output_carries_no_size_marker() {
+    async fn live_output_carries_no_marker() {
         let session = PtySession::spawn(sh("cat")).unwrap();
         let mut sub = session.subscribe();
         sub.replay.clear();
         session.resize(40, 10).unwrap();
         session.write_input(b"live-only\n").unwrap();
         let live = drain_until(&mut sub, "live-only", 2000).await;
-        assert!(!live.contains("\x1b]7790;"), "size marker leaked into live output: {live:?}");
+        assert!(!live.contains("\x1b]7790;"), "marker leaked into live output: {live:?}");
     }
 
     #[test]
-    fn size_markers_are_the_sequences_the_client_reads() {
+    fn only_whole_size_markers_are_taken_out_of_saved_output() {
+        assert_eq!(without_size_markers(b"\x1b]7790;size;80;24\x07a\x1b]7790;size;132;40\x07b"), b"ab");
+        let kept: &[&[u8]] = &[
+            b"\x1b]7790;size;80\x07",
+            b"\x1b]7790;size;;24\x07",
+            b"\x1b]7790;size;80;24",
+            b"\x1b]7790;end\x07",
+        ];
+        for bytes in kept {
+            assert_eq!(without_size_markers(bytes), *bytes);
+        }
+    }
+
+    #[test]
+    fn end_marker_is_the_sequence_the_client_reads() {
         // The client parses these exact bytes (terminal-replay-size.test.ts).
-        assert_eq!(replay_size_marker(132, 40), b"\x1b]7790;size;132;40\x07");
         assert_eq!(replay_end_marker("sess-1"), b"\x1b]7790;end;sess-1\x07");
     }
 
@@ -1522,10 +1470,6 @@ mod tests {
 
     fn contains(haystack: &[u8], needle: &[u8]) -> bool {
         haystack.windows(needle.len()).any(|w| w == needle)
-    }
-
-    fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-        haystack.windows(needle.len()).position(|w| w == needle)
     }
 
     #[test]
@@ -1649,8 +1593,7 @@ mod tests {
         drain_until(&mut session.subscribe(), "kept on disk", 5000).await;
         session.shutdown();
         let saved = out_file(dir.path());
-        assert!(saved.contains("kept on disk"), "{saved:?}");
-        assert!(saved.starts_with("\x1b]7790;size;"), "{saved:?}");
+        assert!(saved.starts_with("kept on disk"), "{saved:?}");
     }
 
     #[cfg(unix)]
@@ -1683,6 +1626,38 @@ mod tests {
         assert!(replay.starts_with(EARLIER_RUN), "{replay:?}");
         assert!(replay.contains("a plain shell"), "{replay:?}");
         session.shutdown();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn resizes_leave_no_marker_in_the_terminal_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let session = PtySession::spawn(sh_saving("cat", dir.path())).unwrap();
+        let mut sub = session.subscribe();
+        session.resize(40, 10).unwrap();
+        session.write_input(b"after-resize\n").unwrap();
+        drain_until(&mut sub, "after-resize", 2000).await;
+        session.resize(60, 14).unwrap();
+        session.shutdown();
+        let saved = out_file(dir.path());
+        assert!(saved.contains("after-resize"), "{saved:?}");
+        assert!(!saved.contains("\x1b]7790;"), "{saved:?}");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn size_markers_an_older_version_saved_are_left_out_of_the_restored_history() {
+        let dir = tempfile::tempdir().unwrap();
+        let older = format!("\x1b]7790;size;80;24\x07{EARLIER_RUN}\x1b]7790;size;40;10\x07after\r\n");
+        std::fs::write(dir.path().join(format!("{TERMINAL_ID}.out")), older).unwrap();
+        let session =
+            PtySession::spawn(sh_saving("printf 'a plain shell\\n'; printf RESTORED-END", dir.path())).unwrap();
+        let replay = restored_replay(&session).await;
+        assert!(replay.starts_with(EARLIER_RUN), "{replay:?}");
+        assert!(replay.contains("after\r\n"), "{replay:?}");
+        assert!(!replay.contains("\x1b]7790;"), "{replay:?}");
+        session.shutdown();
+        assert!(!out_file(dir.path()).contains("\x1b]7790;"));
     }
 
     #[cfg(unix)]
