@@ -28,6 +28,8 @@ export function useSeenNotifications(
   }, []);
 
   useEffect(() => {
+    // Empty also means "not synced yet" at startup, where pruning would forget everything read.
+    if (notifications.length === 0) return;
     const live = new Set(notifications.map((n) => n.id));
     setSeenIds((prev) => {
       const next = prev.filter((id) => live.has(id));
