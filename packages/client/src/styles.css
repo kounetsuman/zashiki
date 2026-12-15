@@ -2715,52 +2715,6 @@ textarea {
   font-size: 12px;
 }
 
-/* Offers a redraw when the program draws wider than the view and its lines wrap. */
-.program-width-notice {
-  position: absolute;
-  top: 12px;
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 6px 5px 12px;
-  border: 1px solid var(--status-attention);
-  border-radius: 8px;
-  background: var(--ui-surface);
-  box-shadow: 0 4px 16px var(--ui-shadow);
-  color: var(--ui-text);
-  font-size: 12px;
-}
-
-.program-width-notice button {
-  border: 0;
-  border-radius: 6px;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-
-.program-width-notice .program-width-notice-fix {
-  padding: 3px 10px;
-  background: var(--status-attention);
-  color: var(--ui-primary-text);
-  font-weight: 600;
-}
-
-.program-width-notice .program-width-notice-fix:hover {
-  background: var(--status-attention-strong);
-}
-
-.program-width-notice .program-width-notice-close {
-  padding: 2px 6px;
-  background: transparent;
-}
-
-.program-width-notice .program-width-notice-close:hover {
-  background: var(--ui-active-bg);
-}
-
 .switch-load {
   position: absolute;
   inset: 0;

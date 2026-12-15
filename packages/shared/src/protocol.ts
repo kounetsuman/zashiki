@@ -300,35 +300,6 @@ export const termAckSchema = z.object({
   bytes: z.number().int().min(0).max(1_000_000_000),
 });
 
-/** What became of a size the client had for a terminal. */
-export const termSizeStepSchema = z.enum(["opened", "sent", "held", "dropped"]);
-
-/**
- * A terminal's program draws wider than its view, or has stopped doing so. The server logs it with the
- * sizes it knows, to find out where the two parted.
- */
-export const termWidthMismatchSchema = z.object({
-  t: z.literal("term.reportWidthMismatch"),
-  termId: termIdSchema,
-  stage: z.enum(["detected", "recovered", "unfixed"]),
-  tried: z.enum(["none", "resize", "redraw"]),
-  viewCols: colsSchema,
-  viewRows: rowsSchema,
-  /** The columns that fit the view's area, absent when it cannot be measured. */
-  fitCols: colsSchema.optional(),
-  /** Oldest first. */
-  sizes: z
-    .array(
-      z.object({
-        step: termSizeStepSchema,
-        cols: colsSchema,
-        rows: rowsSchema,
-        agoMs: z.number().int().min(0),
-      }),
-    )
-    .max(16),
-});
-
 export const cockpitTerminalNewSchema = z.object({
   t: z.literal("cockpitTerminal.new"),
   org: z.string().min(1),
@@ -624,7 +595,6 @@ export const clientMessageSchema = z.discriminatedUnion("t", [
   termSelectSchema,
   termCloseSchema,
   termAckSchema,
-  termWidthMismatchSchema,
   cockpitTerminalNewSchema,
   cockpitTerminalCloseSchema,
   cockpitTerminalRestartSchema,
@@ -665,8 +635,6 @@ export type LogRecord = z.infer<typeof logRecordSchema>;
 export type TerminalOpenEntry = z.infer<typeof terminalOpenEntrySchema>;
 export type TermOpenMessage = z.infer<typeof termOpenSchema>;
 export type TermAckMessage = z.infer<typeof termAckSchema>;
-export type TermSizeStep = z.infer<typeof termSizeStepSchema>;
-export type TermWidthMismatchMessage = z.infer<typeof termWidthMismatchSchema>;
 
 // ---- server → client ----
 

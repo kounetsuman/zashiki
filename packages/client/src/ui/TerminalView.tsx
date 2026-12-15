@@ -1,13 +1,6 @@
 import type { SearchAddon } from "@xterm/addon-search";
 import type { Terminal } from "@xterm/xterm";
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useReducer,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ClipboardApi } from "../api/clipboard.js";
 import type { CockpitTerminalsApi } from "../api/cockpit-terminals.js";
@@ -16,19 +9,12 @@ import {
   type ExitKey,
 } from "../lib/claude-exit-guard.js";
 import { reachesFirstItem, shownItems } from "../lib/conversation-window.js";
-import {
-  NO_PROGRAM_WIDTH_NOTICE,
-  nextProgramWidthNotice,
-  showsProgramWidthNotice,
-} from "../lib/program-width-notice.js";
 import type { OpeningListener } from "../lib/terminal-open-log.js";
-import type { WidthMismatchReading } from "../session/terminal-session.js";
 import { ClipboardEditModal } from "./ClipboardEditModal.js";
 import { ConfirmDialog } from "./ConfirmDialog.js";
 import { HistoryView } from "./HistoryView.js";
 import { PastePreviewPopover } from "./PastePreviewPopover.js";
 import { PastScreenIndicator } from "./PastScreenIndicator.js";
-import { ProgramWidthNotice } from "./ProgramWidthNotice.js";
 import { SwitchLoadIndicator } from "./SwitchLoadIndicator.js";
 import {
   TERMINAL_MENU_ITEM_COUNT,
@@ -54,11 +40,6 @@ export interface TerminalViewSession {
   input(data: string): void;
   resize(cols: number, rows: number): void;
   notifyWritten(chars: number): void;
-  /**
-   * Has a screen its program draws wider than recorded, to find out why (omitted: it is not). False
-   * when the server cannot be reached.
-   */
-  reportWidthMismatch?(reading: WidthMismatchReading): boolean;
   onData(fn: (data: string) => void): () => void;
   /** Told of each opening of a terminal, to log it (omitted: none is). */
   onOpening?(listener: OpeningListener): () => void;
@@ -242,27 +223,12 @@ export function TerminalView({
     }, CLAUDE_EXIT_REPLAY_GAP_MS);
   };
 
-  const [widthNotice, noteWidth] = useReducer(
-    nextProgramWidthNotice,
-    NO_PROGRAM_WIDTH_NOTICE,
-  );
-  const onProgramWiderThanView = useCallback(
-    (unfixed: boolean): void =>
-      noteWidth({ kind: "checked", mismatch: unfixed }),
-    [],
-  );
-  // biome-ignore lint/correctness/useExhaustiveDependencies: switching terminals is what starts the notice over.
-  useEffect(
-    () => noteWidth({ kind: "terminalSwitched" }),
-    [cockpitTerminalId, session],
-  );
-
   const exitConfirm =
     pendingExit !== null && pendingExit.claudeTerminalId === claudeTerminalId
       ? pendingExit
       : null;
 
-  const { fixProgramWidth, selectionToCopy } = useXtermTerminal({
+  const { selectionToCopy } = useXtermTerminal({
     session,
     containerRef,
     termRef,
@@ -283,7 +249,6 @@ export function TerminalView({
     switchPreview: switchPreview.wiring,
     pastScreen: pastScreen.wiring,
     active,
-    onProgramWiderThanView,
     onScrollPastTop: liveTerminalShown ? lookForOlder : undefined,
   });
 
@@ -361,11 +326,6 @@ export function TerminalView({
         <SwitchLoadIndicator
           wait={switchPreview.wait}
           onShownChange={switchPreview.noteWaitShown}
-        />
-        <ProgramWidthNotice
-          shown={showsProgramWidthNotice(widthNotice)}
-          onFix={fixProgramWidth}
-          onDismiss={() => noteWidth({ kind: "dismissed" })}
         />
       </div>
       {pastePreview.preview !== null && (

@@ -77,11 +77,6 @@ export class PopOutAwareSession implements AppSession {
   onOpening(listener: OpeningListener): () => void {
     return this.inner.onOpening?.(listener) ?? (() => undefined);
   }
-  reportWidthMismatch(
-    ...args: Parameters<AppSession["reportWidthMismatch"]>
-  ): boolean {
-    return this.inner.reportWidthMismatch(...args);
-  }
   notifyWritten(chars: number): void {
     this.inner.notifyWritten(chars);
   }
