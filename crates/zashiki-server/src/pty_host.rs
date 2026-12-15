@@ -319,7 +319,7 @@ impl PtySession {
         let (saving, saving_handle, restoring) = match config.saved_output.map(|s| (s.take(), s)) {
             Some((Ok(saved), file)) => {
                 let (writer, handle) = Writer::start(file);
-                let saved = without_size_markers(&saved);
+                let saved = without_size_markers(saved);
                 let restoring = (!saved.is_empty()).then(|| Restoring {
                     saved,
                     seen: Vec::new(),
@@ -803,30 +803,38 @@ fn tail_lines(rows: &[String], max_lines: usize) -> Vec<String> {
 
 /// `saved` without the size markers older versions wrote into a terminal's file
 /// (`ESC ] 7790;size;<cols>;<rows> BEL`).
-fn without_size_markers(saved: &[u8]) -> Vec<u8> {
+fn without_size_markers(saved: Vec<u8>) -> Vec<u8> {
+    let finder = memchr::memmem::Finder::new(SIZE_MARKER_START);
+    let Some(first) = finder.find(&saved) else {
+        return saved;
+    };
     let mut out = Vec::with_capacity(saved.len());
-    let mut at = 0;
-    while at < saved.len() {
-        match size_marker_len(&saved[at..]) {
-            Some(len) => at += len,
-            None => {
-                out.push(saved[at]);
-                at += 1;
+    let mut copied = 0;
+    let mut from = first;
+    while let Some(found) = finder.find(&saved[from..]).map(|i| from + i) {
+        match size_marker_len(&saved[found..]) {
+            Some(len) => {
+                out.extend_from_slice(&saved[copied..found]);
+                copied = found + len;
+                from = copied;
             }
+            None => from = found + 1,
         }
     }
+    out.extend_from_slice(&saved[copied..]);
     out
 }
 
+const SIZE_MARKER_START: &[u8] = b"\x1b]7790;size;";
+
 /// The length of the size marker `bytes` starts with, if it starts with one.
 fn size_marker_len(bytes: &[u8]) -> Option<usize> {
-    const START: &[u8] = b"\x1b]7790;size;";
-    let rest = bytes.strip_prefix(START)?;
+    let rest = bytes.strip_prefix(SIZE_MARKER_START)?;
     let cols = rest.iter().take_while(|b| b.is_ascii_digit()).count();
     let rest = rest[cols..].strip_prefix(b";").filter(|_| cols > 0)?;
     let rows = rest.iter().take_while(|b| b.is_ascii_digit()).count();
     rest[rows..].strip_prefix(b"\x07").filter(|_| rows > 0)?;
-    Some(START.len() + cols + 1 + rows + 1)
+    Some(SIZE_MARKER_START.len() + cols + 1 + rows + 1)
 }
 
 /// Longest Cockpit Terminal id an end marker carries; the client reads no marker longer than 64 bytes.
@@ -1343,7 +1351,14 @@ mod tests {
 
     #[test]
     fn only_whole_size_markers_are_taken_out_of_saved_output() {
-        assert_eq!(without_size_markers(b"\x1b]7790;size;80;24\x07a\x1b]7790;size;132;40\x07b"), b"ab");
+        assert_eq!(
+            without_size_markers(b"\x1b]7790;size;80;24\x07a\x1b]7790;size;132;40\x07b".to_vec()),
+            b"ab"
+        );
+        assert_eq!(
+            without_size_markers(b"\x1b]7790;size;80\x07\x1b]7790;size;1;2\x07c".to_vec()),
+            b"\x1b]7790;size;80\x07c"
+        );
         let kept: &[&[u8]] = &[
             b"\x1b]7790;size;80\x07",
             b"\x1b]7790;size;;24\x07",
@@ -1351,8 +1366,16 @@ mod tests {
             b"\x1b]7790;end\x07",
         ];
         for bytes in kept {
-            assert_eq!(without_size_markers(bytes), *bytes);
+            assert_eq!(without_size_markers(bytes.to_vec()), *bytes);
         }
+    }
+
+    #[test]
+    fn saved_output_without_size_markers_is_kept_as_it_is() {
+        let saved = b"plain output\x1b]7790;end\x07".to_vec();
+        let at = saved.as_ptr();
+        let kept = without_size_markers(saved);
+        assert_eq!(kept.as_ptr(), at);
     }
 
     #[test]
