@@ -9,6 +9,16 @@ import type { NotifyKind } from "./protocol.js";
  * local polling of GitHub Releases) will feed into the same shape. There is no
  * central delivery server.
  */
+/** Session events (Claude Code waiting/done, sub-agent and background shell start/end). */
+export const notifyKindSchema = z.enum([
+  "waiting",
+  "done",
+  "subagent_start",
+  "subagent_end",
+  "shell_start",
+  "shell_end",
+]);
+
 export const notificationLevelSchema = z.enum(["info", "warn", "error"]);
 
 export type NotificationLevel = z.infer<typeof notificationLevelSchema>;
@@ -39,6 +49,8 @@ export const notificationSchema = z.object({
    * target Cockpit Terminal becomes active.
    */
   cockpitTerminalId: z.string().min(1).optional(),
+  /** The session event behind an ACTIVITY entry, so the client can draw its icon and status color. */
+  notifyKind: notifyKindSchema.optional(),
 });
 
 export type Notification = z.infer<typeof notificationSchema>;
@@ -112,14 +124,14 @@ export function errorNotification(
   };
 }
 
-/** Emoji + label per notify kind, used as the ACTIVITY entry title. */
+/** Label per notify kind, used as the ACTIVITY entry title. */
 const NOTIFY_KIND_LABEL: Record<NotifyKind, string> = {
-  waiting: "⏳ 応答待ち",
-  done: "✅ 完了",
-  subagent_start: "🤖 サブエージェント開始",
-  subagent_end: "🤖 サブエージェント終了",
-  shell_start: "🐚 バックグラウンドシェル開始",
-  shell_end: "🐚 バックグラウンドシェル終了",
+  waiting: "応答待ち",
+  done: "完了",
+  subagent_start: "サブエージェント開始",
+  subagent_end: "サブエージェント終了",
+  shell_start: "バックグラウンドシェル開始",
+  shell_end: "バックグラウンドシェル終了",
 };
 
 /**
@@ -136,13 +148,14 @@ export function notifyNotification(
 ): Notification {
   return {
     id,
-    level: "info",
+    level: kind === "waiting" ? "warn" : "info",
     title: `${NOTIFY_KIND_LABEL[kind]} ${windowTitle}`,
     body: null,
     createdAt,
     sticky: false,
     dismissible: true,
     cockpitTerminalId,
+    notifyKind: kind,
   };
 }
 

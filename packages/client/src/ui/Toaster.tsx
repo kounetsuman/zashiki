@@ -1,6 +1,10 @@
-import type { Notification, NotificationLevel } from "@zashiki/shared";
+import type { Notification } from "@zashiki/shared";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import {
+  notificationGlyph,
+  notificationTitleText,
+} from "./notification-glyph.js";
 import {
   TOAST_MOTION_STYLE,
   useToastGlide,
@@ -13,21 +17,7 @@ export interface ToasterProps {
   autoHideMs?: number;
 }
 
-const LEVEL_ICON: Record<NotificationLevel, string> = {
-  info: "info",
-  warn: "warning",
-  error: "error",
-};
-
 const toastKey = (n: Notification): string => n.id;
-
-const LEADING_EMOJI =
-  /^(?:(?![\u00A9\u00AE])\p{Extended_Pictographic}|[\u{1F3FB}-\u{1F3FF}]|\uFE0F|\u200D)+\s*/u;
-
-/** A toast shows only its level icon, so a server title's leading emoji is dropped. */
-export function toastTitleText(title: string): string {
-  return title.replace(LEADING_EMOJI, "") || title;
-}
 
 /**
  * Notifications that should currently be shown as toasts (pure function, for testing). Any toast is
@@ -105,20 +95,22 @@ export function Toaster({ notifications, autoHideMs = 6000 }: ToasterProps) {
       {stack.map(({ key, item: n, motion }) => (
         <div
           key={key}
-          className={`toast toast-${n.level}`}
+          className={`toast tone-${notificationGlyph(n).tone}`}
           data-toast-key={key}
           data-motion={motion}
           aria-hidden={motion === "exiting" || undefined}
           inert={motion === "exiting"}
         >
-          <span
-            className="material-symbols-outlined toast-icon"
-            aria-hidden="true"
-          >
-            {LEVEL_ICON[n.level]}
-          </span>
           <div className="toast-main">
-            <div className="toast-title">{toastTitleText(n.title)}</div>
+            <div className="toast-title">
+              <span
+                className="material-symbols-outlined toast-glyph"
+                aria-hidden="true"
+              >
+                {notificationGlyph(n).icon}
+              </span>
+              {notificationTitleText(n.title)}
+            </div>
             {n.body !== null && n.body !== "" && (
               <div className="toast-body">{n.body}</div>
             )}

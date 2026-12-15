@@ -7,7 +7,7 @@ import {
   logFileMaxMbSchema,
   notificationSettingsSchema,
 } from "./config.js";
-import { notificationSchema } from "./notifications.js";
+import { notificationSchema, notifyKindSchema } from "./notifications.js";
 import { isUuidSid } from "./save-file.js";
 
 /** Response returned by the server's /healthz endpoint. */
@@ -708,14 +708,7 @@ export const termReconnectSchema = z.object({
   termIds: z.array(termIdSchema),
 });
 
-export const notifyKindSchema = z.enum([
-  "waiting",
-  "done",
-  "subagent_start",
-  "subagent_end",
-  "shell_start",
-  "shell_end",
-]);
+export { notifyKindSchema };
 
 export type NotifyKind = z.infer<typeof notifyKindSchema>;
 

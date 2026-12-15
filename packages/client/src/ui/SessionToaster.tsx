@@ -6,6 +6,7 @@ import {
   type SessionToast,
   visibleSessionToasts,
 } from "../state/session-toast-model.js";
+import { notifyKindGlyph } from "./notification-glyph.js";
 import {
   TOAST_MOTION_STYLE,
   useToastGlide,
@@ -52,7 +53,7 @@ export function SessionToaster({
       {stack.map(({ key, item: toast, motion }) => (
         <div
           key={key}
-          className={`toast session-toast session-toast-${toast.kind}`}
+          className={`toast session-toast tone-${notifyKindGlyph(toast.kind).tone}`}
           data-toast-key={key}
           data-motion={motion}
           aria-hidden={motion === "exiting" || undefined}
@@ -65,6 +66,12 @@ export function SessionToaster({
             onClick={() => onActivate(toast.cockpitTerminalId)}
           >
             <span className="session-toast-status">
+              <span
+                className="material-symbols-outlined toast-glyph"
+                aria-hidden="true"
+              >
+                {notifyKindGlyph(toast.kind).icon}
+              </span>
               {t(`notification.${notifyCategoryForKind(toast.kind) ?? "done"}`)}
             </span>
             {toast.org !== "" && (

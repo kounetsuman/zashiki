@@ -9,7 +9,7 @@ import {
 } from "@testing-library/react";
 import type { Notification } from "@zashiki/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Toaster, toastTitleText, visibleToasts } from "./Toaster.js";
+import { Toaster, visibleToasts } from "./Toaster.js";
 import { TOAST_ENTER_MS, TOAST_EXIT_MS } from "./toast-motion.js";
 
 afterEach(cleanup);
@@ -46,33 +46,20 @@ describe("visibleToasts", () => {
   });
 });
 
-describe("toastTitleText", () => {
-  it.each([
-    ["⚠️ エディタを起動できません", "エディタを起動できません"],
-    [
-      "🆕 新しいバージョン 1.2.3 が利用できます",
-      "新しいバージョン 1.2.3 が利用できます",
-    ],
-    ["✅ 完了 repo-a", "完了 repo-a"],
-    ["internal", "internal"],
-    ["PTY 🙂 inside", "PTY 🙂 inside"],
-    ["👍🏽 ok", "ok"],
-    ["© 2026 notice", "© 2026 notice"],
-    ["⚠️", "⚠️"],
-  ])("drops the leading emoji from %j", (title, expected) => {
-    expect(toastTitleText(title)).toBe(expected);
-  });
-});
-
 describe("Toaster", () => {
-  it("shows a server title without its leading emoji", () => {
+  it("shows a server title without its leading emoji, after the status icon", () => {
     render(
       <Toaster
-        notifications={[note({ title: "⚠️ エディタを起動できません" })]}
+        notifications={[
+          note({ level: "error", title: "⚠️ エディタを起動できません" }),
+        ]}
       />,
     );
-    expect(document.querySelector(".toast-title")?.textContent).toBe(
-      "エディタを起動できません",
+    const title = document.querySelector(".toast-title");
+    expect(title?.querySelector(".toast-glyph")?.textContent).toBe("error");
+    expect(title?.lastChild?.textContent).toBe("エディタを起動できません");
+    expect(document.querySelector(".toast")?.classList).toContain(
+      "tone-failure",
     );
   });
 

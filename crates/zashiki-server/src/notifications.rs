@@ -21,6 +21,7 @@ pub fn error_notification(id: String, code: &str, message: &str, created_at: u64
         dismissible: true,
         toast: Some(false),
         cockpit_terminal_id: None,
+        notify_kind: None,
     }
 }
 
@@ -42,6 +43,7 @@ pub fn warn_notification(
         dismissible: true,
         toast: None,
         cockpit_terminal_id: None,
+        notify_kind: None,
     }
 }
 
@@ -57,16 +59,20 @@ pub fn notify_notification(
     created_at: u64,
 ) -> Notification {
     let label = match kind {
-        NotifyKind::Waiting => "⏳ 応答待ち",
-        NotifyKind::Done => "✅ 完了",
-        NotifyKind::SubagentStart => "🤖 サブエージェント開始",
-        NotifyKind::SubagentEnd => "🤖 サブエージェント終了",
-        NotifyKind::ShellStart => "🐚 バックグラウンドシェル開始",
-        NotifyKind::ShellEnd => "🐚 バックグラウンドシェル終了",
+        NotifyKind::Waiting => "応答待ち",
+        NotifyKind::Done => "完了",
+        NotifyKind::SubagentStart => "サブエージェント開始",
+        NotifyKind::SubagentEnd => "サブエージェント終了",
+        NotifyKind::ShellStart => "バックグラウンドシェル開始",
+        NotifyKind::ShellEnd => "バックグラウンドシェル終了",
+    };
+    let level = match kind {
+        NotifyKind::Waiting => NotificationLevel::Warn,
+        _ => NotificationLevel::Info,
     };
     Notification {
         id,
-        level: NotificationLevel::Info,
+        level,
         title: format!("{label} {window_title}"),
         body: None,
         created_at,
@@ -74,6 +80,7 @@ pub fn notify_notification(
         dismissible: true,
         toast: Some(false),
         cockpit_terminal_id: Some(cockpit_terminal_id),
+        notify_kind: Some(kind),
     }
 }
 
@@ -109,6 +116,7 @@ pub fn pty_exhaustion_notification(created_at: u64) -> Notification {
         // Panel only, to avoid double-toasting with the ErrorDialog (same policy as error_notification).
         toast: Some(false),
         cockpit_terminal_id: None,
+        notify_kind: None,
     }
 }
 
@@ -134,6 +142,7 @@ pub fn scrollback_pressure_notification(used_bytes: usize, created_at: u64) -> N
         dismissible: true,
         toast: Some(true),
         cockpit_terminal_id: None,
+        notify_kind: None,
     }
 }
 
@@ -160,6 +169,7 @@ pub fn update_available_notification(version: &str, url: &str, created_at: u64) 
         dismissible: false,
         toast: Some(true),
         cockpit_terminal_id: None,
+        notify_kind: None,
     }
 }
 
@@ -235,6 +245,7 @@ pub fn boundary_notification(failure: BoundaryFailure, created_at: u64) -> Notif
         dismissible: true,
         toast: None,
         cockpit_terminal_id: None,
+        notify_kind: None,
     }
 }
 
@@ -302,6 +313,7 @@ mod tests {
             dismissible: true,
             toast: None,
             cockpit_terminal_id: None,
+            notify_kind: None,
         }
     }
 
@@ -386,8 +398,9 @@ mod tests {
             "repo-a",
             5,
         );
-        assert_eq!(w.title, "⏳ 応答待ち repo-a");
-        assert_eq!(w.level, NotificationLevel::Info);
+        assert_eq!(w.title, "応答待ち repo-a");
+        assert_eq!(w.level, NotificationLevel::Warn);
+        assert_eq!(w.notify_kind, Some(NotifyKind::Waiting));
         assert!(w.dismissible && !w.sticky);
         assert_eq!(w.toast, Some(false));
         assert_eq!(w.cockpit_terminal_id.as_deref(), Some("@3"));
@@ -398,7 +411,9 @@ mod tests {
             "repo-b",
             6,
         );
-        assert_eq!(d.title, "✅ 完了 repo-b");
+        assert_eq!(d.title, "完了 repo-b");
+        assert_eq!(d.level, NotificationLevel::Info);
+        assert_eq!(d.notify_kind, Some(NotifyKind::Done));
     }
 
     #[test]
