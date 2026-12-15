@@ -8,6 +8,16 @@ The principle is "let naming and structure speak first." When you feel a comment
 - **JSDoc**: Only when there is internal behavior that naming alone can't explain, and keep it concise.
 - **Tags** (`@param` / `@returns` / `@see`, etc.): Only the minimum when needed (extra lines from tags are acceptable; types are spoken by TS, so don't mechanically annotate every argument).
 
+## Colors
+
+Every color in the client comes from the shared palette: the CSS custom properties in `:root` of `packages/client/src/styles.css`.
+
+- Don't write a color literal (`#hex`, `rgb()` / `rgba()`, a named color) anywhere outside the `:root` palette: not in other rules of `styles.css`, component stylesheets, inline styles, SVG attributes, or TS.
+- In CSS and inline styles, use `var(--token)`. Where a real color value is needed (the xterm theme, terminal search highlights), read the token's computed value instead of holding a copy.
+- If the palette has no token for what you need, add one to the palette first. Name it by its role (like the existing `--ui-text-dim` or `--severity-warn`), not by its hue (`--blue`).
+- The only colors that don't come from the palette are the ones a user sets, such as an org color in `repos.conf`.
+- When you edit a rule that still has a literal, replace it with a token in the same change.
+
 ## Testing
 
 - Push logic into pure functions in shared/domain and guard it with Vitest unit tests (don't cram decision logic into e2e).
