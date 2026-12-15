@@ -998,15 +998,22 @@ export function App({
   // can't leak its label onto an unrelated later window.
   const pendingDuplicateLabelRef = useRef<string | null>(null);
 
+  // Names this window's terminal view in a start or restart, so the server starts the terminal at
+  // this view's size rather than whichever view reported a size last.
+  const askingView = useCallback((): { termId?: string } => {
+    const termId = session.getTermId();
+    return termId === null ? {} : { termId };
+  }, [session]);
+
   // Create a new session and, on the immediately following state.sync, auto-switch the
   // main area to the new window (markNewRequested). Shared by both the Cmd+N and list onNew paths.
   const newSession = useCallback(
     (org: string): void => {
       pendingDuplicateLabelRef.current = null;
       store.markNewRequested();
-      control.send({ t: "cockpitTerminal.new", org });
+      control.send({ t: "cockpitTerminal.new", org, ...askingView() });
     },
-    [store, control],
+    [store, control, askingView],
   );
 
   // Launch a new independent cockpit terminal that forks the source session. No-op for sessions without a
@@ -1030,18 +1037,23 @@ export function App({
         t: "cockpitTerminal.new",
         org: source.org,
         resumeSid: sid,
+        ...askingView(),
       });
     },
-    [cockpitTerminals, conversationTitles, store, control],
+    [cockpitTerminals, conversationTitles, store, control, askingView],
   );
 
   // Relaunch a terminal whose process has ended. The id is kept, so the server resumes the same
   // conversation instead of starting a new one.
   const restartSession = useCallback(
     (cockpitTerminalId: string): void => {
-      control.send({ t: "cockpitTerminal.restart", cockpitTerminalId });
+      control.send({
+        t: "cockpitTerminal.restart",
+        cockpitTerminalId,
+        ...askingView(),
+      });
     },
-    [control],
+    [control, askingView],
   );
 
   // Stamp the pending copy label onto the forked window once it lands in state.sync. The added id is

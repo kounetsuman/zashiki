@@ -569,9 +569,90 @@ describe("App", () => {
     );
     fireEvent.click(screen.getByRole("menuitem", { name: "削除" }));
     expect(control.sent).toEqual([
-      { t: "cockpitTerminal.new", org: "kilo" },
+      { t: "cockpitTerminal.new", org: "kilo", termId: "term-current" },
       { t: "cockpitTerminal.close", cockpitTerminalId: "@2" },
     ]);
+  });
+
+  it("restarting a terminal names this window's view, so it restarts at this view's size", async () => {
+    const control = createFakeAppControl();
+    const { session } = fakeAppSession();
+    render(
+      <App
+        control={control}
+        session={session}
+        gitApi={fakeGitApi}
+        fsApi={fakeFsApi}
+        filesApi={fakeFilesApi}
+        filesListApi={fakeFilesListApi}
+        reposApi={fakeReposApi}
+      />,
+    );
+    act(() =>
+      control.emit({
+        t: "state.sync",
+        cockpitTerminals: [
+          {
+            cockpitTerminalId: "11111111-2222-4333-8444-555566667777",
+            name: "tango",
+            org: "kilo",
+            repo: "tango",
+            state: "exited",
+            title: null,
+            active: false,
+          },
+        ],
+        orgs: ["kilo"],
+        orgColors: {},
+        orgAliases: {},
+      }),
+    );
+    fireEvent.contextMenu(inList().getByRole("button", { name: ROW_TANGO }));
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "ターミナルを再起動" }),
+    );
+    const confirm = () =>
+      screen.getByRole("menuitem", {
+        name: "ターミナルを再起動（確定）",
+      }) as HTMLButtonElement;
+    await waitFor(() => expect(confirm().disabled).toBe(false));
+    fireEvent.click(confirm());
+    expect(control.sent).toContainEqual({
+      t: "cockpitTerminal.restart",
+      cockpitTerminalId: "11111111-2222-4333-8444-555566667777",
+      termId: "term-current",
+    });
+  });
+
+  it("a new session from a window with no terminal view open names no view", () => {
+    const control = createFakeAppControl();
+    const { session } = fakeAppSession();
+    render(
+      <App
+        control={control}
+        session={{ ...session, getTermId: () => null }}
+        gitApi={fakeGitApi}
+        fsApi={fakeFsApi}
+        filesApi={fakeFilesApi}
+        filesListApi={fakeFilesListApi}
+        reposApi={fakeReposApi}
+      />,
+    );
+    act(() =>
+      control.emit({
+        t: "state.sync",
+        cockpitTerminals,
+        orgs: ["kilo"],
+        orgColors: {},
+        orgAliases: {},
+      }),
+    );
+    fireEvent.contextMenu(screen.getByText(/kilo \(/));
+    fireEvent.click(screen.getByRole("menuitem", { name: "新規セッション" }));
+    expect(control.sent).toContainEqual({
+      t: "cockpitTerminal.new",
+      org: "kilo",
+    });
   });
 
   it("when creating a new session switches to the new window, focusNonce is passed to TerminalView (store -> App -> TerminalView wiring)", () => {
@@ -678,6 +759,7 @@ describe("App", () => {
     expect(control.sent).toContainEqual({
       t: "cockpitTerminal.new",
       org: "kilo",
+      termId: "term-current",
     });
     // Selecting a delta session points Cmd+N at that org (expand via double click).
     fireEvent.doubleClick(screen.getByRole("button", { name: ROW_APP }));
@@ -685,6 +767,7 @@ describe("App", () => {
     expect(control.sent).toContainEqual({
       t: "cockpitTerminal.new",
       org: "delta",
+      termId: "term-current",
     });
   });
 
@@ -944,6 +1027,7 @@ describe("App", () => {
       t: "cockpitTerminal.new",
       org: "kilo",
       resumeSid: "0b6cbc45-83a9-4f2e-9c3d-1a2b3c4d5e6f",
+      termId: "term-current",
     });
   });
 
@@ -989,6 +1073,7 @@ describe("App", () => {
       t: "cockpitTerminal.new",
       org: "kilo",
       resumeSid: SRC,
+      termId: "term-current",
     });
     // The fork copies the transcript, so it arrives with the same auto title under a new id.
     const FORK = "11111111-2222-4333-8444-555566667777";

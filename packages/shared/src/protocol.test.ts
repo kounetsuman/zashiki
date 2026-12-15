@@ -311,6 +311,7 @@ describe("clientMessageSchema", () => {
     [{ t: "term.select", termId, cockpitTerminalId: "@2" }],
     [{ t: "term.close", termId }],
     [{ t: "cockpitTerminal.new", org: "kilo" }],
+    [{ t: "cockpitTerminal.new", org: "kilo", termId }],
     [
       {
         t: "cockpitTerminal.new",
@@ -323,6 +324,13 @@ describe("clientMessageSchema", () => {
       {
         t: "cockpitTerminal.restart",
         cockpitTerminalId: "0b6cbc45-83a9-4f2e-9c3d-1a2b3c4d5e6f",
+      },
+    ],
+    [
+      {
+        t: "cockpitTerminal.restart",
+        cockpitTerminalId: "0b6cbc45-83a9-4f2e-9c3d-1a2b3c4d5e6f",
+        termId,
       },
     ],
     [{ t: "cockpitTerminal.reorder", order: ["@1", "@5"] }],
