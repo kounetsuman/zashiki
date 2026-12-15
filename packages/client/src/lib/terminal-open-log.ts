@@ -66,7 +66,6 @@ function parserOf(
 
 interface Measuring {
   readonly opening: Opening;
-  readonly keptLive: boolean;
   readonly blocked: { blockedMs(): number; stop(): void };
   firstByteAt: number | null;
   replayEndedAt: number | null;
@@ -116,12 +115,11 @@ export class TerminalOpenLog {
     return this.measuring !== null;
   }
 
-  begin(opening: Opening, { keptLive = false } = {}): void {
+  begin(opening: Opening): void {
     this.end("left");
     if (finished.has(opening)) return;
     this.measuring = {
       opening,
-      keptLive,
       blocked: watchBlocked(this.now),
       firstByteAt: null,
       replayEndedAt: null,
@@ -188,7 +186,7 @@ export class TerminalOpenLog {
       totalMs: ms(now - m.opening.since),
       outcome,
       cause: m.opening.cause,
-      keptLive: m.keptLive || (outcome === "shown" && m.firstByteAt === null),
+      keptLive: false,
       replayChars: m.replayChars,
       sizeChanges: m.sizeChanges,
       pullBacks: m.pullBacks,

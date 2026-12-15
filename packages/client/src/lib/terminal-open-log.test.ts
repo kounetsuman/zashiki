@@ -111,11 +111,11 @@ describe("TerminalOpenLog", () => {
     ]);
   });
 
-  it("marks one shown without a replay as kept live", () => {
+  it("never marks one shown without a replay as kept live", () => {
     const { log, entries } = setup();
     log.begin(opening());
     log.end("shown");
-    expect(entries[0]).toMatchObject({ keptLive: true, replayChars: 0 });
+    expect(entries[0]).toMatchObject({ keptLive: false, replayChars: 0 });
     expect(entries[0]).not.toHaveProperty("firstByteMs");
   });
 

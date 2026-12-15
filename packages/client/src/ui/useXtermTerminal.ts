@@ -243,17 +243,15 @@ export function useXtermTerminal({
     const openLog = new TerminalOpenLog(term, (entry) =>
       clientLog.report(entry),
     );
-    const beginUnasked = (
-      cause: OpeningCause,
-      since: number,
-      keptLive: boolean,
-    ): void => {
+    const beginUnasked = (cause: OpeningCause, since: number): void => {
       const shown = shownCockpitTerminalId.current;
       if (shown === null || openLog.isMeasuring()) return;
-      openLog.begin(
-        { opId: crypto.randomUUID(), cockpitTerminalId: shown, cause, since },
-        { keptLive },
-      );
+      openLog.begin({
+        opId: crypto.randomUUID(),
+        cockpitTerminalId: shown,
+        cause,
+        since,
+      });
     };
     const blankWatch = new BlankTerminalWatch({
       isBlank: () =>
@@ -532,7 +530,7 @@ export function useXtermTerminal({
         replaysInFlight.current === 0 &&
         replayedCockpitTerminalId.current === shown &&
         !openLog.isMeasuring();
-      if (drawnLive) beginUnasked("switch", performance.now(), true);
+      if (drawnLive) beginUnasked("switch", performance.now());
       const fitOnDraw = term.onRender(() => {
         fitOnDraw.dispose();
         if (drawnLive) openLog.end("shown");
@@ -694,7 +692,7 @@ export function useXtermTerminal({
     const offData = session.onData((chunk) => {
       const replayStarts = chunk.includes(RESTORE_START);
       if (replayStarts) {
-        beginUnasked("history_replaced", performance.now(), false);
+        beginUnasked("history_replaced", performance.now());
         blankWatch.rebuilt();
       }
       openLog.received(chunk.length, replayStarts);
