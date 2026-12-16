@@ -19,10 +19,10 @@ describe("rememberedLine", () => {
     );
   });
 
-  it("remembers the line of a viewport on the latest output, so output written while away stays below it", () => {
-    expect(rememberedLine({ type: "normal", viewportY: 400, baseY: 400 })).toBe(
-      400,
-    );
+  it("remembers nothing for a viewport on the latest output, so output written while away is shown on return", () => {
+    expect(
+      rememberedLine({ type: "normal", viewportY: 400, baseY: 400 }),
+    ).toBeNull();
   });
 
   it("remembers nothing for a full-screen program, which scrolls by itself", () => {
