@@ -771,6 +771,26 @@ describe("TerminalView", () => {
       expect(term.scrollToBottomSmoothness).toHaveLength(followsBeforeLater);
     });
 
+    it("brings a terminal back to the same text once its width changed while away", async () => {
+      const text = (n: number): string => `the text of line number ${n}`;
+      const { f, term, switchTo } = renderTerminal("a");
+      term.setLines(Array.from({ length: 424 }, (_, n) => text(n)));
+      leaveAt(term, 120, 400);
+      switchTo("b");
+      term.cols = 40;
+      switchTo("a");
+      term.setLines(
+        Array.from({ length: 848 }, (_, n) =>
+          n % 2 === 0 ? text(n / 2).slice(0, 14) : text((n - 1) / 2).slice(14),
+        ),
+      );
+      leaveAt(term, 0, 824);
+      await act(async () => {
+        f.emitData(`${REPLAY}\x1b]7790;end;a\x07`);
+      });
+      expect(term.scrollToLineArg).toBe(240);
+    });
+
     it("lets go of the line to return to once the past-screen tag jumps to the latest output", () => {
       const { f, term, switchTo } = renderTerminal("a");
       leaveAt(term, 120, 400);
