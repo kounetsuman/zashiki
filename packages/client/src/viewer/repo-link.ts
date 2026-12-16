@@ -2,13 +2,20 @@ import { isWebLink } from "../lib/web-url.js";
 
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 
+/** A file name with an extension and a `:line` or `:line:column` after it, as in `src/a.ts:42`. */
+const LINE_SUFFIX = /^([^:?#]*\.[^:?#]*):\d+(:\d+)?(?=$|[?#])/;
+
+function withoutLine(href: string): string {
+  return href.replace(LINE_SUFFIX, "$1");
+}
+
 /**
  * Whether the browser would resolve `href` against the app's own address, so that following it
  * would replace the app. `http:a.md` is one of these: without `//` it is relative to the page.
  */
 export function isLocalLink(href: string): boolean {
   if (isWebLink(href) || href.startsWith("#")) return false;
-  return !SCHEME.test(href) || /^https?:/i.test(href);
+  return !SCHEME.test(withoutLine(href)) || /^https?:/i.test(href);
 }
 
 /**
@@ -19,10 +26,11 @@ export function resolveRepoLink(
   href: string,
   fromRelPath: string,
 ): string | null {
-  if (SCHEME.test(href)) return null;
+  const file = withoutLine(href);
+  if (SCHEME.test(file)) return null;
   let path: string;
   try {
-    path = decodeURIComponent(href.replace(/[?#].*$/s, ""));
+    path = decodeURIComponent(file.replace(/[?#].*$/s, ""));
   } catch {
     return null;
   }

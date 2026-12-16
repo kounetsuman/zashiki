@@ -10,6 +10,7 @@ describe("isLocalLink", () => {
       "../a.md",
       "/a.md",
       "?q=1",
+      "a.ts:42",
       "",
       "http:a.md",
     ]) {
@@ -23,6 +24,7 @@ describe("isLocalLink", () => {
       "//example.com/a.md",
       "#heading",
       "mailto:a@example.com",
+      "tel:123",
     ]) {
       expect(isLocalLink(href), href).toBe(false);
     }
@@ -48,6 +50,11 @@ describe("resolveRepoLink", () => {
     expect(resolveRepoLink("%E3%83%A1%E3%83%A2%20%231.md", "index.md")).toBe(
       "メモ #1.md",
     );
+  });
+
+  it("drops a line number after the file name", () => {
+    expect(resolveRepoLink("a.ts:42", "index.md")).toBe("a.ts");
+    expect(resolveRepoLink("src/a.ts:42:7", "index.md")).toBe("src/a.ts");
   });
 
   it("returns null for a path outside the repo, also when encoded", () => {
