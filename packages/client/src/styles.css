@@ -2131,6 +2131,7 @@ textarea {
 }
 
 .conversation-reply .viewer-link-unresolved,
+.conversation-reply .viewer-wikilink-unresolved,
 .viewer-preview .viewer-link-unresolved,
 .viewer-preview .viewer-wikilink-unresolved {
   color: var(--ui-text-muted);

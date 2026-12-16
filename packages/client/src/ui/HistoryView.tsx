@@ -23,7 +23,7 @@ const ConversationEntry = memo(function ConversationEntry({
   const markup = useMemo(
     () =>
       item.kind === "assistant_text"
-        ? { __html: renderMarkdown(item.text) }
+        ? { __html: renderMarkdown(item.text, { wikiLinkFiles: null }) }
         : null,
     [item],
   );

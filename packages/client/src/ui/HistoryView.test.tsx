@@ -52,6 +52,15 @@ describe("HistoryView", () => {
     expect(screen.getByText("会話を圧縮しました")).toBeTruthy();
   });
 
+  it("shows links to files in a reply without a target, as it has no repo to open them from", () => {
+    const { container } = renderView(
+      numbered({ kind: "assistant_text", text: "[a](a.md) and [[b]]" }),
+    );
+    expect(container.querySelector("[href]")).toBeNull();
+    expect(container.querySelector(".viewer-link-unresolved")).toBeTruthy();
+    expect(container.querySelector(".viewer-wikilink-unresolved")).toBeTruthy();
+  });
+
   it("asks for older entries only when the reader scrolls up to the top, and marks the start once reached", () => {
     const { onLoadOlder, rerender, container } = renderView(
       numbered({ kind: "prompt", text: "a" }),
