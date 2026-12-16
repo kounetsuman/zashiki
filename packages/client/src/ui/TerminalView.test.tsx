@@ -791,6 +791,32 @@ describe("TerminalView", () => {
       expect(term.scrollToLineArg).toBe(240);
     });
 
+    it("looks the text up again in a replay that takes the place of the one it was found in", async () => {
+      const text = (n: number): string => `the text of line number ${n}`;
+      const lines = Array.from({ length: 424 }, (_, n) => text(n));
+      const { f, term, switchTo } = renderTerminal("a");
+      term.setLines(lines);
+      leaveAt(term, 120, 400);
+      switchTo("b");
+      term.cols = 100;
+      switchTo("a");
+      leaveAt(term, 0, 400);
+      await act(async () => {
+        f.emitData(`${REPLAY}\x1b]7790;end;a\x07`);
+      });
+      expect(term.scrollToLineArg).toBe(120);
+
+      term.setLines([
+        ...Array.from({ length: 300 }, (_, n) => `saved before ${n}`),
+        ...lines,
+      ]);
+      leaveAt(term, 0, 700);
+      await act(async () => {
+        f.emitData(`${REPLAY}\x1b]7790;end;a\x07`);
+      });
+      expect(term.scrollToLineArg).toBe(420);
+    });
+
     it("lets go of the line to return to once the past-screen tag jumps to the latest output", () => {
       const { f, term, switchTo } = renderTerminal("a");
       leaveAt(term, 120, 400);

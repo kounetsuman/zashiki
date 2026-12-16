@@ -351,6 +351,10 @@ export function useXtermTerminal({
       if (restore.place.cols === term.cols) return restore.place.row;
       return restore.found?.cols === term.cols ? restore.found.line : null;
     };
+    const forgetFoundLine = (): void => {
+      const restore = restoreRef.current;
+      if (restore?.found) restoreRef.current = { ...restore, found: null };
+    };
     const findRestoreLine = (): number | null => {
       const restore = restoreRef.current;
       const known = restoreLine();
@@ -550,6 +554,7 @@ export function useXtermTerminal({
         return;
       }
       openLog.replayEnded();
+      forgetFoundLine();
       const line = findRestoreLine();
       // The rebuilt history is too short to reach the line.
       if (line !== null && term.buffer.active.baseY <= line) {
@@ -572,6 +577,7 @@ export function useXtermTerminal({
       },
       () => {
         replaysInFlight.current += 1;
+        forgetFoundLine();
       },
       { pullBack: (run) => openLog.pullBack(run) },
     );
