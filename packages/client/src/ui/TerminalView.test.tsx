@@ -829,7 +829,7 @@ describe("TerminalView", () => {
 
     it("keeps a terminal's line through the end of another terminal's replay arriving first", async () => {
       const { f, term, switchTo } = renderTerminal("a");
-      leaveAt(term, 400, 400);
+      leaveAt(term, 400, 450);
       switchTo("b");
       switchTo("a");
       leaveAt(term, 0, 100);
@@ -870,6 +870,36 @@ describe("TerminalView", () => {
       f.emitData(REPLAY);
       expect(term.scrollToLineArg).toBeNull();
       expect(term.scrollToBottomSmoothness).toHaveLength(1);
+    });
+
+    it("shows the output written while away for a terminal left at the bottom", () => {
+      const { f, term, switchTo } = renderTerminal("a");
+      leaveAt(term, 400, 400);
+      switchTo("b");
+      switchTo("a");
+      leaveAt(term, 0, 450);
+      f.emitData(REPLAY);
+      expect(term.scrollToLineArg).toBeNull();
+      expect(term.scrollToBottomSmoothness).toHaveLength(1);
+    });
+
+    it("forgets the line of a terminal once it is left at the bottom", async () => {
+      const { f, term, switchTo } = renderTerminal("a");
+      leaveAt(term, 120, 400);
+      switchTo("b");
+      switchTo("a");
+      leaveAt(term, 0, 400);
+      f.emitData(REPLAY);
+      await endReplay(f, "a");
+      act(() => term.emitData("x"));
+
+      leaveAt(term, 400, 400);
+      switchTo("b");
+      switchTo("a");
+      term.scrollToLineArg = null;
+      leaveAt(term, 0, 450);
+      f.emitData(REPLAY);
+      expect(term.scrollToLineArg).toBeNull();
     });
 
     it("follows the latest output on a re-attach without a switch", () => {

@@ -532,7 +532,7 @@ export function useXtermTerminal({
       }
       openLog.replayEnded();
       const restore = restoreRef.current;
-      // The line left at had nothing below it yet: there is no newer output to hold the view above.
+      // The rebuilt history is too short to reach the line.
       if (restore && term.buffer.active.baseY <= restore.line) {
         restoreRef.current = null;
       }
