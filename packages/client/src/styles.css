@@ -2130,6 +2130,8 @@ textarea {
   vertical-align: -0.125em;
 }
 
+.conversation-reply .viewer-link-unresolved,
+.viewer-preview .viewer-link-unresolved,
 .viewer-preview .viewer-wikilink-unresolved {
   color: var(--ui-text-muted);
   text-decoration: underline dashed;

@@ -192,6 +192,46 @@ describe("Viewer", () => {
     );
   });
 
+  describe("relative links in the Markdown preview", () => {
+    const note: ViewerBuffer = {
+      ...base,
+      relPath: "notes/b.md",
+      content: "see [other](./a.md)\n",
+      preview: true,
+    };
+
+    function clickLink(buffer: ViewerBuffer) {
+      const onOpenFile = vi.fn();
+      render(
+        <Viewer
+          buffer={buffer}
+          onTogglePreview={noop}
+          onCopyPath={noop}
+          onOpenFile={onOpenFile}
+        />,
+      );
+      const link = screen.getByText("other");
+      const click = new MouseEvent("click", {
+        bubbles: true,
+        cancelable: true,
+      });
+      link.dispatchEvent(click);
+      return { link, click, onOpenFile };
+    }
+
+    it("opens the linked file in the Viewer instead of leaving the app", () => {
+      const { click, onOpenFile } = clickLink(note);
+      expect(click.defaultPrevented).toBe(true);
+      expect(onOpenFile).toHaveBeenCalledWith("/ws/repo", "notes/a.md");
+    });
+
+    it("leads nowhere in a file opened from outside a repo", () => {
+      const { link, onOpenFile } = clickLink({ ...note, external: true });
+      expect(link.hasAttribute("href")).toBe(false);
+      expect(onOpenFile).not.toHaveBeenCalled();
+    });
+  });
+
   describe("wiki links in the Markdown preview", () => {
     const note: ViewerBuffer = {
       ...base,

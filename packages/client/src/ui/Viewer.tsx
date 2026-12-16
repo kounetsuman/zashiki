@@ -72,9 +72,11 @@ function clickedRemoteDiagram(event: MouseEvent): HTMLElement | null {
   return event.target.closest<HTMLElement>(".viewer-mermaid");
 }
 
-function clickedWikiLink(event: MouseEvent): HTMLElement | null {
+function clickedFileLink(event: MouseEvent): HTMLElement | null {
   if (!(event.target instanceof Element)) return null;
-  return event.target.closest<HTMLElement>("a.viewer-wikilink");
+  return event.target.closest<HTMLElement>(
+    "a.viewer-wikilink, a[data-repo-path]",
+  );
 }
 
 function clickedRemoteImageSrc(event: MouseEvent): string | null {
@@ -138,7 +140,7 @@ export interface ViewerProps {
   onRevealed?(): void;
   /** Lists a repo's files (repo-relative) for the Markdown preview's wiki links to resolve against. */
   listRepoFiles?(repoPath: string): Promise<readonly string[]>;
-  /** Opens a repo file in the Viewer (a wiki link in the Markdown preview was clicked). */
+  /** Opens a repo file in the Viewer (a link to it in the Markdown preview was clicked). */
   onOpenFile?(repoPath: string, relPath: string): void;
 }
 
@@ -483,7 +485,7 @@ export function Viewer({
         ? renderMarkdown(buffer.content ?? "", {
             loadedRemoteImages,
             remoteImageLabel: (host) => t("viewer.loadRemoteImage", { host }),
-            relPath: buffer.relPath,
+            relPath: buffer.external === true ? undefined : buffer.relPath,
             wikiLinkFiles,
             wikiLinkMissingLabel: (target) =>
               t("viewer.wikiLinkMissing", { target }),
@@ -493,6 +495,7 @@ export function Viewer({
       showsMarkdownPreview,
       buffer.content,
       buffer.relPath,
+      buffer.external,
       loadedRemoteImages,
       wikiLinkFiles,
       t,
@@ -531,10 +534,10 @@ export function Viewer({
 
   const handlePreviewClick = useCallback(
     (event: MouseEvent) => {
-      const wikiLink = clickedWikiLink(event);
-      if (wikiLink !== null) {
+      const fileLink = clickedFileLink(event);
+      if (fileLink !== null) {
         event.preventDefault();
-        const path = wikiLink.dataset.wikiPath;
+        const path = fileLink.dataset.repoPath;
         if (path !== undefined) onOpenFile?.(buffer.repoPath, path);
         return;
       }

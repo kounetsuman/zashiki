@@ -3,6 +3,7 @@ import MarkdownIt from "markdown-it";
 import { isWebLink } from "../lib/web-url.js";
 import { type Frontmatter, splitFrontmatter } from "./frontmatter.js";
 import { remoteImageHost } from "./remote-host.js";
+import { isLocalLink, resolveRepoLink } from "./repo-link.js";
 import { parseWikiLink, resolveWikiLink, type WikiLink } from "./wiki-link.js";
 
 type Markdown = InstanceType<typeof MarkdownIt>;
@@ -64,18 +65,35 @@ const mermaidFences = (md: Markdown) => {
 
 /**
  * The desktop window refuses to leave the app in place, so a web link has to open a new window,
- * which the app hands to the default browser.
+ * which the app hands to the default browser. A local link would resolve to the app's own address
+ * and replace the app with a missing page, so it never keeps its `href`: it names the repo file to
+ * open instead, or is no link at all when there is none.
  */
-const webLinksInNewWindow = (md: Markdown) => {
+const linkTargets = (md: Markdown) => {
   const defaultLinkOpen =
     md.renderer.rules.link_open ??
     ((tokens, idx, options, _env, self) =>
       self.renderToken(tokens, idx, options));
   md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
     const token = tokens[idx];
-    if (token !== undefined && isWebLink(String(token.attrGet("href") ?? ""))) {
+    if (token === undefined)
+      return defaultLinkOpen(tokens, idx, options, env, self);
+    const href = String(token.attrGet("href") ?? "");
+    if (isWebLink(href)) {
       token.attrSet("target", "_blank");
       token.attrSet("rel", "noopener noreferrer");
+    } else if (isLocalLink(href)) {
+      const { relPath } = (env ?? {}) as RenderMarkdownOptions;
+      const path =
+        relPath === undefined ? null : resolveRepoLink(href, relPath);
+      if (path === null) {
+        token.attrs = (token.attrs ?? []).filter(([name]) => name !== "href");
+        token.attrJoin("class", "viewer-link-unresolved");
+      } else {
+        token.attrSet("href", "#");
+        token.attrSet("data-repo-path", path);
+        if (token.attrGet("title") === null) token.attrSet("title", path);
+      }
     }
     return defaultLinkOpen(tokens, idx, options, env, self);
   };
@@ -86,7 +104,10 @@ export interface RenderMarkdownOptions {
   loadedRemoteImages?: ReadonlySet<string>;
   /** Tooltip of a remote image's load button, which otherwise shows the source URL. */
   remoteImageLabel?: (host: string) => string;
-  /** Repo-relative path of the file being rendered; wiki links prefer targets in its folder. */
+  /**
+   * Repo-relative path of the file being rendered: relative links resolve from its folder and wiki
+   * links prefer targets there. Without it, relative links lead nowhere.
+   */
   relPath?: string;
   /**
    * Repo-relative paths wiki links resolve against: undefined while they load (links render
@@ -161,7 +182,7 @@ const wikiLinks = (md: Markdown) => {
       const title = wikiLinkMissingLabel?.(link.target) ?? link.target;
       return `<span class="viewer-wikilink viewer-wikilink-unresolved" title="${escapeHtml(title)}">${content}</span>`;
     }
-    return `<a class="viewer-wikilink" href="#" data-wiki-path="${escapeHtml(path)}" title="${escapeHtml(path)}">${content}</a>`;
+    return `<a class="viewer-wikilink" href="#" data-repo-path="${escapeHtml(path)}" title="${escapeHtml(path)}">${content}</a>`;
   };
 };
 
@@ -172,7 +193,7 @@ const renderer = new MarkdownIt({
 })
   .use(taskLists)
   .use(mermaidFences)
-  .use(webLinksInNewWindow)
+  .use(linkTargets)
   .use(remoteImages)
   .use(wikiLinks);
 
