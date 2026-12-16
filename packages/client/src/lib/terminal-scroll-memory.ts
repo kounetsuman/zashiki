@@ -25,8 +25,8 @@ export interface HistoryPlace {
   /** The row at its top, at the width it was left at. */
   readonly row: number;
   readonly cols: number;
-  /** How many rows the buffer had. */
-  readonly length: number;
+  /** How many characters were above it. Output written below while away does not change it. */
+  readonly inkAbove: number;
   /** The blank rows at its top. */
   readonly blankRows: number;
   /** The characters from its first row with any, as {@link rowInk} reads them. */
@@ -57,10 +57,12 @@ export function rememberedPlace(
     ink += inkAt(buffer, y);
     if (ink === "") blankRows++;
   }
+  let inkAbove = 0;
+  for (let y = 0; y < row; y++) inkAbove += inkAt(buffer, y).length;
   return {
     row,
     cols,
-    length: buffer.length,
+    inkAbove,
     blankRows,
     ink: ink.slice(0, PLACE_INK_LENGTH),
   };
@@ -80,7 +82,6 @@ function inkAt(buffer: HistoryBuffer, y: number): string {
  * nowhere whole is looked up by ever shorter pieces of it, and failing that by how far in it was.
  */
 export function findPlace(buffer: HistoryBuffer, place: HistoryPlace): number {
-  const expected = Math.round((place.row / place.length) * buffer.length);
   const starts: number[] = [];
   const inks: string[] = [];
   let total = 0;
@@ -98,7 +99,7 @@ export function findPlace(buffer: HistoryBuffer, place: HistoryPlace): number {
   ) {
     for (let from = 0; from + length <= place.ink.length; from += length) {
       const at = nearestTo(
-        starts[expected] ?? total,
+        place.inkAbove,
         history,
         place.ink.slice(from, from + length),
       );
@@ -109,7 +110,7 @@ export function findPlace(buffer: HistoryBuffer, place: HistoryPlace): number {
         );
     }
   }
-  return expected;
+  return rowHolding(starts, place.inkAbove);
 }
 
 function nearestTo(

@@ -121,24 +121,26 @@ describe("findPlace", () => {
     );
   });
 
-  it("takes the same text about as far in, when it is in the history more than once", async () => {
-    const output = `${paragraphs(1, 30)}\r\n`.repeat(3);
-    const term = await terminal(output, 80);
-    term.scrollToLine(45);
-    const place = rememberedPlace(term.buffer.active, term.cols);
+  it("takes the one it was left at when the same text was written again while away", async () => {
+    const run = `${paragraphs(1, 30)}\r\n`;
+    const left = await terminal(run.repeat(2), 80);
+    left.scrollToLine(10);
+    const place = rememberedPlace(left.buffer.active, left.cols);
     if (!place) throw new Error("not scrolled back");
-    const narrow = await terminal(output, 45);
-    const { length } = narrow.buffer.active;
-    const row = findPlace(narrow.buffer.active, place);
-    expect(Math.abs(row / length - place.row / place.length)).toBeLessThan(0.1);
+    const first = await leftAt(
+      run.repeat(2),
+      50,
+      textAt(left, 10).slice(0, 13),
+    );
+    const term = await terminal(run.repeat(8), 50);
+    expect(findPlace(term.buffer.active, place)).toBe(first.row);
   });
 
-  it("goes by how far in it was when the text is gone", async () => {
+  it("goes by how much was above it when the text is gone", async () => {
     const place = await leftAt(paragraphs(1, 60), 80, "paragraph 30 ");
-    const term = await terminal("other output\r\n".repeat(100), 50);
-    const { length } = term.buffer.active;
+    const term = await terminal("other output\r\n".repeat(400), 50);
     expect(findPlace(term.buffer.active, place)).toBe(
-      Math.round((place.row / place.length) * length),
+      Math.floor(place.inkAbove / "otheroutput".length),
     );
   });
 });
