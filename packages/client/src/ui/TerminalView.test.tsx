@@ -771,6 +771,52 @@ describe("TerminalView", () => {
       expect(term.scrollToBottomSmoothness).toHaveLength(followsBeforeLater);
     });
 
+    it("brings a terminal back to the same text once its width changed while away", async () => {
+      const text = (n: number): string => `the text of line number ${n}`;
+      const { f, term, switchTo } = renderTerminal("a");
+      term.setLines(Array.from({ length: 424 }, (_, n) => text(n)));
+      leaveAt(term, 120, 400);
+      switchTo("b");
+      term.cols = 40;
+      switchTo("a");
+      term.setLines(
+        Array.from({ length: 848 }, (_, n) =>
+          n % 2 === 0 ? text(n / 2).slice(0, 14) : text((n - 1) / 2).slice(14),
+        ),
+      );
+      leaveAt(term, 0, 824);
+      await act(async () => {
+        f.emitData(`${REPLAY}\x1b]7790;end;a\x07`);
+      });
+      expect(term.scrollToLineArg).toBe(240);
+    });
+
+    it("looks the text up again in a replay that takes the place of the one it was found in", async () => {
+      const text = (n: number): string => `the text of line number ${n}`;
+      const lines = Array.from({ length: 424 }, (_, n) => text(n));
+      const { f, term, switchTo } = renderTerminal("a");
+      term.setLines(lines);
+      leaveAt(term, 120, 400);
+      switchTo("b");
+      term.cols = 100;
+      switchTo("a");
+      leaveAt(term, 0, 400);
+      await act(async () => {
+        f.emitData(`${REPLAY}\x1b]7790;end;a\x07`);
+      });
+      expect(term.scrollToLineArg).toBe(120);
+
+      term.setLines([
+        ...Array.from({ length: 300 }, (_, n) => `saved before ${n}`),
+        ...lines,
+      ]);
+      leaveAt(term, 0, 700);
+      await act(async () => {
+        f.emitData(`${REPLAY}\x1b]7790;end;a\x07`);
+      });
+      expect(term.scrollToLineArg).toBe(420);
+    });
+
     it("lets go of the line to return to once the past-screen tag jumps to the latest output", () => {
       const { f, term, switchTo } = renderTerminal("a");
       leaveAt(term, 120, 400);
@@ -996,7 +1042,21 @@ describe("TerminalView", () => {
       expect(term.scrollToLineArg).toBeNull();
     });
 
-    it("gives up on a history that no longer reaches the line, instead of jumping up later", () => {
+    it("comes back to the line however long the history takes to write once it arrived", () => {
+      vi.useFakeTimers();
+      const { f, term, switchTo } = renderTerminal("a");
+      leaveAt(term, 120, 400);
+      switchTo("b");
+      switchTo("a");
+      leaveAt(term, 0, 400);
+      term.deferWrites = true;
+      f.emitData(REPLAY);
+      vi.advanceTimersByTime(SCROLL_RESTORE_WINDOW_MS * 2);
+      term.flushWrites();
+      expect(term.scrollToLineArg).toBe(120);
+    });
+
+    it("comes back to the line when the rest of the history arrives late", () => {
       vi.useFakeTimers();
       const { f, term, switchTo } = renderTerminal("a");
       leaveAt(term, 120, 400);
@@ -1004,8 +1064,60 @@ describe("TerminalView", () => {
       switchTo("a");
       leaveAt(term, 0, 60);
       f.emitData(REPLAY);
+      vi.advanceTimersByTime(SCROLL_RESTORE_WINDOW_MS * 2);
+      leaveAt(term, 0, 400);
+      f.emitData("rest of the history\r\n");
+      expect(term.scrollToLineArg).toBe(120);
+    });
 
+    it("follows the latest output on a replay arriving long after the switch", () => {
+      vi.useFakeTimers();
+      const { f, term, switchTo } = renderTerminal("a");
+      leaveAt(term, 120, 400);
+      switchTo("b");
+      switchTo("a");
       vi.advanceTimersByTime(SCROLL_RESTORE_WINDOW_MS);
+      leaveAt(term, 0, 400);
+      f.emitData(REPLAY);
+      expect(term.scrollToLineArg).toBeNull();
+    });
+
+    it("does not take a program's own clear for the replay", () => {
+      const { f, term, switchTo } = renderTerminal("a");
+      leaveAt(term, 120, 400);
+      switchTo("b");
+      switchTo("a");
+      leaveAt(term, 0, 400);
+      f.emitData("\x1b[H\x1b[2J\x1b[3J");
+      expect(term.scrollToLineArg).toBeNull();
+    });
+
+    it("does not jump up once a full-screen program started while away exits", async () => {
+      const { f, term, switchTo } = renderTerminal("a");
+      leaveAt(term, 120, 400);
+      switchTo("b");
+      switchTo("a");
+      term.buffer.active.type = "alternate";
+      leaveAt(term, 0, 0);
+      await act(async () => {
+        f.emitData(`${REPLAY}\x1b]7790;end;a\x07`);
+      });
+      term.buffer.active.type = "normal";
+      leaveAt(term, 400, 400);
+      f.emitData("\x1b[?1049lback at the prompt\r\n");
+      expect(term.scrollToLineArg).toBeNull();
+    });
+
+    it("gives up on a history that no longer reaches the line, instead of jumping up later", async () => {
+      const { f, term, switchTo } = renderTerminal("a");
+      leaveAt(term, 120, 400);
+      switchTo("b");
+      switchTo("a");
+      leaveAt(term, 0, 60);
+      await act(async () => {
+        f.emitData(`${REPLAY}\x1b]7790;end;a\x07`);
+      });
+
       leaveAt(term, 400, 400);
       f.emitData("live output long after the switch\r\n");
       expect(term.scrollToLineArg).toBeNull();

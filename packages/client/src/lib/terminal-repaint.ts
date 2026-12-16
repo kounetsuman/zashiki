@@ -27,7 +27,7 @@ export interface Repaint {
 }
 
 /** A row's characters without spacing, which a program may write as cursor moves instead. */
-function rowInk(row: string): string {
+export function rowInk(row: string): string {
   return row.replace(ESCAPES_AND_SPACE, "");
 }
 

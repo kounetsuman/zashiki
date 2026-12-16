@@ -48,8 +48,10 @@ import {
 import { createReplayWriter, RESTORE_START } from "../lib/terminal-replay.js";
 import { stripTerminalReplies } from "../lib/terminal-reply.js";
 import {
-  rememberedLine,
-  restoreStep,
+  findPlace,
+  type HistoryPlace,
+  reachesLine,
+  rememberedPlace,
   SCROLL_RESTORE_WINDOW_MS,
 } from "../lib/terminal-scroll-memory.js";
 import { clearsScrollback } from "../lib/terminal-scrollback-clear.js";
@@ -154,10 +156,12 @@ export function useXtermTerminal({
   clipboardEditEnabledRef.current = clipboardEditEnabled;
   const claudeTerminalIdRef = useRef(claudeTerminalId);
   claudeTerminalIdRef.current = claudeTerminalId;
-  const scrolledBackLinesRef = useRef(new Map<string, number>());
+  const scrolledBackPlacesRef = useRef(new Map<string, HistoryPlace>());
   const restoreRef = useRef<{
     cockpitTerminalId: string;
-    line: number;
+    place: HistoryPlace;
+    /** Where the place was found in the history replayed at another width than it was left at. */
+    found: { cols: number; line: number } | null;
     since: number;
     replaying: boolean;
     scrolledBack: boolean;
@@ -340,14 +344,33 @@ export function useXtermTerminal({
       drawnAgain = term.onRender(drawn);
       drawnAgainTimer = setTimeout(drawn, DRAW_AGAIN_MS);
     };
+    /** The line to bring the view back to, or null while its history is not all there to find it in. */
+    const restoreLine = (): number | null => {
+      const restore = restoreRef.current;
+      if (!restore) return null;
+      if (restore.place.cols === term.cols) return restore.place.row;
+      return restore.found?.cols === term.cols ? restore.found.line : null;
+    };
+    const forgetFoundLine = (): void => {
+      const restore = restoreRef.current;
+      if (restore?.found) restoreRef.current = { ...restore, found: null };
+    };
+    const findRestoreLine = (): number | null => {
+      const restore = restoreRef.current;
+      const known = restoreLine();
+      if (!restore || known !== null) return known;
+      const line = findPlace(term.buffer.active, restore.place);
+      restoreRef.current = { ...restore, found: { cols: term.cols, line } };
+      return line;
+    };
     // Hidden, xterm's scrollbar can go by an earlier height of the history and leave the view off the
     // latest output. Scrolling a line has it read the height again.
     const scrollAfterReplay = (): void => {
       if (term.buffer.active.baseY === 0) return;
-      const restore = restoreRef.current;
+      const line = restoreRef.current?.scrolledBack ? findRestoreLine() : null;
       scrollInstantly(term, () => {
         term.scrollLines(-1);
-        if (restore?.scrolledBack) term.scrollToLine(restore.line);
+        if (line !== null) term.scrollToLine(line);
         else term.scrollToBottom();
       });
     };
@@ -531,9 +554,10 @@ export function useXtermTerminal({
         return;
       }
       openLog.replayEnded();
-      const restore = restoreRef.current;
+      forgetFoundLine();
+      const line = findRestoreLine();
       // The rebuilt history is too short to reach the line.
-      if (restore && term.buffer.active.baseY <= restore.line) {
+      if (line !== null && term.buffer.active.baseY <= line) {
         restoreRef.current = null;
       }
       redraw = "ended";
@@ -553,11 +577,13 @@ export function useXtermTerminal({
       },
       () => {
         replaysInFlight.current += 1;
+        forgetFoundLine();
       },
       { pullBack: (run) => openLog.pullBack(run) },
     );
     const offData = session.onData((chunk) => {
       const replayStarts = chunk.includes(RESTORE_START);
+      const receivedAt = Date.now();
       if (replayStarts) {
         beginUnasked("history_replaced", performance.now());
         blankWatch.rebuilt();
@@ -580,20 +606,18 @@ export function useXtermTerminal({
           followLatest = true;
           replayedCockpitTerminalId.current = shownCockpitTerminalId.current;
           const armed = restoreRef.current;
-          if (armed !== null)
-            restoreRef.current = { ...armed, replaying: true };
+          if (replayStarts && armed !== null) {
+            const inTime =
+              armed.replaying ||
+              receivedAt - armed.since < SCROLL_RESTORE_WINDOW_MS;
+            restoreRef.current = inTime ? { ...armed, replaying: true } : null;
+          }
         }
         if (term.buffer.active.type === "alternate") return;
         const restore = restoreRef.current;
         if (restore?.replaying) {
-          const { line, since } = restore;
-          const step = restoreStep(
-            line,
-            term.buffer.active.baseY,
-            Date.now() - since,
-          );
-          if (step === "give-up") restoreRef.current = null;
-          if (step === "scroll") {
+          const line = restoreLine();
+          if (reachesLine(line, term.buffer.active.baseY)) {
             // Kept armed through the window: a replay arriving late scrolls back again.
             restoreRef.current = {
               ...restore,
@@ -703,13 +727,14 @@ export function useXtermTerminal({
     const left = shownCockpitTerminalId.current;
     if (cockpitTerminalId === null || cockpitTerminalId === left) return;
     shownCockpitTerminalId.current = cockpitTerminalId;
-    const lines = scrolledBackLinesRef.current;
+    const places = scrolledBackPlacesRef.current;
     const term = termRef.current;
     const restore = restoreRef.current;
     const stillRestoring =
       restore?.cockpitTerminalId === left &&
       !restore.scrolledBack &&
-      Date.now() - restore.since < SCROLL_RESTORE_WINDOW_MS;
+      (restore.replaying ||
+        Date.now() - restore.since < SCROLL_RESTORE_WINDOW_MS);
     // Only a terminal shown live is remembered: a cached screen still on top says nothing new.
     const showsLeftLive =
       left !== null &&
@@ -717,22 +742,23 @@ export function useXtermTerminal({
       replayedCockpitTerminalId.current === left &&
       switchPreview.isLive();
     if (showsLeftLive && !stillRestoring) {
-      const line = rememberedLine(term.buffer.active);
-      if (line === null) lines.delete(left);
-      else lines.set(left, line);
+      const place = rememberedPlace(term.buffer.active, term.cols);
+      if (place === null) places.delete(left);
+      else places.set(left, place);
     }
     const holdsTarget =
       replaysInFlight.current === 0 &&
       replayedCockpitTerminalId.current === cockpitTerminalId;
     switchPreview.switched(left, cockpitTerminalId, showsLeftLive, holdsTarget);
     if (holdsTarget) openLogRef.current?.end("shown");
-    const line = lines.get(cockpitTerminalId);
+    const place = places.get(cockpitTerminalId);
     restoreRef.current =
-      line === undefined
+      place === undefined
         ? null
         : {
             cockpitTerminalId,
-            line,
+            place,
+            found: null,
             since: Date.now(),
             replaying: false,
             scrolledBack: false,
