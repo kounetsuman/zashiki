@@ -535,7 +535,7 @@ export function Viewer({
   const handlePreviewClick = useCallback(
     (event: MouseEvent) => {
       const fileLink = clickedFileLink(event);
-      if (fileLink !== null) {
+      if (fileLink !== null && clickedRemoteImageSrc(event) === null) {
         event.preventDefault();
         const path = fileLink.dataset.repoPath;
         if (path !== undefined) onOpenFile?.(buffer.repoPath, path);

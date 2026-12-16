@@ -225,6 +225,29 @@ describe("Viewer", () => {
       expect(onOpenFile).toHaveBeenCalledWith("/ws/repo", "notes/a.md");
     });
 
+    it("loads a remote image inside a link instead of following the link", () => {
+      const onOpenFile = vi.fn();
+      const { container } = render(
+        <Viewer
+          buffer={{
+            ...note,
+            content: "[![badge](https://img.example/b.svg)](LICENSE)\n",
+          }}
+          onTogglePreview={noop}
+          onCopyPath={noop}
+          onOpenFile={onOpenFile}
+        />,
+      );
+      fireEvent.click(
+        container.querySelector(".viewer-remote-image") as Element,
+      );
+      expect(onOpenFile).not.toHaveBeenCalled();
+      const image = container.querySelector("a[data-repo-path] img");
+      expect(image?.getAttribute("src")).toBe("https://img.example/b.svg");
+      fireEvent.click(image as Element);
+      expect(onOpenFile).toHaveBeenCalledWith("/ws/repo", "notes/LICENSE");
+    });
+
     it("leads nowhere in a file opened from outside a repo", () => {
       const { link, onOpenFile } = clickLink({ ...note, external: true });
       expect(link.hasAttribute("href")).toBe(false);
