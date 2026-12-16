@@ -26,7 +26,7 @@ export function resolveRepoLink(
   } catch {
     return null;
   }
-  if (path === "") return null;
+  if (/(^|\/)\.{0,2}$/.test(path)) return null;
   const segments = path.startsWith("/") ? [] : fromRelPath.split("/");
   segments.pop();
   for (const segment of path.split("/")) {

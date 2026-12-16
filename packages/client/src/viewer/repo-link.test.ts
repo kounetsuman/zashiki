@@ -57,7 +57,16 @@ describe("resolveRepoLink", () => {
   });
 
   it("returns null for a link that names no file", () => {
-    for (const href of ["", "?x=1", "/", ".", "%ZZ.md", "http:a.md"]) {
+    for (const href of [
+      "",
+      "?x=1",
+      "/",
+      ".",
+      "docs/",
+      "docs/..",
+      "%ZZ.md",
+      "http:a.md",
+    ]) {
       expect(resolveRepoLink(href, "index.md"), href).toBeNull();
     }
   });
