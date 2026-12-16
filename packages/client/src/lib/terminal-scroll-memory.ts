@@ -6,7 +6,10 @@ export interface TerminalViewport {
   readonly baseY: number;
 }
 
-/** How long after a switch the replayed history may take to reach the remembered line. */
+/**
+ * How long after a switch its replay may start arriving: one later than this, as after a lost
+ * connection, does not move the view back. Writing the history may take longer.
+ */
 export const SCROLL_RESTORE_WINDOW_MS = 5000;
 
 /** The part of a terminal's buffer a place in its history is kept from and found again in. */
@@ -133,19 +136,14 @@ function rowHolding(starts: readonly number[], position: number): number {
   return low;
 }
 
-export type RestoreStep = "wait" | "scroll" | "give-up";
-
 /**
  * Whether the history replayed on a switch is far enough along to scroll back to the remembered line.
- * The line is null until it is found, which at another width takes the whole history.
- * It must sit above the bottom: only a scroll up stops xterm from following new output. A
- * history that never gets there (trimmed meanwhile) is given up on rather than jumped up later.
+ * The line is null until it is found, which at another width takes the whole history. It must sit
+ * above the bottom: only a scroll up stops xterm from following new output.
  */
-export function restoreStep(
+export function reachesLine(
   line: number | null,
   baseY: number,
-  elapsedMs: number,
-): RestoreStep {
-  if (elapsedMs >= SCROLL_RESTORE_WINDOW_MS) return "give-up";
-  return line !== null && baseY > line ? "scroll" : "wait";
+): line is number {
+  return line !== null && baseY > line;
 }

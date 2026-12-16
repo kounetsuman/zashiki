@@ -50,8 +50,8 @@ import { stripTerminalReplies } from "../lib/terminal-reply.js";
 import {
   findPlace,
   type HistoryPlace,
+  reachesLine,
   rememberedPlace,
-  restoreStep,
   SCROLL_RESTORE_WINDOW_MS,
 } from "../lib/terminal-scroll-memory.js";
 import { clearsScrollback } from "../lib/terminal-scrollback-clear.js";
@@ -577,6 +577,7 @@ export function useXtermTerminal({
     );
     const offData = session.onData((chunk) => {
       const replayStarts = chunk.includes(RESTORE_START);
+      const receivedAt = Date.now();
       if (replayStarts) {
         beginUnasked("history_replaced", performance.now());
         blankWatch.rebuilt();
@@ -599,20 +600,18 @@ export function useXtermTerminal({
           followLatest = true;
           replayedCockpitTerminalId.current = shownCockpitTerminalId.current;
           const armed = restoreRef.current;
-          if (armed !== null)
-            restoreRef.current = { ...armed, replaying: true };
+          if (replayStarts && armed !== null) {
+            const inTime =
+              armed.replaying ||
+              receivedAt - armed.since < SCROLL_RESTORE_WINDOW_MS;
+            restoreRef.current = inTime ? { ...armed, replaying: true } : null;
+          }
         }
         if (term.buffer.active.type === "alternate") return;
         const restore = restoreRef.current;
         if (restore?.replaying) {
           const line = restoreLine();
-          const step = restoreStep(
-            line,
-            term.buffer.active.baseY,
-            Date.now() - restore.since,
-          );
-          if (step === "give-up") restoreRef.current = null;
-          if (step === "scroll" && line !== null) {
+          if (reachesLine(line, term.buffer.active.baseY)) {
             // Kept armed through the window: a replay arriving late scrolls back again.
             restoreRef.current = {
               ...restore,
@@ -728,7 +727,8 @@ export function useXtermTerminal({
     const stillRestoring =
       restore?.cockpitTerminalId === left &&
       !restore.scrolledBack &&
-      Date.now() - restore.since < SCROLL_RESTORE_WINDOW_MS;
+      (restore.replaying ||
+        Date.now() - restore.since < SCROLL_RESTORE_WINDOW_MS);
     // Only a terminal shown live is remembered: a cached screen still on top says nothing new.
     const showsLeftLive =
       left !== null &&

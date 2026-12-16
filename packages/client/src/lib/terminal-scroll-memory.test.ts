@@ -4,9 +4,8 @@ import { describe, expect, it } from "vitest";
 import {
   findPlace,
   type HistoryPlace,
+  reachesLine,
   rememberedPlace,
-  restoreStep,
-  SCROLL_RESTORE_WINDOW_MS,
 } from "./terminal-scroll-memory.js";
 
 const ROWS = 10;
@@ -144,27 +143,22 @@ describe("findPlace", () => {
   });
 });
 
-describe("restoreStep", () => {
-  it("waits while the replayed history does not reach past the remembered line", () => {
-    expect(restoreStep(120, 80, 0)).toBe("wait");
-    expect(restoreStep(120, 120, 0)).toBe("wait");
+describe("reachesLine", () => {
+  it("is not there while the replayed history does not reach past the remembered line", () => {
+    expect(reachesLine(120, 80)).toBe(false);
+    expect(reachesLine(120, 120)).toBe(false);
   });
 
-  it("waits while the line is not found yet", () => {
-    expect(restoreStep(null, 400, 0)).toBe("wait");
+  it("is not there while the line is not found yet", () => {
+    expect(reachesLine(null, 400)).toBe(false);
   });
 
-  it("scrolls back once the history reaches past the remembered line", () => {
-    expect(restoreStep(120, 121, 0)).toBe("scroll");
+  it("is there once the history reaches past the remembered line", () => {
+    expect(reachesLine(120, 121)).toBe(true);
   });
 
   it("waits for a scrollback before restoring the very top (xterm keeps following until scrolled up)", () => {
-    expect(restoreStep(0, 0, 0)).toBe("wait");
-    expect(restoreStep(0, 1, 0)).toBe("scroll");
-  });
-
-  it("gives up once the replay is over without reaching the line, instead of jumping up later", () => {
-    expect(restoreStep(120, 80, SCROLL_RESTORE_WINDOW_MS)).toBe("give-up");
-    expect(restoreStep(120, 400, SCROLL_RESTORE_WINDOW_MS)).toBe("give-up");
+    expect(reachesLine(0, 0)).toBe(false);
+    expect(reachesLine(0, 1)).toBe(true);
   });
 });
