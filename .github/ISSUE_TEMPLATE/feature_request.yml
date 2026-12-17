@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Please search existing issues, including closed ones, first. If you cannot state a completion condition yet, start in [Discussions (Ideas)](https://github.com/kounetsuman/zashiki/discussions/categories/ideas) instead.
+        Please search existing issues, including closed ones, first. Use the outcome you want as the title. If you cannot state a completion condition yet, start in [Discussions (Ideas)](https://github.com/kounetsuman/zashiki/discussions/categories/ideas) instead.
   - type: textarea
     id: problem
     attributes:
