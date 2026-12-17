@@ -1,54 +1,32 @@
-name: バグ報告
-description: 不具合を報告する
+name: Bug report
+description: Report something that does not work
 labels: [bug]
 body:
   - type: markdown
     attributes:
-      value: |
-        報告ありがとうございます。重複を避けるため、既存の Issue（closed 含む）を先に検索してください。
+      value: Please search existing issues, including closed ones, first. Use the symptom as the title.
   - type: textarea
-    id: summary
+    id: actual
     attributes:
-      label: 概要
-      description: 何が起きたかを 1〜2 行で
-    validations:
-      required: true
-  - type: textarea
-    id: repro
-    attributes:
-      label: 再現手順
-      description: 手順を順番に記載してください
-      placeholder: |
-        1.
-        2.
-        3.
+      label: What happened
     validations:
       required: true
   - type: textarea
     id: expected
     attributes:
-      label: 期待する挙動
+      label: What you expected
     validations:
       required: true
   - type: textarea
-    id: actual
+    id: repro
     attributes:
-      label: 実際の挙動
+      label: Steps to reproduce
     validations:
       required: true
   - type: textarea
     id: environment
     attributes:
-      label: 環境
-      value: |
-        - OS:
-        - zashiki のバージョン / コミット:
+      label: Environment
+      description: OS, and the zashiki version or commit
     validations:
       required: true
-  - type: textarea
-    id: context
-    attributes:
-      label: 補足
-      description: ログ・スクリーンショット等があれば
-    validations:
-      required: false

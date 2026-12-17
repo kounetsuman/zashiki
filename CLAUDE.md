@@ -49,6 +49,14 @@ An Issue must have a **defined completion condition** — a single, unambiguous 
 
 Do not open an Issue you cannot state a completion condition for, and do not use a tracking Issue to hold open-ended design (split the settled, completion-bearing parts into their own Issues and keep the rest in a Discussion).
 
+## Writing Issues and Pull Requests
+
+- `gh issue create` and `gh pr create` skip the templates when you pass a title and a body. Read the one in `.github/` first, use its headings as they are, and pass the text with `--body-file`.
+- **Pull request title**: one plain sentence, in the imperative, saying what changes for the user. No emoji, type prefix, or issue number.
+- **Issue title**: the symptom for a bug, the wanted outcome for anything else.
+- Write the reason, and any alternative that was rejected, once: in the Issue or in the pull request. Never invent a reason; ask.
+- Report only checks you actually ran, and say what was not verified.
+
 ## Bilingual Markdown
 
 When you create a new Markdown document (README, guide, etc.), author it in both supported languages: English as the default `X.md` and Japanese as `X.ja.md`, cross-linked in the header — mirroring the root `README.md` / `README.ja.md` convention (`**English** | [日本語](./README.ja.md)` and `[English](./README.md) | **日本語**`).

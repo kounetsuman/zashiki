@@ -35,10 +35,10 @@ cargo test --manifest-path crates/zashiki-server/Cargo.toml --locked
 ## Pull Request Flow
 
 1. Prepare a corresponding Issue (create one if none exists).
-2. Create a branch and work on it.
+2. Branch from the latest `main`. Branches in this repository are named `feature/<issue number>-<slug>`.
 3. Protect your changes with tests (the test code is the source of truth for the specification).
 4. Get the gate to green before submitting the PR. Keep it as a draft while working, and mark it ready once it is reviewable.
-5. Reference the target Issue in the PR body (e.g., `Closes #<issue>`).
+5. Fill in the PR template, including `Closes #<issue>`. Leave out secrets, personal information, and internal-only jargon.
 6. Fill in the `## Help` section of the PR body: update the in-app Help in both languages if users can see the change, or say why it is not needed (see "Keeping the Help Up to Date" in [CLAUDE.md](./CLAUDE.md)).
 
 ## Coding Conventions
