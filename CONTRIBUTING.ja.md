@@ -38,7 +38,7 @@ cargo test --manifest-path crates/zashiki-server/Cargo.toml --locked
 2. 最新の`main`からブランチを切る。このリポジトリでの名前は`feature/<Issue番号>-<slug>`。
 3. 変更はテストで守る（仕様はテストコードが正本）。
 4. ゲートを green にしてから PR を出す。作業中は draft、レビュー可能になったら ready にする。
-5. PRのテンプレートを埋める（`Closes #<issue>`を含む）。秘密・個人情報・内輪だけの言葉は書かない。
+5. PRのテンプレートを埋める（`Closes #<issue>`を含む。Issueの一部だけなら`Part of #<issue>`）。秘密・個人情報・内輪だけの言葉は書かない。
 6. PR本文の `## Help` 節を埋める。利用者から見える変更ならアプリ内ヘルプを日英とも直し、要らないならその理由を書く（[CLAUDE.md](./CLAUDE.md) の "Keeping the Help Up to Date"）。
 
 ## コーディング規約

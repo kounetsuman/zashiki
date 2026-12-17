@@ -3,7 +3,8 @@ No emoji, type prefix, or issue number. -->
 
 ## Summary
 <!-- A few sentences: the problem, what changes, and why this way. Add a rejected alternative only
-if one was really considered. If the Issue already says it, link instead of repeating. -->
+if one was really considered. If the Issue already says it, link instead of repeating.
+Write "Part of" instead of "Closes" when this does not finish the Issue. -->
 
 Closes #<issue>
 
