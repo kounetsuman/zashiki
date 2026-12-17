@@ -5,6 +5,7 @@ View files opened with `Cmd+P` / `Cmd+O` or dropped in from Finder (view-only; l
 - Shown with line numbers and syntax highlighting inferred from the file extension (the dark one-dark theme).
 - Markdown (`.md` / `.markdown` / `.mdx`) can be toggled between code and preview within a single pane (raw HTML is escaped when rendered).
 - `Cmd+F` finds text in both the code view and the Markdown preview. In the preview, Enter / Shift+Enter move between matches and Escape closes the find bar.
+- Clicking a link to another file of the repo in a Markdown preview (`[name](path.md)` or `[[name]]`) opens that file in the Viewer. Web links open in the default browser. A link shown greyed out with a dashed underline has no file to open, for example because it points outside the repo.
 - Images from outside the repo (such as `https://` URLs) are not fetched when a Markdown preview opens; each one shows as a button with its alt text and host, and clicking it loads that image.
 - A Mermaid diagram that would load something from outside the repo (such as an image node with an `https://` URL) is not drawn when the preview opens; it shows as a button naming the hosts, and clicking it draws that diagram.
 - CSV / TSV (`.csv` / `.tsv` / `.tab`) open as a table: one colour per column, numbers aligned right, and the first record read as the header row. Clicking a header sorts the rows (ascending, descending, then back to the file's own order), and the toolbar toggles back to the raw text.

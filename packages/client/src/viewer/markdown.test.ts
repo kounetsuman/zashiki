@@ -57,10 +57,34 @@ describe("renderMarkdown", () => {
     }
   });
 
-  it("keeps in-document and relative links in place", () => {
-    for (const source of ["[top](#heading)", "[next](./other.md)"]) {
-      expect(renderMarkdown(source)).not.toContain("target=");
-    }
+  it("keeps in-document links in place", () => {
+    expect(renderMarkdown("[top](#heading)")).toContain(
+      '<a href="#heading">top</a>',
+    );
+  });
+
+  it("points a relative link at the repo file it names, never at the app's own address", () => {
+    expect(
+      renderMarkdown("[next](./メモ.md#part)", { relPath: "docs/index.md" }),
+    ).toContain(
+      '<a href="#" data-repo-path="docs/メモ.md" title="docs/メモ.md">next</a>',
+    );
+  });
+
+  it("keeps the title a relative link was given", () => {
+    const html = renderMarkdown('[next](a.md "Next page")', {
+      relPath: "index.md",
+    });
+    expect(html).toContain('title="Next page"');
+    expect(html).not.toContain('title="a.md"');
+  });
+
+  it("leaves a relative link without a target when it names no repo file", () => {
+    const inert = '<a class="viewer-link-unresolved">next</a>';
+    expect(renderMarkdown("[next](a.md)")).toContain(inert);
+    expect(
+      renderMarkdown("[next](../a.md)", { relPath: "index.md" }),
+    ).toContain(inert);
   });
 
   it("does not emit raw HTML from the source", () => {
@@ -211,7 +235,7 @@ describe("renderMarkdown", () => {
     it("links a found note by its repo-relative path, with a note icon and the path on hover", () => {
       const html = renderMarkdown("see [[a]] here", options);
       expect(html).toContain(
-        '<a class="viewer-wikilink" href="#" data-wiki-path="notes/a.md" title="notes/a.md"><span class="material-symbols-outlined" aria-hidden="true">description</span>a</a>',
+        '<a class="viewer-wikilink" href="#" data-repo-path="notes/a.md" title="notes/a.md"><span class="material-symbols-outlined" aria-hidden="true">description</span>a</a>',
       );
       expect(html).not.toContain("[[");
     });
@@ -227,7 +251,7 @@ describe("renderMarkdown", () => {
 
     it("treats an embed ![[target]] as a link to the file", () => {
       const html = renderMarkdown("![[a]]", options);
-      expect(html).toContain('data-wiki-path="notes/a.md"');
+      expect(html).toContain('data-repo-path="notes/a.md"');
       expect(html).not.toContain("!");
     });
 
@@ -236,7 +260,7 @@ describe("renderMarkdown", () => {
       expect(html).toContain(
         '<span class="viewer-wikilink viewer-wikilink-unresolved" title="missing nope">',
       );
-      expect(html).not.toContain("data-wiki-path");
+      expect(html).not.toContain("data-repo-path");
     });
 
     it("shows links as unresolved when there is no file list for the file", () => {
