@@ -51,7 +51,7 @@ Do not open an Issue you cannot state a completion condition for, and do not use
 
 ## Writing Issues and Pull Requests
 
-- `gh issue create` and `gh pr create` skip the templates when you pass a title and a body. Read the one in `.github/` first, use its headings as they are, and pass the text with `--body-file`.
+- `gh issue create` and `gh pr create` skip the templates when you pass a title and a body. Read the one in `.github/` first, keep its headings, and pass the text with `--body-file`. For an Issue, each `label` of the form becomes a `##` heading, and the form's own label goes in `--label`.
 - **Pull request title**: one plain sentence, in the imperative, saying what changes for the user. No emoji, type prefix, or issue number.
 - **Issue title**: the symptom for a bug, the wanted outcome for anything else.
 - Write the reason, and any alternative that was rejected, once: in the Issue or in the pull request. Never invent a reason; ask.
