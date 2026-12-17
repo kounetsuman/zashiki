@@ -29,7 +29,7 @@ Every color in the client comes from the shared palette: the CSS custom properti
 There is no dedicated design-documentation directory (`docs/`). Consolidate into these three:
 
 - **The spec is the test code** (`*.test.ts` / `cargo test`)—this is canonical. To change behavior, update the tests first. References like "the canonical source is xxx.test.ts" point from each README / comment to the tests.
-- **Context lives in commits / Pull Requests**. Revision logs, PDCA, and "why it ended up this way" belong here (don't write context notes like "reflects ~" in the code or README).
+- **Context lives in commits / Pull Requests / Issues**. Revision logs, PDCA, and "why it ended up this way" belong here (don't write context notes like "reflects ~" in the code or README).
 - **Design is expressed through descriptive, declarative implementation and appropriate abstraction**. If a comment is still needed, use an inline comment (following the comment conventions); if it's needed across directories, use each directory's `README.md`.
   - Don't reference retired design documents from comments (don't add new section-number pointers). Put cross-cutting "why" in the relevant directory's README, and point to the tests rather than restating the spec detail.
 
