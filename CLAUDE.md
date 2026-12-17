@@ -29,7 +29,7 @@ Every color in the client comes from the shared palette: the CSS custom properti
 There is no dedicated design-documentation directory (`docs/`). Consolidate into these three:
 
 - **The spec is the test code** (`*.test.ts` / `cargo test`)—this is canonical. To change behavior, update the tests first. References like "the canonical source is xxx.test.ts" point from each README / comment to the tests.
-- **Context lives in commits / Pull Requests**. Revision logs, PDCA, and "why it ended up this way" belong here (don't write context notes like "reflects ~" in the code or README).
+- **Context lives in commits / Pull Requests / Issues**. Revision logs, PDCA, and "why it ended up this way" belong here (don't write context notes like "reflects ~" in the code or README).
 - **Design is expressed through descriptive, declarative implementation and appropriate abstraction**. If a comment is still needed, use an inline comment (following the comment conventions); if it's needed across directories, use each directory's `README.md`.
   - Don't reference retired design documents from comments (don't add new section-number pointers). Put cross-cutting "why" in the relevant directory's README, and point to the tests rather than restating the spec detail.
 
@@ -48,6 +48,14 @@ An Issue must have a **defined completion condition** — a single, unambiguous 
 - **Open-ended idea / proposal / design** whose spec is not yet settled → **Discussions**, not an Issue. Decide there whether and how to turn it into a spec; only once the completion condition is clear do you cut an Issue for it.
 
 Do not open an Issue you cannot state a completion condition for, and do not use a tracking Issue to hold open-ended design (split the settled, completion-bearing parts into their own Issues and keep the rest in a Discussion).
+
+## Writing Issues and Pull Requests
+
+- `gh issue create` and `gh pr create` skip the templates when you pass a title and a body. Read the one in `.github/` first, keep its headings, and pass the text with `--body-file`. For an Issue, each `label` of the form becomes a `##` heading, and the form's own label goes in `--label`.
+- **Pull request title**: one plain sentence, in the imperative, saying what changes for the user. No emoji, type prefix, or issue number.
+- **Issue title**: the symptom for a bug, the wanted outcome for anything else.
+- Write the reason, and any alternative that was rejected, once: in the Issue or in the pull request. Never invent a reason; ask.
+- Report only checks you actually ran, and say what was not verified.
 
 ## Bilingual Markdown
 
