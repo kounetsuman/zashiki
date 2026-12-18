@@ -16,6 +16,7 @@ The main area shows the terminal (Claude's output) and conversation header for t
 - The **link** button lists the URLs that came up in the conversation, by tab.
 - The **image** button lists the session's images as thumbnails, with the number of images on the button. **Pasted** holds the images you pasted (captioned `#N` and the time); **Seen by AI** holds the images that came back to Claude from a tool, such as a file it read or a screenshot it took (captioned with the file or tool name). Click a thumbnail to open the image full size in the Viewer.
 - The **paste** button lists the texts you pasted into the session, newest first, with the number of texts on the button. Each one shows `#N`, its line count, the time, and its first two lines. Hover over a text (or move focus to it) to copy the whole text or open it in the Viewer.
+- While Claude keeps a task list, the **task** button shows how many tasks are done out of all of them (such as `3/7`). Its popover shows the same count with a progress bar and lists the tasks in the order Claude made them: a done task is struck through, the task in progress is highlighted with what Claude is doing under it, and the rest wait with an empty circle. The list is read-only. The button goes away while there is no task.
 - Only one of these popovers is open at a time. `Escape` or the close button closes it and returns focus to the terminal.
 
 ## Conversation header
