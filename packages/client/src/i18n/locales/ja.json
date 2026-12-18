@@ -153,7 +153,9 @@
     "openedFilesListenTitle": "Finderから渡されたファイルを受け取れません",
     "openedFilesListenAdvice": "Finderの「このアプリケーションで開く」などでZashikiに渡したファイルが表示されません。Zashikiを再起動してください。",
     "updateTitle": "アップデートに失敗しました",
-    "updateAdvice": "時間をおいて再試行してください。失敗が続く場合は、リリースページから最新版をダウンロードしてください。"
+    "updateAdvice": "時間をおいて再試行してください。失敗が続く場合は、リリースページから最新版をダウンロードしてください。",
+    "sessionImageTitle": "画像を開けません",
+    "sessionImageAdvice": "会話から消えている可能性があります。もう一度試してください。"
   },
   "toast": {
     "sessionIdCopied": "セッションIDをコピーしました",
@@ -382,6 +384,15 @@
       "stateOpen": "オープン",
       "stateMerged": "マージ済み",
       "stateClosed": "クローズ済み"
+    },
+    "images": {
+      "title": "画像",
+      "close": "閉じる",
+      "tabPasted": "貼り付けた",
+      "tabAiReferenced": "AIが見た",
+      "emptyPasted": "この会話にはまだ画像を貼り付けていません",
+      "emptyAiReferenced": "この会話でAIが見た画像はまだありません",
+      "open": "{{name}}をViewerで開く"
     }
   },
   "update": {

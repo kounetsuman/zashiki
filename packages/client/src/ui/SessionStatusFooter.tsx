@@ -1,6 +1,7 @@
 import {
   DEFAULT_FOOTER_THRESHOLDS,
   type FooterThresholds,
+  type SessionImage,
   type SessionLink,
   type SessionUsage,
   type UsageBeforeCompaction,
@@ -16,6 +17,7 @@ import {
   fmtTokens,
   tokenSeverity,
 } from "../session/status-footer.js";
+import { SessionImagesPopover } from "./SessionImagesPopover.js";
 import { SessionLinksPopover } from "./SessionLinksPopover.js";
 import { BG_AGENT_GLYPH } from "./SessionStateIcons.js";
 import { StatusCell } from "./StatusCell.js";
@@ -45,16 +47,25 @@ export interface SessionStatusFooterProps {
   onLinksOpenChange?: (open: boolean) => void;
   /** Each change after mount opens the links popover. */
   openLinksNonce?: number;
+  /** The images pasted into or returned to the active Claude Session, oldest first. */
+  images?: readonly SessionImage[];
+  /** The URL of an image's bytes; without it the footer offers no images button. */
+  imageUrl?: (key: string) => string;
+  onOpenImage?: (image: SessionImage) => void;
+  /** Called once the images popover closes, to hand focus back to the terminal. */
+  onImagesClosed?: () => void;
   /** Opens the Session Stats View; without it the footer offers no stats button. */
   onOpenStats?: () => void;
 }
 
 const DASH = "–";
 
+type OpenPopover = "links" | "images";
+
 /**
  * Status area docked under the terminal for the active session: tokens (this turn / this session /
  * its subagents), elapsed time (this turn / this session), and the buttons that open its links and
- * its Session Stats View.
+ * its images and its Session Stats View. At most one of its popovers is open at a time.
  * Elapsed re-ticks each second off the server-provided epoch anchors.
  */
 export function SessionStatusFooter({
@@ -70,11 +81,17 @@ export function SessionStatusFooter({
   onLinksClosed = () => undefined,
   onLinksOpenChange,
   openLinksNonce = 0,
+  images = [],
+  imageUrl,
+  onOpenImage = () => undefined,
+  onImagesClosed = () => undefined,
   onOpenStats,
 }: SessionStatusFooterProps) {
   const { t } = useTranslation();
   const now = useNow(1_000);
-  const [linksOpen, setLinksOpen] = useState(false);
+  const [openPopover, setOpenPopover] = useState<OpenPopover | null>(null);
+  const linksOpen = openPopover === "links";
+  const imagesOpen = openPopover === "images" && imageUrl !== undefined;
   useEffect(() => {
     if (!linksOpen || onLinksOpenChange === undefined) return;
     onLinksOpenChange(true);
@@ -84,11 +101,15 @@ export function SessionStatusFooter({
   useEffect(() => {
     if (openLinksNonce === seenLinksNonce.current) return;
     seenLinksNonce.current = openLinksNonce;
-    setLinksOpen(true);
+    setOpenPopover("links");
   }, [openLinksNonce]);
   const closeLinks = () => {
-    setLinksOpen(false);
+    setOpenPopover(null);
     onLinksClosed();
+  };
+  const closeImages = () => {
+    setOpenPopover(null);
+    onImagesClosed();
   };
 
   return (
@@ -99,6 +120,14 @@ export function SessionStatusFooter({
           faviconUrl={faviconUrl}
           onCopy={onCopyLink}
           onClose={closeLinks}
+        />
+      )}
+      {imagesOpen && (
+        <SessionImagesPopover
+          images={images}
+          imageUrl={imageUrl}
+          onOpen={onOpenImage}
+          onClose={closeImages}
         />
       )}
       <footer
@@ -203,7 +232,7 @@ export function SessionStatusFooter({
             className="ss-links-button"
             aria-expanded={linksOpen}
             aria-label={t("footer.links.title")}
-            onClick={() => (linksOpen ? closeLinks() : setLinksOpen(true))}
+            onClick={() => (linksOpen ? closeLinks() : setOpenPopover("links"))}
           >
             <span
               className="material-symbols-outlined ss-icon"
@@ -214,6 +243,28 @@ export function SessionStatusFooter({
             <span className="ss-val">{distinctLinkCount(links)}</span>
           </button>
         </Tooltip>
+
+        {imageUrl !== undefined && (
+          <Tooltip className="ss-group" label={t("footer.images.title")}>
+            <button
+              type="button"
+              className="ss-links-button"
+              aria-expanded={imagesOpen}
+              aria-label={t("footer.images.title")}
+              onClick={() =>
+                imagesOpen ? closeImages() : setOpenPopover("images")
+              }
+            >
+              <span
+                className="material-symbols-outlined ss-icon"
+                aria-hidden="true"
+              >
+                image
+              </span>
+              <span className="ss-val">{images.length}</span>
+            </button>
+          </Tooltip>
+        )}
 
         {onOpenStats !== undefined && (
           <Tooltip className="ss-group" label={t("sessionStats.open")}>
