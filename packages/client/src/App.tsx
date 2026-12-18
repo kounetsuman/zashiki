@@ -124,6 +124,7 @@ import { FirstRunSetupWizard } from "./ui/FirstRunSetupWizard.js";
 import {
   commitPatchFailureNotice,
   droppedFilesFailureNotice,
+  droppedItemsSkippedNotice,
   type FailureNotice,
   type FsOperation,
   fsFailureNotice,
@@ -911,6 +912,10 @@ export function App({
     (error: unknown): void => showFailure(droppedFilesFailureNotice(error, t)),
     [showFailure, t],
   );
+  const showDroppedItemsSkipped = useCallback(
+    (count: number): void => showFailure(droppedItemsSkippedNotice(count, t)),
+    [showFailure, t],
+  );
   const dropOnTerminal = useTerminalFileDrop({
     api: photosApi,
     target: pasteTarget,
@@ -918,6 +923,7 @@ export function App({
     write: writeToShownTerminal,
     openInViewer: fileDrop.openFiles,
     onPasted: focusSelectedTerminal,
+    onSkipped: showDroppedItemsSkipped,
     onFailed: showDroppedFilesFailed,
   });
 

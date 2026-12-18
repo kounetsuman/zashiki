@@ -277,8 +277,8 @@ pub async fn thumbnail(dir: &Path, name: &str, temp: &Path) -> Option<Vec<u8>> {
 #[derive(Debug, PartialEq, Eq)]
 pub enum PrepareError {
     NotListed(String),
-    /// A dropped path that is not an absolute path to an existing regular file without control characters.
-    NotAFile(String),
+    /// A dropped path that is not absolute or holds a control character.
+    InvalidPath(String),
     ConversionFailed(String),
 }
 
@@ -306,26 +306,38 @@ pub async fn prepare(dir: &Path, names: &[String], temp: &Path) -> Result<Vec<Pa
     Ok(paths)
 }
 
-/// The path of a file dropped on a terminal when it is absolute, free of control characters, and an
-/// existing regular file (after following links); anything else is refused. Only its metadata is read.
-pub fn dropped_file(path: &str) -> Option<(PathBuf, u64)> {
-    let source = Path::new(path);
-    if !source.is_absolute() || has_control_char(path) {
-        return None;
-    }
-    let meta = std::fs::metadata(source).ok()?;
-    meta.is_file().then(|| (source.to_path_buf(), arrived_ms(&meta)))
+/// What a drop on a terminal pastes: the paths in drop order, and how many dropped items were left
+/// out because they are not regular files (folders, packages such as `.app`, or gone).
+#[derive(Debug, PartialEq, Eq)]
+pub struct DroppedPaths {
+    pub paths: Vec<PathBuf>,
+    pub skipped: usize,
 }
 
-/// The paths to paste for files dropped on a terminal, in the same order: HEIC/HEIF converted to a
-/// JPEG in `temp`, any other file by its original path. Every path must pass [`dropped_file`].
-pub async fn prepare_dropped(paths: &[String], temp: &Path) -> Result<Vec<PathBuf>, PrepareError> {
+/// A dropped path checked without reading its content: Err when it is not absolute or holds a control
+/// character, None when it is not an existing regular file (after following links).
+fn dropped_file(path: &str) -> Result<Option<(PathBuf, u64)>, PrepareError> {
+    let source = Path::new(path);
+    if !source.is_absolute() || has_control_char(path) {
+        return Err(PrepareError::InvalidPath(path.to_string()));
+    }
+    Ok(std::fs::metadata(source)
+        .ok()
+        .filter(std::fs::Metadata::is_file)
+        .map(|meta| (source.to_path_buf(), arrived_ms(&meta))))
+}
+
+/// The paths to paste for items dropped on a terminal, in the same order: HEIC/HEIF converted to a
+/// JPEG in `temp`, any other file by its original path, and anything that is not a regular file left
+/// out and counted. Every path must be absolute and free of control characters.
+pub async fn prepare_dropped(paths: &[String], temp: &Path) -> Result<DroppedPaths, PrepareError> {
     let mut dropped = Vec::with_capacity(paths.len());
     for path in paths {
-        dropped.push(dropped_file(path).ok_or_else(|| PrepareError::NotAFile(path.clone()))?);
+        dropped.push(dropped_file(path)?);
     }
+    let skipped = dropped.iter().filter(|d| d.is_none()).count();
     let mut out = Vec::with_capacity(dropped.len());
-    for (source, arrived) in dropped {
+    for (source, arrived) in dropped.into_iter().flatten() {
         let name = source.file_name().and_then(|n| n.to_str()).unwrap_or_default();
         if !needs_conversion(name) {
             out.push(source);
@@ -339,7 +351,7 @@ pub async fn prepare_dropped(paths: &[String], temp: &Path) -> Result<Vec<PathBu
         }
         out.push(jpeg);
     }
-    Ok(out)
+    Ok(DroppedPaths { paths: out, skipped })
 }
 
 /// Spawns a resident task that re-lists the configured folder each tick and broadcasts photos.sync
@@ -557,34 +569,45 @@ mod tests {
         touch(dir.path(), "a.png", 1);
         let pdf = dir.path().join("spec sheet.pdf").to_string_lossy().into_owned();
         let png = dir.path().join("a.png").to_string_lossy().into_owned();
-        let paths = prepare_dropped(&[pdf, png], temp.path()).await.unwrap();
-        assert_eq!(paths, [dir.path().join("spec sheet.pdf"), dir.path().join("a.png")]);
+        let dropped = prepare_dropped(&[pdf, png], temp.path()).await.unwrap();
+        assert_eq!(dropped.paths, [dir.path().join("spec sheet.pdf"), dir.path().join("a.png")]);
+        assert_eq!(dropped.skipped, 0);
         assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 0);
     }
 
     #[tokio::test]
-    async fn prepare_dropped_refuses_anything_but_an_absolute_path_to_a_file() {
+    async fn prepare_dropped_refuses_a_relative_path_or_a_control_character() {
         let dir = tempfile::tempdir().unwrap();
         let temp = tempfile::tempdir().unwrap();
         touch(dir.path(), "ok.pdf", 1);
         touch(dir.path(), "a\nb.pdf", 1);
-        std::fs::create_dir(dir.path().join("folder.heic")).unwrap();
-        let ok = dir.path().join("ok.pdf").to_string_lossy().into_owned();
         let at = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
-        for bad in [
-            "ok.pdf".to_string(),
-            "".to_string(),
-            at("missing.pdf"),
-            at("folder.heic"),
-            at("a\nb.pdf"),
-            format!("{}\x1b[201~", at("ok.pdf")),
-        ] {
+        for bad in ["ok.pdf".to_string(), "".to_string(), at("a\nb.pdf"), format!("{}\x1b[201~", at("ok.pdf"))] {
             assert_eq!(
-                prepare_dropped(&[ok.clone(), bad.clone()], temp.path()).await,
-                Err(PrepareError::NotAFile(bad.clone())),
+                prepare_dropped(&[at("ok.pdf"), bad.clone()], temp.path()).await,
+                Err(PrepareError::InvalidPath(bad.clone())),
                 "{bad:?}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn prepare_dropped_skips_folders_packages_and_missing_items_and_counts_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        touch(dir.path(), "a.pdf", 1);
+        touch(dir.path(), "b.png", 1);
+        std::fs::create_dir(dir.path().join("Photos")).unwrap();
+        std::fs::create_dir(dir.path().join("Tool.app")).unwrap();
+        let at = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
+        let dropped = prepare_dropped(
+            &[at("Photos"), at("a.pdf"), at("Tool.app"), at("gone.pdf"), at("b.png")],
+            temp.path(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(dropped.paths, [dir.path().join("a.pdf"), dir.path().join("b.png")]);
+        assert_eq!(dropped.skipped, 3);
     }
 
     #[test]
@@ -653,7 +676,8 @@ mod tests {
 
         let dropped = prepare_dropped(&[heic.to_string_lossy().into_owned()], temp.path())
             .await
-            .unwrap();
+            .unwrap()
+            .paths;
         assert!(dropped[0].starts_with(temp.path()));
         assert!(!dropped[0].to_string_lossy().contains(' '));
         assert!(std::fs::read(&dropped[0]).unwrap().starts_with(&[0xff, 0xd8, 0xff]));

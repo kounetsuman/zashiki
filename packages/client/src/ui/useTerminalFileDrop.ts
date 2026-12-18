@@ -15,13 +15,15 @@ export interface TerminalFileDropOptions {
   /** Opens the files in the Viewer, as a drop elsewhere in the window does. */
   openInViewer(files: readonly File[]): void;
   onPasted?(): void;
+  /** How many dropped items were left out for not being files (folders, packages). */
+  onSkipped(count: number): void;
   onFailed(error: unknown): void;
 }
 
 /**
  * Pastes files dropped from Finder on the shown Cockpit Terminal into its prompt as one bracketed
  * paste, in the order they were dragged, without Enter: HEIC/HEIF as a converted JPEG, any other file
- * by its path. Where it cannot paste, the drop is left to the window, which opens the files in the Viewer;
+ * by its path; folders and packages are left out and counted. Where it cannot paste, the drop is left to the window, which opens the files in the Viewer;
  * files the Mac gives no paths for (such as photos dragged from Photos or Mail) open in the Viewer too.
  */
 export function useTerminalFileDrop({
@@ -31,6 +33,7 @@ export function useTerminalFileDrop({
   write,
   openInViewer,
   onPasted,
+  onSkipped,
   onFailed,
 }: TerminalFileDropOptions): (e: DragEvent) => void {
   const targetRef = useRef(target);
@@ -52,13 +55,25 @@ export function useTerminalFileDrop({
           openInViewer(files);
           return;
         }
-        const input = photoPasteInput(await api.prepareDropped(paths));
+        const prepared = await api.prepareDropped(paths);
+        if (prepared.skipped > 0) onSkipped(prepared.skipped);
+        if (prepared.paths.length === 0) return;
+        const input = photoPasteInput(prepared.paths);
         if (input === null) throw new Error("unsafe dropped file path");
         if (targetRef.current !== pasteInto || !write(input))
           throw new Error("the terminal changed or is not attached");
         onPasted?.();
       })().catch(onFailed);
     },
-    [api, target, draggedPaths, write, openInViewer, onPasted, onFailed],
+    [
+      api,
+      target,
+      draggedPaths,
+      write,
+      openInViewer,
+      onPasted,
+      onSkipped,
+      onFailed,
+    ],
   );
 }

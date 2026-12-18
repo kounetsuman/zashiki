@@ -229,6 +229,21 @@ export function droppedFilesFailureNotice(
   };
 }
 
+/** Some items dropped on a terminal were left out because they are not files (folders, packages). */
+export function droppedItemsSkippedNotice(
+  count: number,
+  t: Translate,
+): FailureNotice {
+  return {
+    key: "dropped-items-skipped",
+    notice: {
+      level: "warn",
+      title: t("failureNotice.droppedItemsSkippedTitle"),
+      body: t("failureNotice.droppedItemsSkippedBody", { count }),
+    },
+  };
+}
+
 /** A text of the pasted texts popover could not be fetched to copy it or open it in the Viewer. */
 export function pastedTextFailureNotice(
   error: unknown,

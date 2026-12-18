@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   commitPatchFailureNotice,
   droppedFilesFailureNotice,
+  droppedItemsSkippedNotice,
   fsFailureNotice,
   InvalidFileNameError,
   openedFilesListenFailureNotice,
@@ -267,6 +268,19 @@ describe("droppedFilesFailureNotice", () => {
         body: `failureNotice.droppedFilesAdvice ${t("failureNotice.detail", {
           detail: "HTTP 400",
         })}`,
+      },
+    });
+  });
+});
+
+describe("droppedItemsSkippedNotice", () => {
+  it("says how many dropped items were left out as a warning", () => {
+    expect(droppedItemsSkippedNotice(2, t)).toEqual({
+      key: "dropped-items-skipped",
+      notice: {
+        level: "warn",
+        title: "failureNotice.droppedItemsSkippedTitle",
+        body: t("failureNotice.droppedItemsSkippedBody", { count: 2 }),
       },
     });
   });

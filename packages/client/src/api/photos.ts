@@ -1,4 +1,8 @@
-import { photosPrepareResponseSchema } from "@zashiki/shared";
+import {
+  type PreparedDrop,
+  photosPrepareDroppedResponseSchema,
+  photosPrepareResponseSchema,
+} from "@zashiki/shared";
 import { authHeaders } from "../lib/token.js";
 
 /** The photo shelf's server side: thumbnails, and the paths to paste for chosen images and dropped files. */
@@ -6,8 +10,11 @@ export interface PhotosApi {
   thumbnailUrl(name: string, arrivedMs: number): string;
   /** The paths to paste for `names`, in the same order (HEIC/HEIF converted to JPEG). */
   prepare(names: readonly string[]): Promise<string[]>;
-  /** The paths to paste for files dropped on a terminal, in the same order (HEIC/HEIF converted to JPEG). */
-  prepareDropped(paths: readonly string[]): Promise<string[]>;
+  /**
+   * The paths to paste for items dropped on a terminal, in the same order (HEIC/HEIF converted to
+   * JPEG), and how many were left out for not being files.
+   */
+  prepareDropped(paths: readonly string[]): Promise<PreparedDrop>;
 }
 
 export function createPhotosApi(
@@ -16,10 +23,7 @@ export function createPhotosApi(
   fetchFn: typeof fetch = fetch,
 ): PhotosApi {
   const origin = new URL(base).origin;
-  const postForPaths = async (
-    route: string,
-    body: object,
-  ): Promise<string[]> => {
+  const post = async (route: string, body: object): Promise<unknown> => {
     const res = await fetchFn(`${base}/api/photos/${route}`, {
       method: "POST",
       headers: {
@@ -29,7 +33,7 @@ export function createPhotosApi(
       body: JSON.stringify(body),
     });
     if (!res.ok) throw new Error(`photos ${route} failed: ${res.status}`);
-    return photosPrepareResponseSchema.parse(await res.json()).paths;
+    return res.json();
   };
   return {
     thumbnailUrl(name, arrivedMs) {
@@ -37,10 +41,14 @@ export function createPhotosApi(
       return `${origin}/api/photos/thumbnail?${q.toString()}`;
     },
     prepare(names) {
-      return postForPaths("prepare", { names });
+      return post("prepare", { names }).then(
+        (json) => photosPrepareResponseSchema.parse(json).paths,
+      );
     },
     prepareDropped(paths) {
-      return postForPaths("prepare-dropped", { paths });
+      return post("prepare-dropped", { paths }).then((json) =>
+        photosPrepareDroppedResponseSchema.parse(json),
+      );
     },
   };
 }

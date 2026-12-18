@@ -19,6 +19,14 @@ export const photosPrepareResponseSchema = z.object({
   paths: z.array(z.string()),
 });
 
+/** The paths to paste for a drop on a terminal, and how many dropped items were not files. */
+export const photosPrepareDroppedResponseSchema = z.object({
+  paths: z.array(z.string()),
+  skipped: z.number(),
+});
+
+export type PreparedDrop = z.infer<typeof photosPrepareDroppedResponseSchema>;
+
 /**
  * What the bar shows: `selected` holds names in paste order; `offered` holds the new names already
  * put into the selection once, so one the user deselected stays deselected as the listing refreshes.

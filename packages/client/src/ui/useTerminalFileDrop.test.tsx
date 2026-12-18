@@ -39,9 +39,12 @@ function setup(over: Partial<TerminalFileDropOptions> = {}) {
   const api: PhotosApi = {
     thumbnailUrl: () => "",
     prepare: vi.fn(async () => []),
-    prepareDropped: vi.fn(async (paths: readonly string[]) =>
-      paths.map((p) => p.replace(/\.heic$/i, ".jpg").replace("/in/", "/tmp/")),
-    ),
+    prepareDropped: vi.fn(async (paths: readonly string[]) => ({
+      paths: paths.map((p) =>
+        p.replace(/\.heic$/i, ".jpg").replace("/in/", "/tmp/"),
+      ),
+      skipped: 0,
+    })),
   };
   const options: TerminalFileDropOptions = {
     api,
@@ -50,6 +53,7 @@ function setup(over: Partial<TerminalFileDropOptions> = {}) {
     write: vi.fn(() => true),
     openInViewer: vi.fn(),
     onPasted: vi.fn(),
+    onSkipped: vi.fn(),
     onFailed: vi.fn(),
     ...over,
   };
@@ -114,12 +118,46 @@ describe("useTerminalFileDrop", () => {
     }
   });
 
+  it("pastes the files among the dropped items and says how many folders were left out", async () => {
+    const draggedPaths = vi.fn(async () => ["/in/Photos", "/docs/spec.pdf"]);
+    const { api, options, drop } = setup({ draggedPaths });
+    vi.mocked(api.prepareDropped).mockResolvedValueOnce({
+      paths: ["/docs/spec.pdf"],
+      skipped: 1,
+    });
+    drop(["Photos", "spec.pdf"]);
+    await waitFor(() => expect(options.write).toHaveBeenCalledTimes(1));
+    expect(options.write).toHaveBeenCalledWith(
+      "\x1b[200~/docs/spec.pdf\x1b[201~",
+    );
+    expect(options.onSkipped).toHaveBeenCalledWith(1);
+    expect(options.onFailed).not.toHaveBeenCalled();
+  });
+
+  it("pastes nothing and only says so when every dropped item is a folder", async () => {
+    const { api, options, drop } = setup({
+      draggedPaths: vi.fn(async () => ["/in/Photos"]),
+    });
+    vi.mocked(api.prepareDropped).mockResolvedValueOnce({
+      paths: [],
+      skipped: 1,
+    });
+    drop(["Photos"]);
+    await waitFor(() => expect(options.onSkipped).toHaveBeenCalledWith(1));
+    expect(options.write).not.toHaveBeenCalled();
+    expect(options.onPasted).not.toHaveBeenCalled();
+    expect(options.onFailed).not.toHaveBeenCalled();
+  });
+
   it("pastes nothing when the server refuses or a path holds a control character", async () => {
     const { api, options, drop } = setup();
     vi.mocked(api.prepareDropped).mockRejectedValueOnce(new Error("400"));
     drop(["spec.pdf", "IMG_1.heic", "IMG 2.HEIC"]);
     await waitFor(() => expect(options.onFailed).toHaveBeenCalledTimes(1));
-    vi.mocked(api.prepareDropped).mockResolvedValueOnce(["/in/a\x1b[201~\r"]);
+    vi.mocked(api.prepareDropped).mockResolvedValueOnce({
+      paths: ["/in/a\x1b[201~\r"],
+      skipped: 0,
+    });
     drop(["spec.pdf", "IMG_1.heic", "IMG 2.HEIC"]);
     await waitFor(() => expect(options.onFailed).toHaveBeenCalledTimes(2));
     expect(options.write).not.toHaveBeenCalled();

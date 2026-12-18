@@ -31,14 +31,17 @@ describe("createPhotosApi", () => {
   it("posts dropped paths to their own route and returns the paths", async () => {
     const fetchFn = vi.fn(
       async () =>
-        new Response(JSON.stringify({ paths: ["/tmp/a.jpg", "/in/b.pdf"] }), {
-          status: 200,
-        }),
+        new Response(
+          JSON.stringify({ paths: ["/tmp/a.jpg", "/in/b.pdf"], skipped: 1 }),
+          {
+            status: 200,
+          },
+        ),
     );
     const api = createPhotosApi("http://127.0.0.1:8790", "t", fetchFn);
     await expect(
       api.prepareDropped(["/in/a.HEIC", "/in/b.pdf"]),
-    ).resolves.toEqual(["/tmp/a.jpg", "/in/b.pdf"]);
+    ).resolves.toEqual({ paths: ["/tmp/a.jpg", "/in/b.pdf"], skipped: 1 });
     const [url, init] = fetchFn.mock.calls[0] as unknown as [
       string,
       RequestInit,
