@@ -605,14 +605,19 @@ export function App({
     sessionCommitsOpen,
   );
   const writeToShownTerminal = useCallback(
-    (data: string): void => session.input(data),
+    (data: string): boolean => {
+      if (session.getStatus() !== "attached") return false;
+      session.input(data);
+      return true;
+    },
     [session],
   );
   const photoShelf = usePhotoShelf({
     control,
     api: photosApi,
     storage: viewStorage,
-    enabled: activeSess !== null && !poppedOut.ids.has(activeSess),
+    target:
+      activeSess !== null && !poppedOut.ids.has(activeSess) ? activeSess : null,
     write: writeToShownTerminal,
     onPasted: focusSelectedTerminal,
   });

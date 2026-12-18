@@ -52,12 +52,12 @@ function setup(
       ),
     ),
   };
-  const write = vi.fn();
+  const write = vi.fn((_data: string) => true);
   const onPasted = vi.fn();
   const hook = renderHook(
-    ({ enabled }) =>
-      usePhotoShelf({ control, api, storage, enabled, write, onPasted }),
-    { initialProps: { enabled: true } },
+    ({ target }: { target: string | null }) =>
+      usePhotoShelf({ control, api, storage, target, write, onPasted }),
+    { initialProps: { target: "t1" as string | null } },
   );
   return { control, storage, api, write, onPasted, hook };
 }
@@ -146,6 +146,39 @@ describe("usePhotoShelf", () => {
     expect(hook.result.current.shown).toBe(true);
   });
 
+  it("does not paste into another terminal shown by the time the paths are ready", async () => {
+    const { control, hook, api, write, storage } = setup();
+    let release: (paths: string[]) => void = () => undefined;
+    vi.mocked(api.prepare).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    control.photos([first, old]);
+    act(() => hook.result.current.paste());
+    hook.rerender({ target: "t2" });
+    await act(async () => release(["/tmp/a.jpg"]));
+    await waitFor(() => expect(hook.result.current.failed).toBe(true));
+    expect(write).not.toHaveBeenCalled();
+    expect(hook.result.current.shown).toBe(true);
+    expect(
+      JSON.parse(storage.getItem(PHOTO_SHELF_HANDLED_KEY) ?? "{}"),
+    ).toEqual({ "~/Downloads": 100 });
+  });
+
+  it("keeps the bar and the mark when the terminal is not attached", async () => {
+    const { control, hook, write, storage } = setup();
+    write.mockReturnValueOnce(false);
+    control.photos([first, old]);
+    act(() => hook.result.current.paste());
+    await waitFor(() => expect(hook.result.current.failed).toBe(true));
+    expect(hook.result.current.shown).toBe(true);
+    expect(
+      JSON.parse(storage.getItem(PHOTO_SHELF_HANDLED_KEY) ?? "{}"),
+    ).toEqual({ "~/Downloads": 100 });
+  });
+
   it("an empty listing (a missing folder) shows nothing", () => {
     const { control, hook } = setup();
     control.photos([]);
@@ -167,7 +200,7 @@ describe("usePhotoShelf", () => {
 
   it("stays hidden where it cannot paste (no main-window terminal shown)", () => {
     const { control, hook } = setup();
-    hook.rerender({ enabled: false });
+    hook.rerender({ target: null });
     control.photos([first, old]);
     expect(hook.result.current.shown).toBe(false);
     expect(pressPasteKey().defaultPrevented).toBe(false);

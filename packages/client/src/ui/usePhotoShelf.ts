@@ -37,10 +37,10 @@ export interface PhotoShelfOptions {
   control: { onMessage(fn: (m: ServerMessage) => void): () => void };
   api: PhotosApi | undefined;
   storage: StoragePart | null;
-  /** Whether the main window shows a Cockpit Terminal the bar can paste into. */
-  enabled: boolean;
-  /** Writes into the shown Cockpit Terminal, the way keystrokes are sent. */
-  write(data: string): void;
+  /** The Cockpit Terminal the main window shows, or null when it shows none the bar can paste into. */
+  target: string | null;
+  /** Writes into the shown Cockpit Terminal the way keystrokes are sent; false when it is not attached. */
+  write(data: string): boolean;
   onPasted?(): void;
 }
 
@@ -76,7 +76,7 @@ export function usePhotoShelf({
   control,
   api,
   storage,
-  enabled,
+  target,
   write,
   onPasted,
 }: PhotoShelfOptions): PhotoShelf {
@@ -131,7 +131,9 @@ export function usePhotoShelf({
     () => (handled === undefined ? 0 : newPhotos(photos, handled).length),
     [photos, handled],
   );
-  const shown = enabled && api !== undefined && arrivedCount > 0;
+  const shown = target !== null && api !== undefined && arrivedCount > 0;
+  const targetRef = useRef(target);
+  targetRef.current = target;
 
   const markHandled = useCallback(
     (forFolder: string, arrivedMs: number): void => {
@@ -150,6 +152,7 @@ export function usePhotoShelf({
     if (api === undefined || pasting || selection.selected.length === 0) return;
     const mark = Math.max(handled ?? 0, newestPhotoArrival(photos));
     const forFolder = folder;
+    const pasteInto = target;
     setPasting(true);
     setFailed(false);
     api
@@ -157,7 +160,8 @@ export function usePhotoShelf({
       .then((paths) => {
         const input = photoPasteInput(paths);
         if (input === null) throw new Error("unsafe photo path");
-        write(input);
+        if (targetRef.current !== pasteInto || !write(input))
+          throw new Error("the terminal changed or is not attached");
         markHandled(forFolder, mark);
         onPasted?.();
       })
@@ -166,6 +170,7 @@ export function usePhotoShelf({
   }, [
     api,
     pasting,
+    target,
     selection,
     handled,
     photos,
