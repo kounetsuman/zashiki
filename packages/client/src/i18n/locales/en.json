@@ -124,6 +124,7 @@
     "label": "Photos to paste",
     "title_one": "{{count}} photo arrived",
     "title_other": "{{count}} photos arrived",
+    "recentTitle": "Recent photos",
     "subtitle": "{{folder}} · newest {{count}}",
     "failed": "Could not paste the photos. Try again.",
     "ignore": "Ignore",

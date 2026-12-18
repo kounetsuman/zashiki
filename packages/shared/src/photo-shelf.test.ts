@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  clearPhotoSelection,
   EMPTY_PHOTO_SHELF_SELECTION,
   escapePastedPath,
   handledPhotoNames,
@@ -95,6 +96,21 @@ describe("photo shelf selection", () => {
     sel = togglePhotoSelection(sel, "b.jpg");
     expect(sel.selected).toEqual(["c.HEIC", "a.png"]);
     expect(photoPasteNumber(sel, "a.png")).toBe(2);
+  });
+
+  it("a bar opened by hand starts with nothing selected and does not offer the old images again", () => {
+    const shown = reconcilePhotoSelection(
+      EMPTY_PHOTO_SHELF_SELECTION,
+      listing,
+      100,
+    );
+    let sel = clearPhotoSelection(shown);
+    expect(sel.selected).toEqual([]);
+    sel = reconcilePhotoSelection(sel, listing, 100);
+    expect(sel.selected).toEqual([]);
+    sel = togglePhotoSelection(sel, "a.png");
+    sel = togglePhotoSelection(sel, "c.HEIC");
+    expect(sel.selected).toEqual(["a.png", "c.HEIC"]);
   });
 
   it("keeps a deselected new image deselected when the listing refreshes", () => {

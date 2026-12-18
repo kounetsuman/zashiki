@@ -97,6 +97,13 @@ export function reconcilePhotoSelection(
   };
 }
 
+/** The selection of a bar opened by hand: nothing selected, while the names offered before stay offered. */
+export function clearPhotoSelection(
+  prev: PhotoShelfSelection,
+): PhotoShelfSelection {
+  return { selected: [], offered: prev.offered };
+}
+
 export function togglePhotoSelection(
   prev: PhotoShelfSelection,
   name: string,

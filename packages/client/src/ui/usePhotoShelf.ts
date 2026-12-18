@@ -1,4 +1,5 @@
 import {
+  clearPhotoSelection,
   EMPTY_PHOTO_SHELF_SELECTION,
   handledPhotoNames,
   newestPhotoArrival,
@@ -30,6 +31,8 @@ export interface PhotoShelf {
   /** How many images arrived since the last Paste or Ignore. */
   arrivedCount: number;
   selection: PhotoShelfSelection;
+  /** Whether Cmd+Shift+V opened the bar by hand (it stays until Paste or Ignore). */
+  opened: boolean;
   pasting: boolean;
   failed: boolean;
   toggle(name: string): void;
@@ -48,7 +51,7 @@ export interface PhotoShelfOptions {
   onPasted?(): void;
 }
 
-/** Cmd+Shift+V, the bar's paste key. */
+/** Cmd+Shift+V: opens the bar while it is hidden and pastes while it is shown. */
 export function isPhotoPasteShortcut(
   e: Pick<
     KeyboardEvent,
@@ -69,6 +72,7 @@ export function isPhotoPasteShortcut(
  * The bar above the prompt that offers the images that arrived last in the watched folder. It shows
  * while an image arrived after the latest one handled (pasted or ignored); that mark is kept per
  * folder in localStorage, and a folder seen for the first time takes its latest arrival as handled.
+ * Cmd+Shift+V also opens it by hand with nothing selected, for images that were already there.
  */
 export function usePhotoShelf({
   control,
@@ -93,6 +97,7 @@ export function usePhotoShelf({
   );
   const [pasting, setPasting] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [opened, setOpened] = useState(false);
 
   useEffect(
     () =>
@@ -161,9 +166,14 @@ export function usePhotoShelf({
         : newPhotos(photos, handled, handledNames).length,
     [photos, handled, handledNames],
   );
-  const shown = target !== null && api !== undefined && arrivedCount > 0;
+  const canShow = target !== null && api !== undefined;
+  const shown = canShow && (arrivedCount > 0 || (opened && photos.length > 0));
   const targetRef = useRef(target);
   targetRef.current = target;
+
+  useEffect(() => {
+    if (target !== null) setOpened(false);
+  }, [target]);
 
   const markHandled = useCallback(
     (forFolder: string, arrivedMs: number, names: string[]): void => {
@@ -171,6 +181,7 @@ export function usePhotoShelf({
       setNames(forFolder, names);
       setSelection(EMPTY_PHOTO_SHELF_SELECTION);
       setFailed(false);
+      setOpened(false);
     },
     [setHandled, setNames],
   );
@@ -217,20 +228,31 @@ export function usePhotoShelf({
     onPasted,
   ]);
 
-  const pasteRef = useRef(paste);
-  pasteRef.current = paste;
+  /** False when there is nothing to show, so the key is left to the terminal. */
+  const open = useCallback((): boolean => {
+    if (photos.length === 0) return false;
+    setSelection(clearPhotoSelection);
+    setFailed(false);
+    setOpened(true);
+    return true;
+  }, [photos]);
+
+  const keyRef = useRef({ shown, paste, open });
+  keyRef.current = { shown, paste, open };
   useEffect(() => {
-    if (!shown) return;
+    if (!canShow) return;
     const onKeyDown = (e: KeyboardEvent): void => {
       if (e.type !== "keydown" || !isPhotoPasteShortcut(e)) return;
+      const key = keyRef.current;
+      if (!key.shown && (e.repeat || !key.open())) return;
       e.preventDefault();
       e.stopPropagation();
-      if (!e.repeat) pasteRef.current();
+      if (key.shown && !e.repeat) key.paste();
     };
     window.addEventListener("keydown", onKeyDown, { capture: true });
     return () =>
       window.removeEventListener("keydown", onKeyDown, { capture: true });
-  }, [shown]);
+  }, [canShow]);
 
   const toggle = useCallback((name: string): void => {
     setSelection((prev) => togglePhotoSelection(prev, name));
@@ -242,6 +264,7 @@ export function usePhotoShelf({
     photos,
     arrivedCount,
     selection,
+    opened,
     pasting,
     failed,
     toggle,

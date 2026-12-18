@@ -74,7 +74,9 @@ function pressPasteKey(): KeyboardEvent {
     bubbles: true,
     cancelable: true,
   });
-  document.body.dispatchEvent(e);
+  act(() => {
+    document.body.dispatchEvent(e);
+  });
   return e;
 }
 
@@ -214,17 +216,74 @@ describe("usePhotoShelf", () => {
     expect(hook.result.current.shown).toBe(false);
   });
 
-  it("Cmd+Shift+V pastes while the bar is shown and is left alone while it is hidden", async () => {
+  it("Cmd+Shift+V pastes while the bar is shown, then opens it again by hand once it is hidden", async () => {
     const { control, hook, write } = setup();
-    control.photos([old]);
-    expect(pressPasteKey().defaultPrevented).toBe(false);
-
     control.photos([first, old]);
     const e = pressPasteKey();
     expect(e.defaultPrevented).toBe(true);
     await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
     expect(hook.result.current.shown).toBe(false);
+
+    expect(pressPasteKey().defaultPrevented).toBe(true);
+    expect(hook.result.current.shown).toBe(true);
+    expect(hook.result.current.selection.selected).toEqual([]);
+  });
+
+  it("Cmd+Shift+V with the bar hidden opens it with nothing selected, then pastes the clicked images in click order", async () => {
+    const { control, hook, write, storage } = setup({ "~/Downloads": 300 });
+    control.photos([second, first, old]);
+    expect(hook.result.current.shown).toBe(false);
+
+    expect(pressPasteKey().defaultPrevented).toBe(true);
+    expect(hook.result.current.shown).toBe(true);
+    expect(hook.result.current.opened).toBe(true);
+    expect(hook.result.current.selection.selected).toEqual([]);
+    expect(
+      JSON.parse(storage.getItem(PHOTO_SHELF_HANDLED_KEY) ?? "{}"),
+    ).toEqual({ "~/Downloads": 300 });
+
+    expect(pressPasteKey().defaultPrevented).toBe(true);
+    expect(write).not.toHaveBeenCalled();
+    expect(hook.result.current.shown).toBe(true);
+
+    act(() => hook.result.current.toggle("old.png"));
+    act(() => hook.result.current.toggle("IMG_1.HEIC"));
+    pressPasteKey();
+    await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+    expect(write).toHaveBeenCalledWith(
+      "\x1b[200~/Users/me/Downloads/old.png /tmp/zk/IMG_1.jpg\x1b[201~",
+    );
+    expect(hook.result.current.shown).toBe(false);
+    expect(hook.result.current.opened).toBe(false);
+  });
+
+  it("a bar opened by hand closes on Ignore and is not kept by a listing refresh", () => {
+    const { control, hook, storage } = setup({ "~/Downloads": 300 });
+    control.photos([second, first, old]);
+    pressPasteKey();
+    control.photos([second, first, old]);
+    expect(hook.result.current.shown).toBe(true);
+    act(() => hook.result.current.ignore());
+    expect(hook.result.current.shown).toBe(false);
+    expect(
+      JSON.parse(storage.getItem(PHOTO_SHELF_HANDLED_KEY) ?? "{}"),
+    ).toEqual({ "~/Downloads": 300 });
+  });
+
+  it("Cmd+Shift+V with nothing listed opens nothing and leaves the key to the terminal", () => {
+    const { control, hook } = setup();
+    control.photos([]);
     expect(pressPasteKey().defaultPrevented).toBe(false);
+    expect(hook.result.current.shown).toBe(false);
+  });
+
+  it("a bar opened by hand closes when another terminal is shown", () => {
+    const { control, hook } = setup({ "~/Downloads": 300 });
+    control.photos([second, first, old]);
+    pressPasteKey();
+    expect(hook.result.current.shown).toBe(true);
+    hook.rerender({ target: "t2" });
+    expect(hook.result.current.shown).toBe(false);
   });
 
   it("stays hidden where it cannot paste (no main-window terminal shown)", () => {

@@ -124,6 +124,7 @@
     "label": "貼り付ける写真",
     "title_one": "写真が{{count}}枚届きました",
     "title_other": "写真が{{count}}枚届きました",
+    "recentTitle": "最近の写真",
     "subtitle": "{{folder}} · 新しい{{count}}枚",
     "failed": "写真を貼り付けられませんでした。もう一度試してください。",
     "ignore": "無視",
