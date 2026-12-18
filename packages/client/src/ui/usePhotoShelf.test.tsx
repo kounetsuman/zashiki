@@ -277,6 +277,25 @@ describe("usePhotoShelf", () => {
     expect(hook.result.current.shown).toBe(false);
   });
 
+  it("a terminal switch clears what was clicked in a hand-opened bar, so the next arrival bar selects only the new image", () => {
+    const { control, hook } = setup({ "~/Downloads": 300 });
+    const a: PhotoEntry = { name: "a.png", arrivedMs: 50, arrived: false };
+    control.photos([second, first, old, a]);
+    pressPasteKey();
+    act(() => hook.result.current.toggle("old.png"));
+    act(() => hook.result.current.toggle("a.png"));
+    hook.rerender({ target: "t2" });
+    expect(hook.result.current.shown).toBe(false);
+    const fresh: PhotoEntry = {
+      name: "new.png",
+      arrivedMs: 400,
+      arrived: true,
+    };
+    control.photos([fresh, second, first, old, a]);
+    expect(hook.result.current.shown).toBe(true);
+    expect(hook.result.current.selection.selected).toEqual(["new.png"]);
+  });
+
   it("a bar opened by hand closes when another terminal is shown", () => {
     const { control, hook } = setup({ "~/Downloads": 300 });
     control.photos([second, first, old]);

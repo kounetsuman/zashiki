@@ -171,14 +171,27 @@ export function usePhotoShelf({
   const targetRef = useRef(target);
   targetRef.current = target;
 
+  /** Counts closes, so a paste that finishes after its bar closed does not mark the next bar failed. */
+  const closes = useRef(0);
+  const closeOpened = useCallback((): void => {
+    closes.current += 1;
+    setOpened(false);
+    setSelection(clearPhotoSelection);
+    setFailed(false);
+  }, []);
+
+  const shownFor = useRef(target);
   useEffect(() => {
-    if (target !== null) setOpened(false);
-  }, [target]);
+    const before = shownFor.current;
+    shownFor.current = target;
+    if (opened && before !== target) closeOpened();
+  }, [target, opened, closeOpened]);
 
   const markHandled = useCallback(
     (forFolder: string, arrivedMs: number, names: string[]): void => {
       setHandled(forFolder, arrivedMs);
       setNames(forFolder, names);
+      closes.current += 1;
       setSelection(EMPTY_PHOTO_SHELF_SELECTION);
       setFailed(false);
       setOpened(false);
