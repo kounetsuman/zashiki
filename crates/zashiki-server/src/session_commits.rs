@@ -1,10 +1,15 @@
-//! The commits a Claude Session made, for the session commits popover. Claude Code records each git
-//! commit, push and pull request a Bash call made as the result line's `toolUseResult.gitOperation`;
-//! an older transcript without it still has git's own `[branch sha] subject` line in the call's
-//! stdout. What the commit holds and whether it was pushed is asked of its repository, read-only.
+//! The commits a Claude Session made, for the session commits popover.
+//!
+//! Two sources are combined. Claude Code records each git commit, push and pull request a Bash call
+//! made as the result line's `toolUseResult.gitOperation`; an older transcript without it still has
+//! git's own `[branch sha] subject` line in the call's stdout. That record is missing for a quiet
+//! `git commit -q` and for a subagent's commits, so the HEAD reflog of every linked worktree the
+//! session worked in is read too, from the session's start. A main checkout's reflog is not read:
+//! several sessions share it, so only its recorded commits are listed. What a commit holds and whether
+//! it was pushed is asked of its repository, read-only.
 
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -16,6 +21,13 @@ use crate::protocol::{SessionCommit, SessionPullRequest};
 const BASH_TOOL: &str = "Bash";
 const AMENDED_KIND: &str = "amended";
 const CREATED_ACTION: &str = "created";
+
+/// The most directories a session's work is looked for in.
+const WORK_DIRS_CAPACITY: usize = 64;
+/// The most linked worktrees whose reflog is read for one session.
+const MAX_WORKTREES: usize = 16;
+/// The most reflog entries read from one worktree, newest first.
+const MAX_REFLOG_ENTRIES: usize = 500;
 
 /// A commit the transcript recorded, and the directories its repository may be in, most likely first.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,11 +44,27 @@ pub struct RecordedPullRequest {
 }
 
 /// What a transcript recorded of a Claude Session's git work: its commits in the order they were made,
-/// with an amended commit replaced by its amendment, and the pull request it created last.
+/// with an amended commit replaced by its amendment, the pull request it created last, when it started,
+/// and the directories it worked in.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RecordedGitWork {
     pub commits: Vec<RecordedCommit>,
     pub pull_request: Option<RecordedPullRequest>,
+    pub started_at_ms: Option<u64>,
+    pub work_dirs: Vec<PathBuf>,
+}
+
+impl RecordedGitWork {
+    pub fn add_work_dirs(&mut self, dirs: impl IntoIterator<Item = PathBuf>) {
+        for dir in dirs {
+            if self.work_dirs.len() >= WORK_DIRS_CAPACITY {
+                return;
+            }
+            if !self.work_dirs.contains(&dir) {
+                self.work_dirs.push(dir);
+            }
+        }
+    }
 }
 
 struct CommitLine {
@@ -49,9 +77,13 @@ pub fn recorded_git_work(jsonl: &str) -> RecordedGitWork {
     let mut work = RecordedGitWork::default();
     let mut commands: HashMap<String, String> = HashMap::new();
     for line in jsonl.lines() {
-        let Some(entry) = main_entry(line) else {
+        let Ok(entry) = serde_json::from_str::<Value>(line) else {
             continue;
         };
+        note_start_and_dirs(&entry, &mut work);
+        if !is_main_entry(&entry) {
+            continue;
+        }
         match entry.get("type").and_then(Value::as_str) {
             Some("assistant") => remember_commands(&entry, &mut commands),
             Some("user") => record_result(&entry, &commands, &mut work),
@@ -61,13 +93,36 @@ pub fn recorded_git_work(jsonl: &str) -> RecordedGitWork {
     work
 }
 
-fn main_entry(line: &str) -> Option<Value> {
-    let entry = serde_json::from_str::<Value>(line).ok()?;
-    let flagged = |flag: &str| entry.get(flag).and_then(Value::as_bool) == Some(true);
-    if flagged("isSidechain") || flagged("isMeta") || flagged("isCompactSummary") {
-        return None;
+/// The directories a subagent transcript worked in.
+pub fn subagent_work_dirs(jsonl: &str) -> Vec<PathBuf> {
+    let mut work = RecordedGitWork::default();
+    for entry in jsonl.lines().filter_map(|line| serde_json::from_str::<Value>(line).ok()) {
+        note_start_and_dirs(&entry, &mut work);
     }
-    Some(entry)
+    work.work_dirs
+}
+
+fn note_start_and_dirs(entry: &Value, work: &mut RecordedGitWork) {
+    if work.started_at_ms.is_none() {
+        work.started_at_ms = entry
+            .get("timestamp")
+            .and_then(Value::as_str)
+            .and_then(crate::jsonl::parse_iso8601_ms);
+    }
+    let Some(cwd) = entry.get("cwd").and_then(Value::as_str).filter(|cwd| cwd.starts_with('/')) else {
+        return;
+    };
+    let cwd = PathBuf::from(cwd);
+    let mut dirs = vec![cwd.clone()];
+    for command in bash_commands(entry) {
+        dirs.extend(command_dirs(command, &cwd));
+    }
+    work.add_work_dirs(dirs);
+}
+
+fn is_main_entry(entry: &Value) -> bool {
+    let flagged = |flag: &str| entry.get(flag).and_then(Value::as_bool) == Some(true);
+    !(flagged("isSidechain") || flagged("isMeta") || flagged("isCompactSummary"))
 }
 
 fn content_items(entry: &Value) -> &[Value] {
@@ -78,18 +133,27 @@ fn content_items(entry: &Value) -> &[Value] {
         .map_or(&[], Vec::as_slice)
 }
 
-fn remember_commands(entry: &Value, commands: &mut HashMap<String, String>) {
-    for item in content_items(entry) {
+/// Each Bash call of the line, as its id and command.
+fn bash_calls(entry: &Value) -> impl Iterator<Item = (&str, &str)> {
+    content_items(entry).iter().filter_map(|item| {
         if item.get("type").and_then(Value::as_str) != Some("tool_use")
             || item.get("name").and_then(Value::as_str) != Some(BASH_TOOL)
         {
-            continue;
+            return None;
         }
-        let id = item.get("id").and_then(Value::as_str);
-        let command = item.get("input").and_then(|i| i.get("command")).and_then(Value::as_str);
-        if let (Some(id), Some(command)) = (id, command) {
-            commands.insert(id.to_string(), command.to_string());
-        }
+        let id = item.get("id").and_then(Value::as_str)?;
+        let command = item.get("input").and_then(|i| i.get("command")).and_then(Value::as_str)?;
+        Some((id, command))
+    })
+}
+
+fn bash_commands(entry: &Value) -> impl Iterator<Item = &str> {
+    bash_calls(entry).map(|(_, command)| command)
+}
+
+fn remember_commands(entry: &Value, commands: &mut HashMap<String, String>) {
+    for (id, command) in bash_calls(entry) {
+        commands.insert(id.to_string(), command.to_string());
     }
 }
 
@@ -134,7 +198,7 @@ fn record_result(entry: &Value, commands: &HashMap<String, String>, work: &mut R
     let cwd = entry.get("cwd").and_then(Value::as_str).map(PathBuf::from);
     let mut dirs: Vec<PathBuf> = command
         .zip(cwd.as_deref())
-        .and_then(|(command, cwd)| cd_target(command, cwd))
+        .and_then(|(command, cwd)| last_cd_target(command, cwd))
         .into_iter()
         .collect();
     dirs.extend(cwd.filter(|cwd| !dirs.contains(cwd)));
@@ -220,19 +284,97 @@ fn commit_summary(line: &str) -> Option<(Option<String>, String)> {
     Some((branch, sha.to_ascii_lowercase()))
 }
 
-/// The directory a command such as `cd repo && git commit …` moves to first.
-fn cd_target(command: &str, cwd: &Path) -> Option<PathBuf> {
-    let rest = command.trim_start().strip_prefix("cd ")?;
-    let end = rest.find("&&").or_else(|| rest.find(';'))?;
-    let dir = rest[..end].trim();
-    let dir = ['"', '\'']
-        .iter()
-        .find_map(|quote| dir.strip_prefix(*quote).and_then(|d| d.strip_suffix(*quote)))
-        .unwrap_or(dir);
-    if dir.is_empty() || dir.starts_with('~') || dir.starts_with('$') {
+/// The words of one simple shell command, with quotes removed; `None` past an unclosed quote.
+fn shell_words(command: &str) -> Option<Vec<String>> {
+    let mut words = Vec::new();
+    let mut word: Option<String> = None;
+    let mut chars = command.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\'' | '"' => {
+                let word = word.get_or_insert_with(String::new);
+                loop {
+                    match chars.next()? {
+                        close if close == c => break,
+                        inner => word.push(inner),
+                    }
+                }
+            }
+            c if c.is_whitespace() => words.extend(word.take()),
+            c => word.get_or_insert_with(String::new).push(c),
+        }
+    }
+    words.extend(word);
+    Some(words)
+}
+
+/// `path` with `.` and `..` resolved without looking at the disk.
+fn normalize(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+/// A directory argument that names a place on its own: not `~`, a variable, or `cd -`.
+fn literal_dir(word: &str, base: &Path) -> Option<PathBuf> {
+    if word.is_empty() || word.starts_with(['~', '$', '-']) {
         return None;
     }
-    Some(cwd.join(dir))
+    Some(normalize(&base.join(word)))
+}
+
+enum DirMove {
+    Cd(PathBuf),
+    GitC(PathBuf),
+}
+
+/// The directories a command moves to with `cd`, each resolved against the one before, and the ones it
+/// points git at with `git -C`, in order.
+fn dir_moves(command: &str, cwd: &Path) -> Vec<DirMove> {
+    let mut here = cwd.to_path_buf();
+    let mut moves = Vec::new();
+    for words in simple_commands(command) {
+        match words.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+            ["cd", dir, ..] => {
+                if let Some(dir) = literal_dir(dir, &here) {
+                    here = dir.clone();
+                    moves.push(DirMove::Cd(dir));
+                }
+            }
+            ["git", "-C", dir, ..] => moves.extend(literal_dir(dir, &here).map(DirMove::GitC)),
+            _ => {}
+        }
+    }
+    moves
+}
+
+fn command_dirs(command: &str, cwd: &Path) -> impl Iterator<Item = PathBuf> {
+    dir_moves(command, cwd).into_iter().map(|dir_move| match dir_move {
+        DirMove::Cd(dir) | DirMove::GitC(dir) => dir,
+    })
+}
+
+/// The directory the command's last `cd` moved to.
+fn last_cd_target(command: &str, cwd: &Path) -> Option<PathBuf> {
+    dir_moves(command, cwd).into_iter().rev().find_map(|dir_move| match dir_move {
+        DirMove::Cd(dir) => Some(dir),
+        DirMove::GitC(_) => None,
+    })
+}
+
+/// The words of each simple command in a list joined by `&&`, `||`, `;`, `|` or a newline.
+fn simple_commands(command: &str) -> impl Iterator<Item = Vec<String>> + '_ {
+    command
+        .split(['\n', ';', '|', '&'])
+        .filter_map(|part| shell_words(part.trim().trim_start_matches('(')))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -241,6 +383,7 @@ struct CommitFacts {
     short_sha: String,
     subject: String,
     timestamp: u64,
+    committed_at: u64,
     added: u32,
     removed: u32,
 }
@@ -250,30 +393,52 @@ struct FactsLookup {
     checked_at: Instant,
 }
 
-/// A sha that did not resolve is asked again after this long: the repository may come back.
+/// A worktree's root, and whether it is a linked worktree rather than its repository's main checkout.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Worktree {
+    root: PathBuf,
+    linked: bool,
+}
+
+struct WorktreeLookup {
+    worktree: Option<Worktree>,
+    checked_at: Instant,
+}
+
+/// A sha or a directory that did not resolve is asked again after this long: it may come back.
 const MISSING_RETRY: Duration = Duration::from_secs(60);
-/// The most commits remembered at once; past it the memory starts over.
+/// The most commits, and the most directories, remembered at once; past it the memory starts over.
 const FACTS_CAPACITY: usize = 4096;
 
-/// What git says about each recorded commit. A commit never changes, so its facts are kept; whether
-/// it was pushed can change, so it is asked again on every read.
+/// What git says about each listed commit and which worktree each directory is in. A commit never
+/// changes, so its facts are kept; whether it was pushed can change, so it is asked again on every
+/// read, and so is each worktree's reflog.
 #[derive(Default)]
 pub struct SessionCommitsCache {
     facts: Mutex<HashMap<(PathBuf, String), FactsLookup>>,
+    worktrees: Mutex<HashMap<PathBuf, WorktreeLookup>>,
 }
 
-struct ResolvedCommit<'a> {
-    recorded: &'a RecordedCommit,
-    dir: &'a Path,
+struct ResolvedCommit {
+    branch: Option<String>,
+    dir: PathBuf,
     facts: CommitFacts,
 }
 
+/// The commits a worktree's reflog shows were made since the session started, oldest first, and the
+/// commits that an amendment replaced.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct ReflogCommits {
+    made: Vec<(String, Option<String>)>,
+    amended_away: HashSet<String>,
+}
+
 impl SessionCommitsCache {
-    /// The recorded commits that still exist, in the order they were made.
+    /// The session's commits that still exist, in the order they were made.
     pub async fn commits(&self, work: &RecordedGitWork) -> Vec<SessionCommit> {
         let resolved = self.resolve(work).await;
         let mut unpushed: HashMap<&Path, HashSet<String>> = HashMap::new();
-        for dir in resolved.iter().map(|commit| commit.dir) {
+        for dir in resolved.iter().map(|commit| commit.dir.as_path()) {
             if unpushed.contains_key(dir) {
                 continue;
             }
@@ -284,14 +449,19 @@ impl SessionCommitsCache {
                 .collect();
             unpushed.insert(dir, unpushed_shas(dir, &shas).await);
         }
+        let pushed: Vec<bool> = resolved
+            .iter()
+            .map(|commit| !unpushed[commit.dir.as_path()].contains(&commit.facts.sha))
+            .collect();
         resolved
             .into_iter()
-            .map(|commit| SessionCommit {
-                pushed: !unpushed[commit.dir].contains(&commit.facts.sha),
+            .zip(pushed)
+            .map(|(commit, pushed)| SessionCommit {
+                pushed,
                 sha: commit.facts.sha,
                 short_sha: commit.facts.short_sha,
                 subject: commit.facts.subject,
-                branch: commit.recorded.branch.clone(),
+                branch: commit.branch,
                 timestamp: commit.facts.timestamp,
                 added: commit.facts.added,
                 removed: commit.facts.removed,
@@ -303,22 +473,84 @@ impl SessionCommitsCache {
     pub async fn patch(&self, work: &RecordedGitWork, sha: &str) -> Option<String> {
         let resolved = self.resolve(work).await;
         let commit = resolved.iter().find(|commit| commit.facts.sha == sha)?;
-        let git = ReadOnlyGit::open(commit.dir).await?;
+        let git = ReadOnlyGit::open(&commit.dir).await?;
         git.stdout_if_ok(&["show", "--stat", "--patch", "--format=fuller", &commit.facts.sha, "--"])
             .await
     }
 
-    async fn resolve<'a>(&self, work: &'a RecordedGitWork) -> Vec<ResolvedCommit<'a>> {
-        let mut resolved = Vec::new();
-        for recorded in &work.commits {
-            for dir in &recorded.dirs {
-                if let Some(facts) = self.facts_of(dir, &recorded.sha).await {
-                    resolved.push(ResolvedCommit { recorded, dir, facts });
+    async fn resolve(&self, work: &RecordedGitWork) -> Vec<ResolvedCommit> {
+        let mut candidates: Vec<RecordedCommit> = Vec::new();
+        let mut amended_away: HashSet<String> = HashSet::new();
+        if let Some(started_at_ms) = work.started_at_ms {
+            for root in self.linked_worktrees(&work.work_dirs).await {
+                let reflog = reflog_commits_of(&root, started_at_ms / 1000).await;
+                amended_away.extend(reflog.amended_away);
+                candidates.extend(reflog.made.into_iter().map(|(sha, branch)| RecordedCommit {
+                    sha,
+                    branch,
+                    dirs: vec![root.clone()],
+                }));
+            }
+        }
+        let recorded = work
+            .commits
+            .iter()
+            .filter(|commit| !amended_away.iter().any(|gone| same_commit(gone, &commit.sha)));
+        let mut listed: Vec<RecordedCommit> = Vec::new();
+        for commit in recorded.cloned().chain(candidates) {
+            if !listed.iter().any(|known| same_commit(&known.sha, &commit.sha)) {
+                listed.push(commit);
+            }
+        }
+        let mut resolved: Vec<ResolvedCommit> = Vec::new();
+        for commit in listed {
+            for dir in &commit.dirs {
+                if let Some(facts) = self.facts_of(dir, &commit.sha).await {
+                    if !resolved.iter().any(|known| known.facts.sha == facts.sha) {
+                        resolved.push(ResolvedCommit { branch: commit.branch.clone(), dir: dir.clone(), facts });
+                    }
                     break;
                 }
             }
         }
+        resolved.sort_by_key(|commit| commit.facts.committed_at);
         resolved
+    }
+
+    /// The roots of the linked worktrees among `dirs`, without repeats, as many as `MAX_WORKTREES`.
+    async fn linked_worktrees(&self, dirs: &[PathBuf]) -> Vec<PathBuf> {
+        let mut roots = Vec::new();
+        for dir in dirs {
+            if roots.len() >= MAX_WORKTREES {
+                break;
+            }
+            if let Some(Worktree { root, linked: true }) = self.worktree_of(dir).await {
+                if !roots.contains(&root) {
+                    roots.push(root);
+                }
+            }
+        }
+        roots
+    }
+
+    async fn worktree_of(&self, dir: &Path) -> Option<Worktree> {
+        if let Some(lookup) = self.worktrees.lock().ok()?.get(dir) {
+            if lookup.worktree.is_some() || lookup.checked_at.elapsed() < MISSING_RETRY {
+                return lookup.worktree.clone();
+            }
+        }
+        let worktree = if tokio::fs::metadata(dir).await.is_ok_and(|meta| meta.is_dir()) {
+            find_worktree(dir).await
+        } else {
+            None
+        };
+        if let Ok(mut cache) = self.worktrees.lock() {
+            if cache.len() >= FACTS_CAPACITY {
+                cache.clear();
+            }
+            cache.insert(dir.to_path_buf(), WorktreeLookup { worktree: worktree.clone(), checked_at: Instant::now() });
+        }
+        worktree
     }
 
     async fn facts_of(&self, dir: &Path, sha: &str) -> Option<CommitFacts> {
@@ -342,7 +574,100 @@ impl SessionCommitsCache {
     }
 }
 
-const FACTS_FORMAT: &str = "--format=%H%x00%h%x00%at%x00%s";
+async fn find_worktree(dir: &Path) -> Option<Worktree> {
+    let git = ReadOnlyGit::open(dir).await?;
+    let out = git
+        .stdout_if_ok(&["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir"])
+        .await?;
+    let mut lines = out.lines();
+    let (root, git_dir, common_dir) = (lines.next()?, lines.next()?, lines.next()?);
+    Some(Worktree { root: PathBuf::from(root), linked: git_dir != common_dir })
+}
+
+const REFLOG_FORMAT: &str = "--format=%H%x00%gd%x00%gs%x00%P";
+
+async fn reflog_commits_of(root: &Path, since_sec: u64) -> ReflogCommits {
+    let Some(git) = ReadOnlyGit::open(root).await else {
+        return ReflogCommits::default();
+    };
+    let branch = git
+        .stdout_if_ok(&["symbolic-ref", "--short", "-q", "HEAD"])
+        .await
+        .map(|out| out.trim().to_string())
+        .filter(|branch| !branch.is_empty());
+    let max = format!("--max-count={MAX_REFLOG_ENTRIES}");
+    let out = git
+        .stdout_if_ok(&["log", "--walk-reflogs", "--date=unix", REFLOG_FORMAT, &max, "HEAD", "--"])
+        .await
+        .unwrap_or_default();
+    parse_reflog(&out, since_sec, branch)
+}
+
+struct ReflogEntry<'a> {
+    sha: &'a str,
+    at_sec: u64,
+    action: &'a str,
+    message: &'a str,
+    parents: usize,
+}
+
+fn reflog_entry(line: &str) -> Option<ReflogEntry<'_>> {
+    let mut fields = line.splitn(4, '\0');
+    let sha = fields.next().filter(|sha| is_sha(sha))?;
+    let at_sec = fields.next()?.split_once("@{")?.1.strip_suffix('}')?.parse().ok()?;
+    let (action, message) = fields.next()?.split_once(": ").unwrap_or(("", ""));
+    let parents = fields.next()?.split_whitespace().count();
+    Some(ReflogEntry { sha, at_sec, action, message, parents })
+}
+
+/// Whether a reflog entry is HEAD moving onto a commit it just made. A merge or pull made one only when
+/// it did not fast-forward.
+fn made_a_commit(entry: &ReflogEntry) -> bool {
+    match entry.action {
+        "commit" | "commit (initial)" | "commit (amend)" | "commit (merge)" | "cherry-pick" | "revert" => true,
+        action => (action.starts_with("merge ") || action == "pull" || action.starts_with("pull "))
+            && entry.parents > 1,
+    }
+}
+
+/// The branch a `checkout: moving from <from> to <to>` left, when it was on one.
+fn left_branch(entry: &ReflogEntry) -> Option<Option<String>> {
+    if entry.action != "checkout" {
+        return None;
+    }
+    let from = entry.message.strip_prefix("moving from ")?.split_once(" to ")?.0;
+    Some((!is_sha(from) && !from.is_empty()).then(|| from.to_string()))
+}
+
+/// `git log --walk-reflogs` output, newest first, read back to `since_sec`. `branch` is where HEAD is
+/// now; walking back past a checkout, a commit was made on the branch that checkout left.
+fn parse_reflog(out: &str, since_sec: u64, branch: Option<String>) -> ReflogCommits {
+    let entries: Vec<ReflogEntry> = out.lines().filter_map(reflog_entry).collect();
+    let mut result = ReflogCommits::default();
+    let mut branch = branch;
+    for (i, entry) in entries.iter().enumerate() {
+        if entry.at_sec < since_sec {
+            break;
+        }
+        if let Some(left) = left_branch(entry) {
+            branch = left;
+        }
+        if !made_a_commit(entry) {
+            continue;
+        }
+        if entry.action == "commit (amend)" {
+            result.amended_away.extend(entries.get(i + 1).map(|before| before.sha.to_string()));
+        }
+        if !result.made.iter().any(|(sha, _)| sha == entry.sha) {
+            result.made.push((entry.sha.to_string(), branch.clone()));
+        }
+    }
+    result.made.retain(|(sha, _)| !result.amended_away.contains(sha));
+    result.made.reverse();
+    result
+}
+
+const FACTS_FORMAT: &str = "--format=%H%x00%h%x00%at%x00%ct%x00%s";
 
 async fn commit_facts(git: &ReadOnlyGit<'_>, sha: &str) -> Option<CommitFacts> {
     let rev = format!("{sha}^{{commit}}");
@@ -355,10 +680,11 @@ async fn commit_facts(git: &ReadOnlyGit<'_>, sha: &str) -> Option<CommitFacts> {
 /// The first line of `FACTS_FORMAT` and the `--numstat` lines after it, binary files counting as none.
 fn parse_commit_facts(out: &str) -> Option<CommitFacts> {
     let mut lines = out.lines();
-    let mut head = lines.next()?.splitn(4, '\0');
+    let mut head = lines.next()?.splitn(5, '\0');
     let sha = head.next().filter(|sha| is_sha(sha))?.to_string();
     let short_sha = head.next()?.to_string();
     let timestamp = head.next()?.parse::<u64>().ok()?.saturating_mul(1000);
+    let committed_at = head.next()?.parse::<u64>().ok()?;
     let subject = head.next()?.to_string();
     let (mut added, mut removed) = (0u32, 0u32);
     for line in lines {
@@ -369,7 +695,7 @@ fn parse_commit_facts(out: &str) -> Option<CommitFacts> {
         added = added.saturating_add(a.parse().unwrap_or(0));
         removed = removed.saturating_add(d.parse().unwrap_or(0));
     }
-    Some(CommitFacts { sha, short_sha, subject, timestamp, added, removed })
+    Some(CommitFacts { sha, short_sha, subject, timestamp, committed_at, added, removed })
 }
 
 /// Which of `shas` no remote-tracking branch contains, in one git call. When git cannot answer,
@@ -586,6 +912,77 @@ mod tests {
         assert_eq!(summary(&work_of(&lines)), vec![("aaaa111", Some("main"), vec![CWD])]);
     }
 
+    fn line_in(cwd: &str, timestamp: &str, commands: &[&str]) -> String {
+        let calls: Vec<Value> = commands
+            .iter()
+            .enumerate()
+            .map(|(n, command)| json!({"type": "tool_use", "id": format!("c{n}"), "name": "Bash", "input": {"command": command}}))
+            .collect();
+        json!({"type": "assistant", "cwd": cwd, "timestamp": timestamp, "message": {"content": calls}}).to_string()
+    }
+
+    fn dirs_of(work_dirs: &[PathBuf]) -> Vec<&str> {
+        work_dirs.iter().map(|d| d.to_str().unwrap()).collect()
+    }
+
+    #[test]
+    fn the_session_starts_at_its_first_timestamp_and_works_in_each_cwd_and_cd_target() {
+        let work = work_of(&[
+            "{\"type\":\"summary\"}".to_string(),
+            line_in("/work/app", "2026-01-02T03:04:05.678Z", &["cd ../lib && git status", "cd \"my dir\"; cd ./sub; ls"]),
+            line_in("/work/app", "2026-01-02T04:00:00.000Z", &["cd ~/x && ls", "cd $HOME", "cd -", "git -C ../other commit -q -m x"]),
+            line_in("/work/acme-1", "2026-01-02T05:00:00.000Z", &["(cd ../../top && make)", "cd 'unclosed"]),
+        ]);
+        assert_eq!(work.started_at_ms, Some(1_767_323_045_678));
+        assert_eq!(
+            dirs_of(&work.work_dirs),
+            vec!["/work/app", "/work/lib", "/work/app/my dir", "/work/app/my dir/sub", "/work/other", "/work/acme-1", "/top"]
+        );
+    }
+
+    #[test]
+    fn a_subagent_transcript_gives_the_directories_it_worked_in() {
+        let mut line: Value = serde_json::from_str(&line_in("/work/acme-2", "2026-01-02T03:04:05Z", &["cd /work/acme-3 && git commit -q -m x"])).unwrap();
+        line["isSidechain"] = json!(true);
+        assert_eq!(dirs_of(&subagent_work_dirs(&line.to_string())), vec!["/work/acme-2", "/work/acme-3"]);
+    }
+
+    #[test]
+    fn the_directories_a_session_worked_in_are_capped() {
+        let mut work = RecordedGitWork::default();
+        work.add_work_dirs((0..WORK_DIRS_CAPACITY + 5).map(|n| PathBuf::from(format!("/work/{n}"))));
+        work.add_work_dirs([PathBuf::from("/work/0")]);
+        assert_eq!(work.work_dirs.len(), WORK_DIRS_CAPACITY);
+    }
+
+    fn reflog_line(sha: char, at: u64, subject: &str, parents: usize) -> String {
+        let sha = sha.to_string().repeat(40);
+        format!("{sha}\0HEAD@{{{at}}}\0{subject}\0{}", vec!["0".repeat(40); parents].join(" "))
+    }
+
+    #[test]
+    fn the_reflog_lists_the_commits_made_since_the_start_on_the_branch_they_were_made_on() {
+        let out = [
+            reflog_line('9', 190, "merge side: Merge made by the 'ort' strategy.", 2),
+            reflog_line('8', 180, "merge main: Fast-forward", 1),
+            reflog_line('7', 170, "rebase (finish): returning to refs/heads/feat", 1),
+            reflog_line('6', 160, "reset: moving to HEAD~1", 1),
+            reflog_line('5', 150, "checkout: moving from side to feat", 1),
+            reflog_line('4', 140, "revert: Revert \"b\"", 1),
+            reflog_line('3', 130, "commit (amend): b again", 1),
+            reflog_line('2', 120, "commit: b", 1),
+            reflog_line('1', 110, "cherry-pick: a", 1),
+            reflog_line('0', 90, "commit: before the session", 1),
+        ]
+        .join("\n");
+        let reflog = parse_reflog(&out, 100, Some("feat".into()));
+        let made: Vec<(char, Option<&str>)> =
+            reflog.made.iter().map(|(sha, branch)| (sha.chars().next().unwrap(), branch.as_deref())).collect();
+        assert_eq!(made, vec![('1', Some("side")), ('3', Some("side")), ('4', Some("side")), ('9', Some("feat"))]);
+        assert_eq!(reflog.amended_away, HashSet::from(["2".repeat(40)]));
+        assert_eq!(parse_reflog("", 0, None), ReflogCommits::default());
+    }
+
     // ---- git ----
 
     fn commit_file(repo: &Path, name: &str, text: &str, message: &str) -> String {
@@ -628,7 +1025,7 @@ mod tests {
                 recorded(&local[..7], &[&repo]),
                 recorded("0123456789", &[&repo]),
             ],
-            pull_request: None,
+            ..Default::default()
         };
         let cache = SessionCommitsCache::default();
         let commits = cache.commits(&work).await;
@@ -648,12 +1045,118 @@ mod tests {
         assert!(cache.commits(&work).await.iter().all(|c| c.pushed));
     }
 
+    const SESSION_START_SEC: u64 = 1_700_000_000;
+
+    /// git with its committer (and so its reflog) time set `offset` seconds after the session start.
+    fn git_at(dir: &Path, offset: i64, args: &[&str]) {
+        let at = SESSION_START_SEC as i64 + offset;
+        let status = std::process::Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_SYSTEM", "/dev/null")
+            .env("GIT_COMMITTER_DATE", format!("{at} +0000"))
+            .env("GIT_AUTHOR_DATE", format!("{at} +0000"))
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {args:?} failed");
+    }
+
+    fn commit_at(dir: &Path, offset: i64, name: &str, message: &str, quiet_args: &[&str]) -> String {
+        std::fs::write(dir.join(name), message).unwrap();
+        git_at(dir, offset, &["add", name]);
+        let mut args = vec!["commit", "-q", "-m", message];
+        args.extend_from_slice(quiet_args);
+        git_at(dir, offset, &args);
+        head(dir)
+    }
+
+    /// A main checkout and a linked worktree of it on `feat`, with a side branch made before the session.
+    fn main_and_worktree(tmp: &Path) -> (PathBuf, PathBuf) {
+        let (main, worktree) = (tmp.join("acme"), tmp.join("acme-1-feat"));
+        std::fs::create_dir_all(&main).unwrap();
+        init_repo(&main);
+        git_at(&main, -300, &["worktree", "add", "-q", "-b", "feat", worktree.to_str().unwrap()]);
+        git_at(&worktree, -200, &["checkout", "-q", "-b", "side"]);
+        commit_at(&worktree, -190, "side.txt", "Side", &[]);
+        git_at(&worktree, -180, &["checkout", "-q", "feat"]);
+        commit_at(&worktree, -100, "early.txt", "Before the session", &[]);
+        (main, worktree)
+    }
+
+    fn session(dirs: &[&Path], commits: Vec<RecordedCommit>) -> RecordedGitWork {
+        RecordedGitWork {
+            commits,
+            pull_request: None,
+            started_at_ms: Some(SESSION_START_SEC * 1000),
+            work_dirs: dirs.iter().map(|d| d.to_path_buf()).collect(),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_linked_worktree_lists_what_its_reflog_shows_was_committed_since_the_session_started() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (main, worktree) = main_and_worktree(tmp.path());
+        let quiet = commit_at(&worktree, 10, "a.txt", "Quiet", &[]);
+        let amended_away = commit_at(&worktree, 20, "b.txt", "To be amended", &[]);
+        git_at(&worktree, 30, &["commit", "-q", "--amend", "-m", "Amended"]);
+        git_at(&worktree, 40, &["merge", "-q", "--no-ff", "--no-edit", "side"]);
+        let merge = head(&worktree);
+        git_at(&worktree, 45, &["reset", "-q", "--hard", "HEAD"]);
+        let recorded_on_main = commit_at(&main, 50, "c.txt", "Recorded on main", &[]);
+        let unrecorded_on_main = commit_at(&main, 60, "d.txt", "Not recorded on main", &[]);
+        let missing = tmp.path().join("removed");
+
+        let work = session(
+            &[&missing, &main, &worktree.join("sub-not-there"), &worktree],
+            vec![recorded(&recorded_on_main, &[&main]), recorded(&amended_away[..10], &[&worktree])],
+        );
+        let cache = SessionCommitsCache::default();
+        let commits = cache.commits(&work).await;
+        let listed: Vec<(&str, Option<&str>)> =
+            commits.iter().map(|c| (c.subject.as_str(), c.branch.as_deref())).collect();
+        assert_eq!(
+            listed,
+            vec![
+                ("Quiet", Some("feat")),
+                ("Amended", Some("feat")),
+                ("Merge branch 'side' into feat", Some("feat")),
+                ("Recorded on main", Some("main")),
+            ]
+        );
+        assert_eq!(commits[0].sha, quiet);
+        assert_eq!(commits[2].sha, merge);
+        assert!(cache.patch(&work, &quiet).await.unwrap().contains("Quiet"));
+        assert_eq!(cache.patch(&work, &unrecorded_on_main).await, None);
+        assert_eq!(cache.patch(&work, &amended_away).await, None);
+    }
+
+    #[tokio::test]
+    async fn without_a_start_or_a_linked_worktree_only_recorded_commits_are_listed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (main, worktree) = main_and_worktree(tmp.path());
+        commit_at(&worktree, 10, "a.txt", "Quiet", &[]);
+        let recorded_on_main = commit_at(&main, 20, "c.txt", "Recorded on main", &[]);
+        let cache = SessionCommitsCache::default();
+
+        let mut work = session(&[&worktree], vec![recorded(&recorded_on_main, &[&main])]);
+        work.started_at_ms = None;
+        let subjects: Vec<String> = cache.commits(&work).await.into_iter().map(|c| c.subject).collect();
+        assert_eq!(subjects, vec!["Recorded on main"]);
+
+        let work = session(&[&main], Vec::new());
+        assert!(cache.commits(&work).await.is_empty());
+    }
+
     #[tokio::test]
     async fn without_a_remote_nothing_is_pushed() {
         let tmp = tempfile::tempdir().unwrap();
         init_repo(tmp.path());
         let sha = head(tmp.path());
-        let work = RecordedGitWork { commits: vec![recorded(&sha, &[tmp.path()])], pull_request: None };
+        let work = RecordedGitWork { commits: vec![recorded(&sha, &[tmp.path()])], pull_request: None, ..Default::default() };
         let commits = SessionCommitsCache::default().commits(&work).await;
         assert_eq!(commits.len(), 1);
         assert!(!commits[0].pushed);
@@ -665,7 +1168,7 @@ mod tests {
         init_repo(tmp.path());
         let listed = commit_file(tmp.path(), "b.txt", "bee\n", "Add b");
         let other = commit_file(tmp.path(), "c.txt", "sea\n", "Add c");
-        let work = RecordedGitWork { commits: vec![recorded(&listed[..8], &[tmp.path()])], pull_request: None };
+        let work = RecordedGitWork { commits: vec![recorded(&listed[..8], &[tmp.path()])], pull_request: None, ..Default::default() };
         let cache = SessionCommitsCache::default();
         let patch = cache.patch(&work, &listed).await.unwrap();
         assert!(patch.contains("Add b"));
@@ -690,6 +1193,7 @@ mod tests {
         let work = RecordedGitWork {
             commits: Vec::new(),
             pull_request: Some(RecordedPullRequest { number: 7, url: "https://github.com/o/r/pull/7".into() }),
+            ..Default::default()
         };
         let without_details = pull_request(&work, None).unwrap();
         assert_eq!((without_details.number, without_details.title), (7, None));
@@ -707,7 +1211,7 @@ mod tests {
 
     #[test]
     fn numstat_totals_skip_binary_files() {
-        let facts = parse_commit_facts("0123456789abcdef0123456789abcdef01234567\x000123456\x001700000000\x00Subject\n\n3\t1\ta.txt\n-\t-\tb.png\n2\t0\tc.txt\n").unwrap();
+        let facts = parse_commit_facts("0123456789abcdef0123456789abcdef01234567\x000123456\x001700000000\x001700000001\x00Subject\n\n3\t1\ta.txt\n-\t-\tb.png\n2\t0\tc.txt\n").unwrap();
         assert_eq!((facts.added, facts.removed, facts.timestamp), (5, 1, 1_700_000_000_000));
         assert_eq!(parse_commit_facts(""), None);
     }
