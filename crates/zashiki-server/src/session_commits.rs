@@ -22,8 +22,11 @@ const BASH_TOOL: &str = "Bash";
 const AMENDED_KIND: &str = "amended";
 const CREATED_ACTION: &str = "created";
 
-/// The most directories a session's work is looked for in.
-const WORK_DIRS_CAPACITY: usize = 64;
+/// The most directories one transcript adds to where a session's work is looked for.
+const TRANSCRIPT_WORK_DIRS: usize = 64;
+/// The most directories a session's work is looked for in, its subagents' included; well above one
+/// transcript's share, so the main transcript cannot shut its subagents' directories out.
+const WORK_DIRS_CAPACITY: usize = 256;
 /// The most linked worktrees whose reflog is read for one session.
 const MAX_WORKTREES: usize = 16;
 /// The most reflog entries read from one worktree, newest first.
@@ -55,9 +58,19 @@ pub struct RecordedGitWork {
 }
 
 impl RecordedGitWork {
-    pub fn add_work_dirs(&mut self, dirs: impl IntoIterator<Item = PathBuf>) {
+    /// Adds the directories each subagent transcript worked in, taking one from each in turn, so every
+    /// subagent's first directories come before any one subagent's later ones.
+    pub fn add_subagent_work_dirs(&mut self, per_subagent: &[Vec<PathBuf>]) {
+        let longest = per_subagent.iter().map(Vec::len).max().unwrap_or(0);
+        for index in 0..longest {
+            let dirs = per_subagent.iter().filter_map(|dirs| dirs.get(index).cloned());
+            self.add_work_dirs_up_to(dirs, WORK_DIRS_CAPACITY);
+        }
+    }
+
+    fn add_work_dirs_up_to(&mut self, dirs: impl IntoIterator<Item = PathBuf>, capacity: usize) {
         for dir in dirs {
-            if self.work_dirs.len() >= WORK_DIRS_CAPACITY {
+            if self.work_dirs.len() >= capacity {
                 return;
             }
             if !self.work_dirs.contains(&dir) {
@@ -117,7 +130,7 @@ fn note_start_and_dirs(entry: &Value, work: &mut RecordedGitWork) {
     for command in bash_commands(entry) {
         dirs.extend(command_dirs(command, &cwd));
     }
-    work.add_work_dirs(dirs);
+    work.add_work_dirs_up_to(dirs, TRANSCRIPT_WORK_DIRS);
 }
 
 fn is_main_entry(entry: &Value) -> bool {
@@ -953,11 +966,27 @@ mod tests {
     }
 
     #[test]
-    fn the_directories_a_session_worked_in_are_capped() {
-        let mut work = RecordedGitWork::default();
-        work.add_work_dirs((0..WORK_DIRS_CAPACITY + 5).map(|n| PathBuf::from(format!("/work/{n}"))));
-        work.add_work_dirs([PathBuf::from("/work/0")]);
+    fn the_directories_a_transcript_and_a_session_work_in_are_capped() {
+        let lines: Vec<String> = (0..TRANSCRIPT_WORK_DIRS + 5)
+            .map(|n| line_in(&format!("/work/{n}"), "2026-01-02T03:04:05Z", &[]))
+            .collect();
+        let mut work = work_of(&lines);
+        assert_eq!(work.work_dirs.len(), TRANSCRIPT_WORK_DIRS);
+        let subagents: Vec<Vec<PathBuf>> = (0..WORK_DIRS_CAPACITY)
+            .map(|n| vec![PathBuf::from(format!("/sub/{n}")), PathBuf::from("/work/0")])
+            .collect();
+        work.add_subagent_work_dirs(&subagents);
         assert_eq!(work.work_dirs.len(), WORK_DIRS_CAPACITY);
+    }
+
+    #[test]
+    fn each_subagent_s_first_directory_comes_before_any_subagent_s_later_ones() {
+        let mut work = RecordedGitWork::default();
+        work.add_subagent_work_dirs(&[
+            vec![PathBuf::from("/a/1"), PathBuf::from("/a/2"), PathBuf::from("/a/3")],
+            vec![PathBuf::from("/b/1"), PathBuf::from("/a/1")],
+        ]);
+        assert_eq!(dirs_of(&work.work_dirs), vec!["/a/1", "/b/1", "/a/2", "/a/3"]);
     }
 
     fn reflog_line(sha: char, at: u64, subject: &str, parents: usize) -> String {
@@ -1140,6 +1169,24 @@ mod tests {
         assert!(cache.patch(&work, &quiet).await.unwrap().contains("Quiet"));
         assert_eq!(cache.patch(&work, &unrecorded_on_main).await, None);
         assert_eq!(cache.patch(&work, &amended_away).await, None);
+    }
+
+    #[tokio::test]
+    async fn a_subagent_s_worktree_is_read_after_the_main_transcript_worked_in_many_directories() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (main, worktree) = main_and_worktree(tmp.path());
+        let by_subagent = commit_at(&worktree, 10, "a.txt", "By a subagent", &[]);
+        let lines: Vec<String> = (0..TRANSCRIPT_WORK_DIRS + 10)
+            .map(|n| {
+                let dir = main.join(format!("dir-{n}"));
+                line_in(dir.to_str().unwrap(), "2023-11-14T22:13:20Z", &["git -C ../other status"])
+            })
+            .collect();
+        let mut work = recorded_git_work(&lines.join("\n"));
+        assert_eq!(work.started_at_ms, Some(SESSION_START_SEC * 1000));
+        work.add_subagent_work_dirs(&[vec![worktree.clone()]]);
+        let shas: Vec<String> = SessionCommitsCache::default().commits(&work).await.into_iter().map(|c| c.sha).collect();
+        assert_eq!(shas, vec![by_subagent]);
     }
 
     #[tokio::test]

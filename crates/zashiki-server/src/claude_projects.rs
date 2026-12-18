@@ -344,9 +344,11 @@ impl ClaudeProjectsAdapter {
         let subagent_cache = Arc::clone(&self.subagent_dirs_cache);
         tokio::task::spawn_blocking(move || {
             let mut work = read_cached_sync(&path, &cache, recorded_git_work);
-            for (file, _, _) in subagent_transcript_files(&subagents_dir) {
-                work.add_work_dirs(read_cached_sync(&file, &subagent_cache, subagent_work_dirs));
-            }
+            let subagent_dirs: Vec<Vec<PathBuf>> = subagent_transcript_files(&subagents_dir)
+                .into_iter()
+                .map(|(file, _, _)| read_cached_sync(&file, &subagent_cache, subagent_work_dirs))
+                .collect();
+            work.add_subagent_work_dirs(&subagent_dirs);
             work
         })
         .await
