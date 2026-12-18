@@ -144,31 +144,28 @@ function CommitRow({
   const { t } = useTranslation();
   return (
     <li className="cm-row">
-      <span className="material-symbols-outlined cm-icon" aria-hidden="true">
-        commit
-      </span>
-      <span className="cm-text">
-        <span className="cm-subject">{commit.subject}</span>
-        <span className="cm-detail">
-          {commit.shortSha} · {fmtImageTime(commit.timestamp)}
-          {commit.merge && (
-            <span className="cm-merge">{t("footer.commits.merge")}</span>
-          )}
-          <span className="cm-added">+{commit.added}</span>
-          <span className="cm-removed">−{commit.removed}</span>
+      <button
+        type="button"
+        className="cm-row-open"
+        title={t("footer.commits.open")}
+        onClick={() => onOpen(commit)}
+      >
+        <span className="material-symbols-outlined cm-icon" aria-hidden="true">
+          commit
         </span>
-      </span>
-      <span className="cm-actions">
-        <button
-          type="button"
-          className="fp-icon-button"
-          aria-label={t("footer.commits.open")}
-          onClick={() => onOpen(commit)}
-        >
-          <span className="material-symbols-outlined" aria-hidden="true">
-            open_in_new
+        <span className="cm-text">
+          <span className="cm-subject">{commit.subject}</span>
+          <span className="cm-detail">
+            {commit.shortSha} · {fmtImageTime(commit.timestamp)}
+            {commit.merge && (
+              <span className="cm-merge">{t("footer.commits.merge")}</span>
+            )}
+            <span className="cm-added">+{commit.added}</span>
+            <span className="cm-removed">−{commit.removed}</span>
           </span>
-        </button>
+        </span>
+      </button>
+      <span className="cm-actions">
         <button
           type="button"
           className="fp-icon-button"

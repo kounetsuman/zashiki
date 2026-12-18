@@ -203,19 +203,35 @@ describe("SessionCommitsPopover", () => {
     expect((popover() as HTMLElement).querySelector(".cm-branch")).toBeNull();
   });
 
-  it("opens a commit in the Viewer or copies its hash from its row", () => {
+  it("opens a commit in the Viewer when its row is clicked", () => {
+    const onOpenCommit = vi.fn();
+    open(COMMITS, { onOpenCommit });
+    fireEvent.click(screen.getByText("Fix the list"));
+    expect(onOpenCommit).toHaveBeenCalledWith(LOCAL);
+  });
+
+  it("opens a commit from the keyboard through its row's button", () => {
+    open();
+    const row = (popover() as HTMLElement).querySelector(
+      ".cm-row",
+    ) as HTMLElement;
+    const opener = within(row).getAllByRole("button")[0] as HTMLElement;
+    expect(opener.contains(within(row).getByText("Name the list"))).toBe(true);
+    expect(opener.getAttribute("title")).toBe("Viewerで開く");
+  });
+
+  it("copies a commit's hash from its row without opening it", () => {
     const onCopyCommit = vi.fn();
     const onOpenCommit = vi.fn();
     open(COMMITS, { onCopyCommit, onOpenCommit });
     const row = (popover() as HTMLElement).querySelector(
       ".cm-row",
     ) as HTMLElement;
-    fireEvent.click(within(row).getByRole("button", { name: "Viewerで開く" }));
-    expect(onOpenCommit).toHaveBeenCalledWith(NEWEST);
     fireEvent.click(
       within(row).getByRole("button", { name: "ハッシュをコピー" }),
     );
     expect(onCopyCommit).toHaveBeenCalledWith(NEWEST);
+    expect(onOpenCommit).not.toHaveBeenCalled();
   });
 
   it("links the pull request at the bottom by number and title", () => {
