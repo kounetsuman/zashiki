@@ -157,7 +157,9 @@
     "sessionImageTitle": "画像を開けません",
     "sessionImageAdvice": "会話から消えている可能性があります。もう一度試してください。",
     "pastedTextTitle": "貼り付けたテキストを読めません",
-    "pastedTextAdvice": "Claude Codeの入力履歴から消えている可能性があります。もう一度試してください。"
+    "pastedTextAdvice": "Claude Codeの入力履歴から消えている可能性があります。もう一度試してください。",
+    "pastedTextCopyTitle": "貼り付けたテキストをコピーできません",
+    "pastedTextCopyAdvice": "クリップボードに書き込めませんでした。もう一度試すか、Viewerで開いてからコピーしてください。"
   },
   "toast": {
     "sessionIdCopied": "セッションIDをコピーしました",
