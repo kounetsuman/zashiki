@@ -3,6 +3,7 @@
 //! the transcript is `claude_projects`' job.
 
 use std::collections::HashMap;
+use std::io::{self, BufRead};
 
 use serde_json::Value;
 
@@ -28,76 +29,137 @@ struct ToolCall {
     file_name: Option<String>,
 }
 
-/// Every viewable image in the transcript, oldest first, without its bytes.
-pub fn session_images(jsonl: &str) -> Vec<SessionImage> {
-    let mut images = Vec::new();
-    let mut tool_calls: HashMap<String, ToolCall> = HashMap::new();
-    for entry in main_entries(jsonl) {
-        match entry.get("type").and_then(Value::as_str) {
-            Some("assistant") => remember_tool_calls(&entry, &mut tool_calls),
-            Some("user") => {
-                let Some(uuid) = entry.get("uuid").and_then(Value::as_str) else {
-                    continue;
-                };
-                let timestamp = entry
-                    .get("timestamp")
-                    .and_then(Value::as_str)
-                    .and_then(parse_iso8601_ms);
-                for (index, block) in image_blocks(&entry).into_iter().enumerate() {
-                    let call = block.tool_use_id.and_then(|id| tool_calls.get(id));
-                    let (source, file_name) = match (block.tab, call) {
-                        (SessionImageTab::Pasted, _) => (USER_SOURCE.to_string(), None),
-                        (SessionImageTab::AiReferenced, Some(call)) => {
-                            (call.name.clone(), call.file_name.clone())
-                        }
-                        (SessionImageTab::AiReferenced, None) => (String::new(), None),
-                    };
-                    images.push(SessionImage {
-                        key: image_key(uuid, index),
-                        tab: block.tab,
-                        paste_number: block.paste_number,
-                        source,
-                        file_name,
-                        media_type: block.media_type.to_string(),
-                        byte_length: decoded_len(block.data),
-                        timestamp,
-                    });
-                }
-            }
-            _ => {}
-        }
-    }
-    images
+/// Every viewable image in a transcript, oldest first, without its bytes, plus where each image's
+/// transcript line sits so its bytes can later be read from that line alone.
+#[derive(Debug, Default)]
+pub struct SessionImageIndex {
+    pub images: Vec<SessionImage>,
+    lines: HashMap<String, LineSpan>,
 }
 
-/// The media type and decoded bytes of the image listed under `key`, or None when the transcript no
-/// longer holds it.
-pub fn session_image_bytes(jsonl: &str, key: &str) -> Option<(String, Vec<u8>)> {
-    let (uuid, index) = key.rsplit_once(':')?;
-    let index: usize = index.parse().ok()?;
-    let entry = jsonl
-        .lines()
-        .filter(|line| line.contains(uuid))
-        .filter_map(main_entry)
-        .find(|entry| {
-            entry.get("type").and_then(Value::as_str) == Some("user")
-                && entry.get("uuid").and_then(Value::as_str) == Some(uuid)
-        })?;
+/// A transcript line's byte range, without its newline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LineSpan {
+    pub offset: u64,
+    pub len: usize,
+}
+
+impl SessionImageIndex {
+    /// Where the transcript line holding the image listed under `key` sits.
+    pub fn line_of(&self, key: &str) -> Option<LineSpan> {
+        let (uuid, _) = key.rsplit_once(':')?;
+        self.lines.get(uuid).copied()
+    }
+}
+
+/// What the line `SessionImageIndex::line_of` pointed at holds for a key.
+#[derive(Debug, PartialEq, Eq)]
+pub enum LineImage {
+    /// The media type and decoded bytes.
+    Image(String, Vec<u8>),
+    /// The line is the key's entry, but it has no viewable image at that position.
+    Missing,
+    /// The line is not the key's entry: the transcript changed since it was indexed.
+    Stale,
+}
+
+/// Indexes the transcript read line by line from `reader`, so it is never held whole.
+pub fn index_session_images(mut reader: impl BufRead) -> io::Result<SessionImageIndex> {
+    let mut index = SessionImageIndex::default();
+    let mut tool_calls: HashMap<String, ToolCall> = HashMap::new();
+    let mut line = Vec::new();
+    let mut offset: u64 = 0;
+    loop {
+        line.clear();
+        let read = reader.read_until(b'\n', &mut line)?;
+        if read == 0 {
+            break;
+        }
+        let span = LineSpan { offset, len: line.strip_suffix(b"\n").unwrap_or(&line).len() };
+        offset += read as u64;
+        if let Some(entry) = main_entry(&line) {
+            index_entry(&entry, span, &mut tool_calls, &mut index);
+        }
+    }
+    Ok(index)
+}
+
+/// Every viewable image in the transcript, oldest first, without its bytes.
+pub fn session_images(jsonl: &str) -> Vec<SessionImage> {
+    index_session_images(jsonl.as_bytes()).map(|index| index.images).unwrap_or_default()
+}
+
+fn index_entry(
+    entry: &Value,
+    span: LineSpan,
+    tool_calls: &mut HashMap<String, ToolCall>,
+    index: &mut SessionImageIndex,
+) {
+    match entry.get("type").and_then(Value::as_str) {
+        Some("assistant") => remember_tool_calls(entry, tool_calls),
+        Some("user") => {
+            let Some(uuid) = entry.get("uuid").and_then(Value::as_str) else {
+                return;
+            };
+            let timestamp = entry
+                .get("timestamp")
+                .and_then(Value::as_str)
+                .and_then(parse_iso8601_ms);
+            let blocks = image_blocks(entry);
+            if !blocks.is_empty() {
+                index.lines.entry(uuid.to_string()).or_insert(span);
+            }
+            for (position, block) in blocks.into_iter().enumerate() {
+                let call = block.tool_use_id.and_then(|id| tool_calls.get(id));
+                let (source, file_name) = match (block.tab, call) {
+                    (SessionImageTab::Pasted, _) => (USER_SOURCE.to_string(), None),
+                    (SessionImageTab::AiReferenced, Some(call)) => {
+                        (call.name.clone(), call.file_name.clone())
+                    }
+                    (SessionImageTab::AiReferenced, None) => (String::new(), None),
+                };
+                index.images.push(SessionImage {
+                    key: image_key(uuid, position),
+                    tab: block.tab,
+                    paste_number: block.paste_number,
+                    source,
+                    file_name,
+                    media_type: block.media_type.to_string(),
+                    byte_length: decoded_len(block.data),
+                    timestamp,
+                });
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The image listed under `key`, read from the transcript line `SessionImageIndex::line_of` gave.
+pub fn image_in_line(line: &[u8], key: &str) -> LineImage {
+    let Some((uuid, position)) = key.rsplit_once(':') else {
+        return LineImage::Missing;
+    };
+    let Some(entry) = main_entry(line).filter(|entry| {
+        entry.get("type").and_then(Value::as_str) == Some("user")
+            && entry.get("uuid").and_then(Value::as_str) == Some(uuid)
+    }) else {
+        return LineImage::Stale;
+    };
     let blocks = image_blocks(&entry);
-    let block = blocks.get(index)?;
-    Some((block.media_type.to_string(), decode_base64(block.data)?))
+    position
+        .parse::<usize>()
+        .ok()
+        .and_then(|position| blocks.get(position))
+        .and_then(|block| Some(LineImage::Image(block.media_type.to_string(), decode_base64(block.data)?)))
+        .unwrap_or(LineImage::Missing)
 }
 
 fn image_key(uuid: &str, index: usize) -> String {
     format!("{uuid}:{index}")
 }
 
-fn main_entries(jsonl: &str) -> impl Iterator<Item = Value> + '_ {
-    jsonl.lines().filter_map(main_entry)
-}
-
-fn main_entry(line: &str) -> Option<Value> {
-    let entry = serde_json::from_str::<Value>(line).ok()?;
+fn main_entry(line: &[u8]) -> Option<Value> {
+    let entry = serde_json::from_str::<Value>(&String::from_utf8_lossy(line)).ok()?;
     let flagged = |flag: &str| entry.get(flag).and_then(Value::as_bool) == Some(true);
     if flagged("isSidechain") || flagged("isCompactSummary") {
         return None;
@@ -291,6 +353,16 @@ mod tests {
             "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": id, "content": content}]}})
     }
 
+    fn session_image_bytes(transcript: &str, key: &str) -> Option<(String, Vec<u8>)> {
+        let index = index_session_images(transcript.as_bytes()).unwrap();
+        let span = index.line_of(key)?;
+        let start = usize::try_from(span.offset).unwrap();
+        match image_in_line(&transcript.as_bytes()[start..start + span.len], key) {
+            LineImage::Image(media_type, bytes) => Some((media_type, bytes)),
+            LineImage::Missing | LineImage::Stale => None,
+        }
+    }
+
     type Summary<'a> = (&'a str, SessionImageTab, Option<u32>, &'a str, Option<&'a str>);
 
     fn summary(images: &[SessionImage]) -> Vec<Summary<'_>> {
@@ -481,6 +553,32 @@ mod tests {
         )]));
         assert_eq!(summary(&images), vec![("u1:0", SessionImageTab::Pasted, Some(4), "user", None)]);
         assert_eq!(images[0].byte_length, 8);
+    }
+
+    #[test]
+    fn the_index_points_each_image_key_at_its_own_line() {
+        let first = pasted("u1", json!([1]), json!([image("image/png", PNG_SIGNATURE)])).to_string();
+        let text = json!({"type": "assistant", "uuid": "a1", "message": {"content": "no images"}}).to_string();
+        let second = pasted("u2", json!([2]), json!([image("image/jpeg", JPEG_HEADER)])).to_string();
+        let transcript = format!("{first}\n{text}\r\n{second}");
+        let index = index_session_images(transcript.as_bytes()).unwrap();
+        let second_offset = (first.len() + 1 + text.len() + 2) as u64;
+        assert_eq!(index.line_of("u1:0"), Some(LineSpan { offset: 0, len: first.len() }));
+        assert_eq!(index.line_of("u2:0"), Some(LineSpan { offset: second_offset, len: second.len() }));
+        assert_eq!(index.line_of("a1:0"), None);
+        assert_eq!(index.line_of("u9:0"), None);
+    }
+
+    #[test]
+    fn a_line_that_is_not_the_keys_entry_is_stale() {
+        let line = pasted("u1", json!([1]), json!([image("image/png", PNG_SIGNATURE)])).to_string();
+        assert_eq!(image_in_line(line.as_bytes(), "u2:0"), LineImage::Stale);
+        assert_eq!(image_in_line(&line.as_bytes()[1..], "u1:0"), LineImage::Stale);
+        assert_eq!(image_in_line(line.as_bytes(), "u1:1"), LineImage::Missing);
+        assert_eq!(
+            image_in_line(line.as_bytes(), "u1:0"),
+            LineImage::Image("image/png".into(), b"\x89PNG\r\n\x1a\n".to_vec())
+        );
     }
 
     #[test]
