@@ -1101,6 +1101,34 @@ export type SessionPastedTextsResponse = z.infer<
   typeof sessionPastedTextsResponseSchema
 >;
 
+/** Where a task in Claude's task list stands. */
+export const sessionTaskStatusSchema = z.enum([
+  "pending",
+  "in_progress",
+  "completed",
+]);
+
+export type SessionTaskStatus = z.infer<typeof sessionTaskStatusSchema>;
+
+/** One task in the task list Claude keeps for a Claude Session. */
+export const sessionTaskSchema = z.object({
+  id: z.string(),
+  subject: z.string(),
+  /** What Claude shows while the task is in progress, such as "Running the tests". */
+  activeForm: z.string().optional(),
+  /** A status a newer server adds counts as not yet done. */
+  status: sessionTaskStatusSchema.catch("pending"),
+});
+
+export type SessionTask = z.infer<typeof sessionTaskSchema>;
+
+/** `GET /api/cockpit-terminals/tasks?id=`: in the order the tasks were created. */
+export const sessionTasksResponseSchema = z.object({
+  tasks: z.array(sessionTaskSchema),
+});
+
+export type SessionTasksResponse = z.infer<typeof sessionTasksResponseSchema>;
+
 /** Where a background task stands: running, ended (with its notice once written), or cut off with its
  * Claude Session. */
 export const backgroundTaskPhaseSchema = z.enum([
