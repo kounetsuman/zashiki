@@ -179,6 +179,13 @@ describe("usePhotoShelf", () => {
     ).toEqual({ "~/Downloads": 100 });
   });
 
+  it("ignores a listing without a folder name and stores no mark for it", () => {
+    const { control, hook, storage } = setup(null);
+    control.photos([first], "");
+    expect(hook.result.current.shown).toBe(false);
+    expect(storage.getItem(PHOTO_SHELF_HANDLED_KEY)).toBeNull();
+  });
+
   it("an empty listing (a missing folder) shows nothing", () => {
     const { control, hook } = setup();
     control.photos([]);

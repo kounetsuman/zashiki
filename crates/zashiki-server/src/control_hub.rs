@@ -286,6 +286,7 @@ impl ControlHub {
         snapshot: StateSnapshot,
     ) -> Arc<Self> {
         let (tx, _) = broadcast::channel(64);
+        let photo_folder = config.photo_folder.clone();
         Arc::new(Self {
             inner: RwLock::new(HubState {
                 relaunching: HashMap::new(),
@@ -297,7 +298,7 @@ impl ControlHub {
                 claude_sessions_seen: remember_claude_sessions(HashMap::new(), &snapshot),
                 snapshot,
                 memo: String::new(),
-                photos: (String::new(), Vec::new()),
+                photos: (photo_folder, Vec::new()),
                 last_notification_at: 0,
                 account_limits: None,
                 hooks_status: RegistrationStatus::default(),
@@ -1237,6 +1238,19 @@ mod tests {
         assert!(matches!(msgs[5], ServerMessage::AccountStatus { .. }));
         assert!(matches!(msgs[6], ServerMessage::RuntimeInfo { .. }));
         assert!(matches!(msgs[7], ServerMessage::PhotosSync { .. }));
+    }
+
+    #[test]
+    fn photos_sync_before_the_first_scan_names_the_configured_folder() {
+        let config = ConfigView {
+            photo_folder: "~/Pictures".into(),
+            ..ConfigView::default()
+        };
+        let hub = ControlHub::new(config, vec![], snapshot_with("@1"));
+        assert!(matches!(
+            &hub.connect_messages()[7],
+            ServerMessage::PhotosSync { folder, photos } if folder == "~/Pictures" && photos.is_empty()
+        ));
     }
 
     #[tokio::test]

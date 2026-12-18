@@ -90,7 +90,7 @@ export function usePhotoShelf({
   useEffect(
     () =>
       control.onMessage((m) => {
-        if (m.t === "photos.sync")
+        if (m.t === "photos.sync" && m.folder !== "")
           setListing({ folder: m.folder, photos: m.photos });
       }),
     [control],
