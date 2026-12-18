@@ -103,7 +103,15 @@ export function escapePastedPath(path: string): string {
   return path.replaceAll(" ", "\\ ");
 }
 
-/** One bracketed paste of the paths, separated by spaces. Never ends with Enter. */
-export function photoPasteInput(paths: readonly string[]): string {
+function hasControlChar(path: string): boolean {
+  return [...path].some((c) => c < " " || c === "\x7f");
+}
+
+/**
+ * One bracketed paste of the paths, separated by spaces. Never ends with Enter. Null when a path holds
+ * a control character, which could end the paste early and submit the rest.
+ */
+export function photoPasteInput(paths: readonly string[]): string | null {
+  if (paths.some(hasControlChar)) return null;
   return `\x1b[200~${paths.map(escapePastedPath).join(" ")}\x1b[201~`;
 }

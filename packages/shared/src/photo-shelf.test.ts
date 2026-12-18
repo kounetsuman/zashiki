@@ -108,6 +108,12 @@ describe("photo paste input", () => {
     expect(photoPasteInput(["/tmp/a.jpg"])).not.toMatch(/[\r\n]/);
   });
 
+  it("refuses paths holding a control character", () => {
+    expect(photoPasteInput(["/tmp/a\x1b[201~\r.jpg"])).toBeNull();
+    expect(photoPasteInput(["/tmp/ok.jpg", "/tmp/b\n.png"])).toBeNull();
+    expect(photoPasteInput(["/tmp/c\x7f.png"])).toBeNull();
+  });
+
   it("escapes spaces in a path with a backslash", () => {
     expect(escapePastedPath("/Users/me/My Photos/IMG 1.jpg")).toBe(
       "/Users/me/My\\ Photos/IMG\\ 1.jpg",

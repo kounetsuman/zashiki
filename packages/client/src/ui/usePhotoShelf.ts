@@ -155,7 +155,9 @@ export function usePhotoShelf({
     api
       .prepare(selection.selected)
       .then((paths) => {
-        write(photoPasteInput(paths));
+        const input = photoPasteInput(paths);
+        if (input === null) throw new Error("unsafe photo path");
+        write(input);
         markHandled(forFolder, mark);
         onPasted?.();
       })

@@ -58,8 +58,14 @@ fn extension_of(name: &str) -> Option<String> {
         .map(str::to_ascii_lowercase)
 }
 
+/// A control character in a pasted path could end the bracketed paste and submit what follows.
+fn has_control_char(name: &str) -> bool {
+    name.chars().any(|c| c < ' ' || c == '\u{7f}')
+}
+
 pub fn is_photo_name(name: &str) -> bool {
     !name.starts_with('.')
+        && !has_control_char(name)
         && extension_of(name).is_some_and(|ext| PHOTO_EXTENSIONS.contains(&ext.as_str()))
 }
 
@@ -340,7 +346,16 @@ mod tests {
         for name in ["a.HEIC", "a.heif", "a.jpg", "a.JPEG", "a.png", "a.gif", "a.webp"] {
             assert!(is_photo_name(name), "{name}");
         }
-        for name in ["a.pdf", "a", "heic", ".hidden.jpg", "a.jpg.download"] {
+        for name in [
+            "a.pdf",
+            "a",
+            "heic",
+            ".hidden.jpg",
+            "a.jpg.download",
+            "a\x1b[201~\r.jpg",
+            "a\nb.png",
+            "a\u{7f}.heic",
+        ] {
             assert!(!is_photo_name(name), "{name}");
         }
     }

@@ -136,6 +136,16 @@ describe("usePhotoShelf", () => {
     expect(hook.result.current.shown).toBe(true);
   });
 
+  it("refuses to write a path holding a control character", async () => {
+    const { control, hook, api, write } = setup();
+    vi.mocked(api.prepare).mockResolvedValueOnce(["/tmp/a\x1b[201~\r.jpg"]);
+    control.photos([first, old]);
+    act(() => hook.result.current.paste());
+    await waitFor(() => expect(hook.result.current.failed).toBe(true));
+    expect(write).not.toHaveBeenCalled();
+    expect(hook.result.current.shown).toBe(true);
+  });
+
   it("an empty listing (a missing folder) shows nothing", () => {
     const { control, hook } = setup();
     control.photos([]);
