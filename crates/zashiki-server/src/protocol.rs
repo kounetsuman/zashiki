@@ -917,6 +917,33 @@ pub struct SessionPastedTextsResponse {
     pub pasted_texts: Vec<PastedText>,
 }
 
+/// Where a task in Claude's task list stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SessionTaskStatus {
+    Pending,
+    InProgress,
+    Completed,
+}
+
+/// One task in the task list Claude keeps for a Claude Session.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionTask {
+    pub id: String,
+    pub subject: String,
+    /// What Claude shows while the task is in progress, such as "Running the tests".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub active_form: Option<String>,
+    pub status: SessionTaskStatus,
+}
+
+/// Response for `GET /api/cockpit-terminals/tasks?id=`: in the order the tasks were created.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SessionTasksResponse {
+    pub tasks: Vec<SessionTask>,
+}
+
 /// Where a background task stands, from what can be observed: its completion notice and its process.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]

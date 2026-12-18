@@ -61,6 +61,7 @@ pub mod session_images;
 pub mod session_links;
 pub mod session_pasted_texts;
 pub mod session_stats;
+pub mod session_tasks;
 pub mod session_model_store;
 pub mod session_persist;
 pub mod session_registry;
@@ -116,7 +117,7 @@ use crate::routes_repos::{
 use crate::routes_files::files_route;
 use crate::routes_hooks::{focus_session, hooks_event, hooks_statusline};
 use crate::routes_sessions::{
-    background_tasks, cockpit_terminal_history, cockpit_terminal_image, cockpit_terminal_images, cockpit_terminal_links, cockpit_terminal_pasted_text, cockpit_terminal_pasted_texts, cockpit_terminal_stats, cockpit_terminal_tail, cockpit_terminals_last_activity, session_link_favicon,
+    background_tasks, cockpit_terminal_history, cockpit_terminal_image, cockpit_terminal_images, cockpit_terminal_links, cockpit_terminal_pasted_text, cockpit_terminal_pasted_texts, cockpit_terminal_stats, cockpit_terminal_tail, cockpit_terminal_tasks, cockpit_terminals_last_activity, session_link_favicon,
     sessions_restore, sessions_save,
 };
 use crate::routes_ws::{activity, ws_control, ws_term};
@@ -215,6 +216,7 @@ pub fn build_router(config: ServerConfig) -> Router {
         .route("/api/cockpit-terminals/image", get(cockpit_terminal_image))
         .route("/api/cockpit-terminals/pasted-texts", get(cockpit_terminal_pasted_texts))
         .route("/api/cockpit-terminals/pasted-text", get(cockpit_terminal_pasted_text))
+        .route("/api/cockpit-terminals/tasks", get(cockpit_terminal_tasks))
         .route("/api/background-tasks", get(background_tasks))
         .route("/api/cockpit-terminals/stats", get(cockpit_terminal_stats))
         .route("/api/cockpit-terminals/history", get(cockpit_terminal_history))
