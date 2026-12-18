@@ -2406,9 +2406,10 @@ mod tests {
             photos: vec![crate::photo_shelf::PhotoEntry {
                 name: "IMG_1.HEIC".into(),
                 arrived_ms: 1_700_000_000_123,
+                arrived: true,
             }],
         };
-        let json = r#"{"t":"photos.sync","folder":"~/Downloads","photos":[{"name":"IMG_1.HEIC","arrivedMs":1700000000123}]}"#;
+        let json = r#"{"t":"photos.sync","folder":"~/Downloads","photos":[{"name":"IMG_1.HEIC","arrivedMs":1700000000123,"arrived":true}]}"#;
         assert_eq!(to_json(&msg), json);
         assert_eq!(serde_json::from_str::<ServerMessage>(json).unwrap(), msg);
     }

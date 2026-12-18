@@ -13,9 +13,9 @@ import {
 } from "./photo-shelf.js";
 
 const listing: PhotoEntry[] = [
-  { name: "c.HEIC", arrivedMs: 300 },
-  { name: "b.jpg", arrivedMs: 200 },
-  { name: "a.png", arrivedMs: 100 },
+  { name: "c.HEIC", arrivedMs: 300, arrived: true },
+  { name: "b.jpg", arrivedMs: 200, arrived: true },
+  { name: "a.png", arrivedMs: 100, arrived: true },
 ];
 
 describe("photo shelf visibility", () => {
@@ -23,6 +23,15 @@ describe("photo shelf visibility", () => {
     expect(photoShelfShown(listing, 100)).toBe(true);
     expect(photoShelfShown(listing, 300)).toBe(false);
     expect(photoShelfShown([], 0)).toBe(false);
+  });
+
+  it("does not count an image whose name was already in the folder, even with a later arrival time", () => {
+    expect(
+      photoShelfShown(
+        [{ name: "old.jpg", arrivedMs: 900, arrived: false }],
+        100,
+      ),
+    ).toBe(false);
   });
 
   it("lists the new images oldest first", () => {
@@ -83,7 +92,7 @@ describe("photo shelf selection", () => {
     );
     sel = togglePhotoSelection(sel, "a.png");
     const later: PhotoEntry[] = [
-      { name: "d.jpg", arrivedMs: 400 },
+      { name: "d.jpg", arrivedMs: 400, arrived: true },
       ...listing.filter((p) => p.name !== "b.jpg"),
     ];
     sel = reconcilePhotoSelection(sel, later, 100);

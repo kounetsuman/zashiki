@@ -12,8 +12,8 @@ function shelf(over: Partial<PhotoShelfModel> = {}): PhotoShelfModel {
     shown: true,
     folder: "~/Downloads",
     photos: [
-      { name: "b.HEIC", arrivedMs: 2 },
-      { name: "a.png", arrivedMs: 1 },
+      { name: "b.HEIC", arrivedMs: 2, arrived: true },
+      { name: "a.png", arrivedMs: 1, arrived: true },
     ],
     arrivedCount: 1,
     selection: { selected: ["b.HEIC"], offered: ["b.HEIC"] },

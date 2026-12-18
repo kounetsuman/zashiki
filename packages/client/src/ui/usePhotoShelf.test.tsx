@@ -31,9 +31,9 @@ function memoryStorage(initial: Record<string, string> = {}) {
   };
 }
 
-const old: PhotoEntry = { name: "old.png", arrivedMs: 100 };
-const first: PhotoEntry = { name: "IMG_1.HEIC", arrivedMs: 200 };
-const second: PhotoEntry = { name: "IMG 2.jpg", arrivedMs: 300 };
+const old: PhotoEntry = { name: "old.png", arrivedMs: 100, arrived: false };
+const first: PhotoEntry = { name: "IMG_1.HEIC", arrivedMs: 200, arrived: true };
+const second: PhotoEntry = { name: "IMG 2.jpg", arrivedMs: 300, arrived: true };
 
 function setup(
   handled: Record<string, number> | null = { "~/Downloads": 100 },

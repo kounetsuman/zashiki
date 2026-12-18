@@ -9,6 +9,8 @@ export const PHOTO_SHELF_SIZE = 10;
 export const photoEntrySchema = z.object({
   name: z.string(),
   arrivedMs: z.number(),
+  /** Whether the name appeared in the folder after the server began watching it. */
+  arrived: z.boolean().catch(false).default(false),
 });
 
 export type PhotoEntry = z.infer<typeof photoEntrySchema>;
@@ -35,13 +37,16 @@ export function newestPhotoArrival(photos: readonly PhotoEntry[]): number {
   return photos.reduce((max, p) => Math.max(max, p.arrivedMs), 0);
 }
 
-/** Images that arrived after the latest one already handled (pasted or ignored), earliest first. */
+/**
+ * Images that arrived after the latest one already handled (pasted or ignored), earliest first. Only
+ * a name new to the folder counts: opening an old photo also moves its arrival time.
+ */
 export function newPhotos(
   photos: readonly PhotoEntry[],
   handledArrivedMs: number,
 ): PhotoEntry[] {
   return photos
-    .filter((p) => p.arrivedMs > handledArrivedMs)
+    .filter((p) => p.arrived && p.arrivedMs > handledArrivedMs)
     .sort((a, b) => a.arrivedMs - b.arrivedMs || a.name.localeCompare(b.name));
 }
 

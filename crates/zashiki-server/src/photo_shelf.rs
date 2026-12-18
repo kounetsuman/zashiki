@@ -2,6 +2,7 @@
 //! into a Cockpit Terminal. HEIC/HEIF is converted to JPEG with macOS's `sips` into a zashiki
 //! temporary folder, since Claude Code only attaches JPEG/PNG/GIF/WebP. Canonical spec: the tests below.
 
+use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -29,6 +30,10 @@ pub struct PhotoEntry {
     pub name: String,
     /// When the file arrived on this Mac: its ctime, since AirDrop keeps the capture time as mtime.
     pub arrived_ms: u64,
+    /// Whether the name first appeared in the folder after zashiki began watching it. Opening an old
+    /// photo in Preview also bumps its ctime, so the time alone does not tell a new arrival.
+    #[serde(default)]
+    pub arrived: bool,
 }
 
 /// The folder as configured (`~` expanded against `home`). Relative values resolve against `home`.
@@ -79,12 +84,10 @@ fn sort_newest_first(photos: &mut [PhotoEntry]) {
     photos.sort_by(|a, b| b.arrived_ms.cmp(&a.arrived_ms).then_with(|| a.name.cmp(&b.name)));
 }
 
-/// The images that arrived last directly in `dir`, newest first (ties by name). A missing or unreadable folder
-/// lists nothing.
-pub fn list_photos(dir: &Path) -> Vec<PhotoEntry> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return Vec::new();
-    };
+/// Every image directly in `dir`, newest arrival first (ties by name), or None when the folder cannot
+/// be read.
+fn scan_photos(dir: &Path) -> Option<Vec<PhotoEntry>> {
+    let entries = std::fs::read_dir(dir).ok()?;
     let mut photos: Vec<PhotoEntry> = entries
         .filter_map(Result::ok)
         .filter_map(|entry| {
@@ -96,12 +99,53 @@ pub fn list_photos(dir: &Path) -> Vec<PhotoEntry> {
             meta.is_file().then(|| PhotoEntry {
                 arrived_ms: arrived_ms(&meta),
                 name,
+                arrived: false,
             })
         })
         .collect();
     sort_newest_first(&mut photos);
+    Some(photos)
+}
+
+/// The images that arrived last directly in `dir`, newest first (ties by name). A missing or
+/// unreadable folder lists nothing.
+pub fn list_photos(dir: &Path) -> Vec<PhotoEntry> {
+    let mut photos = scan_photos(dir).unwrap_or_default();
     photos.truncate(PHOTO_SHELF_SIZE);
     photos
+}
+
+/// Remembers which image names a folder already held, so only a name that appears later counts as
+/// an arrival. Watching another folder starts over, taking everything in it as already there.
+#[derive(Default)]
+pub struct ArrivalTracker {
+    folder: Option<String>,
+    seen: HashSet<String>,
+    arrivals: HashSet<String>,
+}
+
+impl ArrivalTracker {
+    /// The shelf's listing for one scan of `folder`: the newest images, each flagged when its name
+    /// appeared after the first scan. A name that leaves the folder is forgotten, so one that comes
+    /// back counts as arriving again.
+    pub fn listing(&mut self, folder: &str, scan: Vec<PhotoEntry>) -> Vec<PhotoEntry> {
+        let names: HashSet<String> = scan.iter().map(|p| p.name.clone()).collect();
+        if self.folder.as_deref() == Some(folder) {
+            self.arrivals.extend(names.difference(&self.seen).cloned());
+            self.arrivals.retain(|n| names.contains(n));
+        } else {
+            self.folder = Some(folder.to_string());
+            self.arrivals.clear();
+        }
+        self.seen = names;
+        scan.into_iter()
+            .take(PHOTO_SHELF_SIZE)
+            .map(|p| PhotoEntry {
+                arrived: self.arrivals.contains(&p.name),
+                ..p
+            })
+            .collect()
+    }
 }
 
 /// The path of `name` when it is a plain name currently in `dir`'s listing; anything else is refused.
@@ -250,12 +294,17 @@ pub fn spawn_photos_watch(hub: Arc<ControlHub>, poll: Duration) -> tokio::task::
         .await;
         let mut interval = tokio::time::interval(poll);
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut arrivals = ArrivalTracker::default();
         loop {
             interval.tick().await;
             let folder = hub.photo_folder();
             let dir = resolve_folder(&folder, &home_dir());
-            let Ok(photos) = tokio::task::spawn_blocking(move || list_photos(&dir)).await else {
+            let Ok(scan) = tokio::task::spawn_blocking(move || scan_photos(&dir)).await else {
                 continue;
+            };
+            let photos = match scan {
+                Some(scan) => arrivals.listing(&folder, scan),
+                None => Vec::new(),
             };
             hub.publish_photos_if_changed(folder, photos);
         }
@@ -323,9 +372,48 @@ mod tests {
         assert!(now_ms.abs_diff(photos[0].arrived_ms) < 60_000);
     }
 
+    fn arrivals_of(photos: &[PhotoEntry]) -> Vec<&str> {
+        photos.iter().filter(|p| p.arrived).map(|p| p.name.as_str()).collect()
+    }
+
+    #[test]
+    fn flags_only_names_that_appear_after_the_first_scan() {
+        let dir = tempfile::tempdir().unwrap();
+        touch(dir.path(), "known.jpg", 1_000);
+        let mut tracker = ArrivalTracker::default();
+        let first = tracker.listing("~/in", scan_photos(dir.path()).unwrap());
+        assert!(arrivals_of(&first).is_empty());
+
+        // Opening a photo in Preview writes xattrs and bumps its ctime, as touching its mtime does.
+        touch(dir.path(), "new.HEIC", 1_000);
+        set_file_mtime(dir.path().join("known.jpg"), FileTime::from_unix_time(2_000, 0)).unwrap();
+        let second = tracker.listing("~/in", scan_photos(dir.path()).unwrap());
+        assert_eq!(second[0].name, "known.jpg");
+        assert_eq!(arrivals_of(&second), ["new.HEIC"]);
+
+        let third = tracker.listing("~/in", scan_photos(dir.path()).unwrap());
+        assert_eq!(arrivals_of(&third), ["new.HEIC"]);
+    }
+
+    #[test]
+    fn a_name_that_comes_back_arrives_again_and_a_new_folder_starts_over() {
+        let dir = tempfile::tempdir().unwrap();
+        touch(dir.path(), "a.jpg", 1);
+        let mut tracker = ArrivalTracker::default();
+        tracker.listing("~/in", scan_photos(dir.path()).unwrap());
+        std::fs::remove_file(dir.path().join("a.jpg")).unwrap();
+        tracker.listing("~/in", scan_photos(dir.path()).unwrap());
+        touch(dir.path(), "a.jpg", 1);
+        let back = tracker.listing("~/in", scan_photos(dir.path()).unwrap());
+        assert_eq!(arrivals_of(&back), ["a.jpg"]);
+
+        let other = tracker.listing("~/other", scan_photos(dir.path()).unwrap());
+        assert!(arrivals_of(&other).is_empty());
+    }
+
     #[test]
     fn breaks_arrival_ties_by_name() {
-        let entry = |name: &str| PhotoEntry { name: name.into(), arrived_ms: 5 };
+        let entry = |name: &str| PhotoEntry { name: name.into(), arrived_ms: 5, arrived: false };
         let mut photos = vec![entry("b.png"), entry("a.png")];
         sort_newest_first(&mut photos);
         let names: Vec<&str> = photos.iter().map(|p| p.name.as_str()).collect();
