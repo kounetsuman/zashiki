@@ -323,6 +323,23 @@ describe("usePhotoShelf", () => {
     expect(hook.result.current.failed).toBe(false);
   });
 
+  it("a hand-opened bar closes for good when the listing empties or the folder changes", () => {
+    const { control, hook } = setup({ "~/Downloads": 300, "~/Pictures": 300 });
+    control.photos([second, first, old]);
+    pressPasteKey();
+    control.photos([]);
+    expect(hook.result.current.opened).toBe(false);
+    control.photos([second, first, old]);
+    expect(hook.result.current.shown).toBe(false);
+
+    pressPasteKey();
+    expect(hook.result.current.shown).toBe(true);
+    control.photos([second, first, old], "~/Pictures");
+    expect(hook.result.current.opened).toBe(false);
+    control.photos([second, first, old]);
+    expect(hook.result.current.shown).toBe(false);
+  });
+
   it("a bar opened by hand closes when another terminal is shown", () => {
     const { control, hook } = setup({ "~/Downloads": 300 });
     control.photos([second, first, old]);

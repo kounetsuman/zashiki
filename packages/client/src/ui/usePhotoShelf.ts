@@ -180,12 +180,13 @@ export function usePhotoShelf({
     setFailed(false);
   }, []);
 
-  const shownFor = useRef(target);
+  const shownFor = useRef({ target, folder });
   useEffect(() => {
     const before = shownFor.current;
-    shownFor.current = target;
-    if (opened && before !== target) closeOpened();
-  }, [target, opened, closeOpened]);
+    shownFor.current = { target, folder };
+    const moved = before.target !== target || before.folder !== folder;
+    if (opened && (moved || photos.length === 0)) closeOpened();
+  }, [target, folder, photos, opened, closeOpened]);
 
   const markHandled = useCallback(
     (forFolder: string, arrivedMs: number, names: string[]): void => {
