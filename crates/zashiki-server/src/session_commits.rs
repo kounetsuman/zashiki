@@ -32,12 +32,14 @@ const MAX_WORKTREES: usize = 16;
 /// The most reflog entries read from one worktree, newest first.
 const MAX_REFLOG_ENTRIES: usize = 500;
 
-/// A commit the transcript recorded, and the directories its repository may be in, most likely first.
+/// A commit the transcript recorded, the directories its repository may be in, most likely first, and
+/// whether it amended the commit before it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecordedCommit {
     pub sha: String,
     pub branch: Option<String>,
     pub dirs: Vec<PathBuf>,
+    pub amended: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,8 +49,7 @@ pub struct RecordedPullRequest {
 }
 
 /// What a transcript recorded of a Claude Session's git work: its commits in the order they were made,
-/// with an amended commit replaced by its amendment, the pull request it created last, when it started,
-/// and the directories it worked in.
+/// the pull request it created last, when it started, and the directories it worked in.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RecordedGitWork {
     pub commits: Vec<RecordedCommit>,
@@ -221,7 +222,7 @@ fn record_result(entry: &Value, commands: &HashMap<String, String>, work: &mut R
     let branch = commit
         .branch
         .or_else(|| entry.get("gitBranch").and_then(Value::as_str).filter(|b| !b.is_empty()).map(str::to_string));
-    add_commit(work, RecordedCommit { sha: commit.sha, branch, dirs }, commit.amended);
+    add_commit(work, RecordedCommit { sha: commit.sha, branch, dirs, amended: commit.amended });
 }
 
 fn recorded_commit_line(commit: &Value, result: &Value) -> Option<CommitLine> {
@@ -251,21 +252,29 @@ fn created_pull_request(operation: &Value) -> Option<RecordedPullRequest> {
     })
 }
 
-/// An amendment takes the place of the latest commit of the same repository and branch.
-fn add_commit(work: &mut RecordedGitWork, commit: RecordedCommit, amended: bool) {
-    if work.commits.iter().any(|known| same_commit(&known.sha, &commit.sha)) {
-        return;
+fn add_commit(work: &mut RecordedGitWork, commit: RecordedCommit) {
+    if !work.commits.iter().any(|known| same_commit(&known.sha, &commit.sha)) {
+        work.commits.push(commit);
     }
-    if amended {
-        let replaced = work.commits.iter().rposition(|known| {
-            known.dirs.first() == commit.dirs.first()
-                && (known.branch.is_none() || commit.branch.is_none() || known.branch == commit.branch)
-        });
-        if let Some(position) = replaced {
-            work.commits.remove(position);
+}
+
+/// The commits with each amendment in the place of the latest commit before it of the same worktree
+/// and branch; `worktrees` holds the worktree of each commit.
+fn with_amendments_applied(commits: &[RecordedCommit], worktrees: &[PathBuf]) -> Vec<RecordedCommit> {
+    let mut kept: Vec<(&RecordedCommit, &PathBuf)> = Vec::new();
+    for (commit, worktree) in commits.iter().zip(worktrees) {
+        if commit.amended {
+            let replaced = kept.iter().rposition(|(known, known_worktree)| {
+                *known_worktree == worktree
+                    && (known.branch.is_none() || commit.branch.is_none() || known.branch == commit.branch)
+            });
+            if let Some(position) = replaced {
+                kept.remove(position);
+            }
         }
+        kept.push((commit, worktree));
     }
-    work.commits.push(commit);
+    kept.into_iter().map(|(commit, _)| commit.clone()).collect()
 }
 
 fn same_commit(a: &str, b: &str) -> bool {
@@ -505,15 +514,17 @@ impl SessionCommitsCache {
                     sha,
                     branch,
                     dirs: vec![root.clone()],
+                    amended: false,
                 }));
             }
         }
-        let recorded = work
-            .commits
-            .iter()
+        let recorded = self
+            .with_amendments_applied(&work.commits)
+            .await
+            .into_iter()
             .filter(|commit| !amended_away.iter().any(|gone| same_commit(gone, &commit.sha)));
         let mut listed: Vec<RecordedCommit> = Vec::new();
-        for commit in recorded.cloned().chain(candidates) {
+        for commit in recorded.chain(candidates) {
             if !listed.iter().any(|known| same_commit(&known.sha, &commit.sha)) {
                 listed.push(commit);
             }
@@ -531,6 +542,20 @@ impl SessionCommitsCache {
         }
         resolved.sort_by_key(|commit| commit.facts.committed_at);
         resolved
+    }
+
+    /// The recorded commits with each amendment in the place of the commit it amended, matched by the
+    /// worktree its first directory is in, or by that directory when it is in none.
+    async fn with_amendments_applied(&self, commits: &[RecordedCommit]) -> Vec<RecordedCommit> {
+        let mut worktrees = Vec::with_capacity(commits.len());
+        for commit in commits {
+            let worktree = match commit.dirs.first() {
+                Some(dir) => self.worktree_of(dir).await.map_or_else(|| dir.clone(), |worktree| worktree.root),
+                None => PathBuf::new(),
+            };
+            worktrees.push(worktree);
+        }
+        with_amendments_applied(commits, &worktrees)
     }
 
     /// The roots of the linked worktrees among `dirs`, without repeats, as many as `MAX_WORKTREES`.
@@ -866,7 +891,7 @@ mod tests {
     }
 
     #[test]
-    fn an_amendment_replaces_the_latest_commit_of_its_repository_and_branch() {
+    fn an_amendment_replaces_the_latest_commit_of_its_worktree_and_branch() {
         let work = work_of(&[
             commit_op("b1", "git commit -m a", json!({"sha": "aaaa111", "kind": "committed", "branch": "x"})).as_slice(),
             &commit_op("b2", "git commit -m b", json!({"sha": "bbbb222", "kind": "committed", "branch": "y"})),
@@ -877,8 +902,11 @@ mod tests {
             ],
         ]
         .concat());
+        assert_eq!(work.commits.iter().map(|c| c.amended).collect::<Vec<_>>(), vec![false, false, false, true]);
+        let first_dirs: Vec<PathBuf> = work.commits.iter().map(|c| c.dirs[0].clone()).collect();
+        let applied = with_amendments_applied(&work.commits, &first_dirs);
         assert_eq!(
-            summary(&work).into_iter().map(|(sha, branch, _)| (sha, branch)).collect::<Vec<_>>(),
+            applied.iter().map(|c| (c.sha.as_str(), c.branch.as_deref())).collect::<Vec<_>>(),
             vec![("bbbb222", Some("y")), ("cccc333", Some("x")), ("dddd444", Some("x"))]
         );
     }
@@ -1036,6 +1064,7 @@ mod tests {
             sha: sha.to_string(),
             branch: Some("main".into()),
             dirs: dirs.iter().map(|d| d.to_path_buf()).collect(),
+            amended: false,
         }
     }
 
@@ -1204,6 +1233,22 @@ mod tests {
 
         let work = session(&[&main], Vec::new());
         assert!(cache.commits(&work).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_amendment_from_another_directory_of_the_same_checkout_replaces_the_commit() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        let sub = repo.join("sub");
+        std::fs::create_dir_all(&sub).unwrap();
+        init_repo(&repo);
+        let first = commit_file(&repo, "a.txt", "one\n", "Add a");
+        git(&repo, &["commit", "-q", "--amend", "-m", "Add a again"]);
+        let amendment = head(&repo);
+        let amending = RecordedCommit { amended: true, ..recorded(&amendment, &[&repo]) };
+        let work = RecordedGitWork { commits: vec![recorded(&first, &[&sub]), amending], ..Default::default() };
+        let shas: Vec<String> = SessionCommitsCache::default().commits(&work).await.into_iter().map(|c| c.sha).collect();
+        assert_eq!(shas, vec![amendment]);
     }
 
     #[tokio::test]
