@@ -2393,6 +2393,7 @@ textarea {
   min-height: 0;
   position: relative;
   display: flex;
+  flex-direction: column;
 }
 
 /* The startup steps over a starting terminal. The terminal stays mounted beneath; the card only

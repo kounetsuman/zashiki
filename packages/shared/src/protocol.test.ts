@@ -356,6 +356,7 @@ describe("clientMessageSchema", () => {
     [{ t: "config.setMemoEnabled", enabled: false }],
     [{ t: "config.setEditor", editor: "code -w" }],
     [{ t: "config.setEditor", editor: "" }],
+    [{ t: "config.setPhotoFolder", photoFolder: "~/Pictures" }],
     [
       {
         t: "config.setFooterThresholds",
@@ -433,6 +434,7 @@ describe("clientMessageSchema", () => {
     [{ t: "config.setOperationsLogEnabled", enabled: 0 }], // enabled not a boolean
     [{ t: "config.setEditor" }], // editor missing
     [{ t: "config.setEditor", editor: 1 }], // editor not a string
+    [{ t: "config.setPhotoFolder" }], // photoFolder missing
     [{ t: "account.refresh" }], // restartSessions missing
     [{ t: "account.refresh", restartSessions: "yes" }], // restartSessions not a boolean
     [{ t: "nope" }],
@@ -550,6 +552,7 @@ describe("serverMessageSchema", () => {
         logFileMaxMb: 10,
         serverLogEnabled: true,
         operationsLogEnabled: true,
+        photoFolder: "~/Downloads",
       },
     ],
     [
@@ -594,6 +597,7 @@ describe("serverMessageSchema", () => {
         logFileMaxMb: 10,
         serverLogEnabled: false,
         operationsLogEnabled: false,
+        photoFolder: "~/Pictures/In box",
       },
     ],
     [{ t: "update.check.result", status: "available", version: "0.2.0" }],
@@ -602,6 +606,13 @@ describe("serverMessageSchema", () => {
     [{ t: "update.status", state: "opened", detail: null }],
     [{ t: "update.status", state: "failed", detail: "boom" }],
     [{ t: "memo.sync", text: "# Memo\n- todo\n" }],
+    [
+      {
+        t: "photos.sync",
+        folder: "~/Downloads",
+        photos: [{ name: "IMG_1.HEIC", mtimeMs: 1_700_000_000_123 }],
+      },
+    ],
     [{ t: "account.status", loggedIn: true, email: "user@example.com" }],
     [{ t: "account.status", loggedIn: false, email: null }],
     [
@@ -646,7 +657,7 @@ describe("serverMessageSchema", () => {
     });
   });
 
-  it("defaults omitted config.sync updateCheck/language/accountUsage/memoEnabled/editor/footerThresholds/notifications/dashboard/fileSizeLimits/serverLogEnabled/operationsLogEnabled (compatible with old servers)", () => {
+  it("defaults omitted config.sync updateCheck/language/accountUsage/memoEnabled/editor/footerThresholds/notifications/dashboard/fileSizeLimits/serverLogEnabled/operationsLogEnabled/photoFolder (compatible with old servers)", () => {
     expect(
       serverMessageSchema.parse({
         t: "config.sync",
@@ -667,6 +678,15 @@ describe("serverMessageSchema", () => {
       logFileMaxMb: 10,
       serverLogEnabled: true,
       operationsLogEnabled: true,
+      photoFolder: "~/Downloads",
+    });
+  });
+
+  it("defaults omitted photos.sync folder/photos (compatible with old servers)", () => {
+    expect(serverMessageSchema.parse({ t: "photos.sync" })).toEqual({
+      t: "photos.sync",
+      folder: "~/Downloads",
+      photos: [],
     });
   });
 

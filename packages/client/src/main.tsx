@@ -14,6 +14,7 @@ import { createFilesApi } from "./api/files.js";
 import { createFilesListApi } from "./api/files-list.js";
 import { createFsApi } from "./api/fs.js";
 import { createGitApi } from "./api/git.js";
+import { createPhotosApi } from "./api/photos.js";
 import { createReposApi } from "./api/repos.js";
 import i18n from "./i18n/index.js";
 import {
@@ -109,6 +110,7 @@ if (token === null) {
   const dashboardApi = createDashboardApi(base, token);
   const clipboardApi = createClipboardApi(base, token);
   const cockpitTerminalsApi = createCockpitTerminalsApi(base, token);
+  const photosApi = createPhotosApi(base, token);
   if (popOutOf !== null) terminalSession.select(popOutOf);
   const returnToMain = (): void => {
     if (popOutOf === null) return;
@@ -159,6 +161,7 @@ if (token === null) {
               dashboardApi={dashboardApi}
               clipboardApi={clipboardApi}
               cockpitTerminalsApi={cockpitTerminalsApi}
+              photosApi={photosApi}
               popOut={popOut}
             />
           )}

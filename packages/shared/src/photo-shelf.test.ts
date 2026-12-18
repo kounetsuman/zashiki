@@ -1,0 +1,110 @@
+import { describe, expect, it } from "vitest";
+import {
+  EMPTY_PHOTO_SHELF_SELECTION,
+  escapePastedPath,
+  newestPhotoMtime,
+  newPhotos,
+  type PhotoEntry,
+  photoPasteInput,
+  photoPasteNumber,
+  photoShelfShown,
+  reconcilePhotoSelection,
+  togglePhotoSelection,
+} from "./photo-shelf.js";
+
+const listing: PhotoEntry[] = [
+  { name: "c.HEIC", mtimeMs: 300 },
+  { name: "b.jpg", mtimeMs: 200 },
+  { name: "a.png", mtimeMs: 100 },
+];
+
+describe("photo shelf visibility", () => {
+  it("shows only while an image is newer than the newest one handled", () => {
+    expect(photoShelfShown(listing, 100)).toBe(true);
+    expect(photoShelfShown(listing, 300)).toBe(false);
+    expect(photoShelfShown([], 0)).toBe(false);
+  });
+
+  it("lists the new images oldest first", () => {
+    expect(newPhotos(listing, 100).map((p) => p.name)).toEqual([
+      "b.jpg",
+      "c.HEIC",
+    ]);
+  });
+
+  it("takes the newest mtime as the handled mark", () => {
+    expect(newestPhotoMtime(listing)).toBe(300);
+    expect(newestPhotoMtime([])).toBe(0);
+  });
+});
+
+describe("photo shelf selection", () => {
+  it("starts with the new images selected and numbered, the older ones unselected", () => {
+    const sel = reconcilePhotoSelection(
+      EMPTY_PHOTO_SHELF_SELECTION,
+      listing,
+      100,
+    );
+    expect(sel.selected).toEqual(["b.jpg", "c.HEIC"]);
+    expect(photoPasteNumber(sel, "b.jpg")).toBe(1);
+    expect(photoPasteNumber(sel, "c.HEIC")).toBe(2);
+    expect(photoPasteNumber(sel, "a.png")).toBeNull();
+  });
+
+  it("numbers in the order clicked and renumbers after a deselect", () => {
+    let sel = reconcilePhotoSelection(
+      EMPTY_PHOTO_SHELF_SELECTION,
+      listing,
+      100,
+    );
+    sel = togglePhotoSelection(sel, "a.png");
+    expect(sel.selected).toEqual(["b.jpg", "c.HEIC", "a.png"]);
+    sel = togglePhotoSelection(sel, "b.jpg");
+    expect(sel.selected).toEqual(["c.HEIC", "a.png"]);
+    expect(photoPasteNumber(sel, "a.png")).toBe(2);
+  });
+
+  it("keeps a deselected new image deselected when the listing refreshes", () => {
+    let sel = reconcilePhotoSelection(
+      EMPTY_PHOTO_SHELF_SELECTION,
+      listing,
+      100,
+    );
+    sel = togglePhotoSelection(sel, "c.HEIC");
+    sel = reconcilePhotoSelection(sel, listing, 100);
+    expect(sel.selected).toEqual(["b.jpg"]);
+  });
+
+  it("appends a later arrival after the current selection and drops images no longer listed", () => {
+    let sel = reconcilePhotoSelection(
+      EMPTY_PHOTO_SHELF_SELECTION,
+      listing,
+      100,
+    );
+    sel = togglePhotoSelection(sel, "a.png");
+    const later: PhotoEntry[] = [
+      { name: "d.jpg", mtimeMs: 400 },
+      ...listing.filter((p) => p.name !== "b.jpg"),
+    ];
+    sel = reconcilePhotoSelection(sel, later, 100);
+    expect(sel.selected).toEqual(["c.HEIC", "a.png", "d.jpg"]);
+  });
+});
+
+describe("photo paste input", () => {
+  it("writes the paths as one bracketed paste separated by spaces, without Enter", () => {
+    expect(photoPasteInput(["/tmp/a.jpg", "/tmp/b.png"])).toBe(
+      "\x1b[200~/tmp/a.jpg /tmp/b.png\x1b[201~",
+    );
+    expect(photoPasteInput(["/tmp/a.jpg"])).not.toMatch(/[\r\n]/);
+  });
+
+  it("escapes spaces in a path with a backslash", () => {
+    expect(escapePastedPath("/Users/me/My Photos/IMG 1.jpg")).toBe(
+      "/Users/me/My\\ Photos/IMG\\ 1.jpg",
+    );
+    expect(photoPasteInput(["/a b/c.jpg"])).toBe(
+      "\x1b[200~/a\\ b/c.jpg\x1b[201~",
+    );
+  });
+});

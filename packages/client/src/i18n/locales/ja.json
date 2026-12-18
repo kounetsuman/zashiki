@@ -120,6 +120,15 @@
       "connect": "セッションにつなぐ"
     }
   },
+  "photoShelf": {
+    "label": "貼り付ける写真",
+    "title_one": "写真が{{count}}枚届きました",
+    "title_other": "写真が{{count}}枚届きました",
+    "subtitle": "{{folder}} · 新しい{{count}}枚",
+    "failed": "写真を貼り付けられませんでした。もう一度試してください。",
+    "ignore": "無視",
+    "paste": "{{count}}枚貼り付け"
+  },
   "emptyMainArea": {
     "title": "セッションがありません",
     "hint": "右の一覧で組織の <plus>＋</plus> を押して新規セッションを作成してください。<br />前回のセッションは起動時に自動で復元されます。"
@@ -483,7 +492,9 @@
       "cliDesc": "このMacで見つかったClaude Code CLIです。「使用中」のCLIでCockpit Terminalを起動します。",
       "terminal": "ターミナル",
       "inspect": "調査用の画面",
-      "logs": "ログ"
+      "logs": "ログ",
+      "photos": "写真の棚",
+      "photosDesc": "フォルダに届いたばかりの写真を、プロンプトの上のバーから貼り付けます。"
     },
     "fontSize": "ターミナルの文字サイズ",
     "fontSizeDecrease": "文字を小さく",
@@ -495,6 +506,8 @@
     "clipboardEditModalHint": "ターミナルで複数行をコピーした時、クリップボードに入れる前に内容を直せます。",
     "editor": "起動コマンド",
     "editorHint": "差分の「エディタで開く」で実行します。ファイルのパスは末尾に付きます。",
+    "photoFolder": "見張るフォルダ",
+    "photoFolderHint": "このフォルダ（中のフォルダは見ません）に新しい画像が来るとバーが出ます。空欄なら~/Downloadsです。",
     "accountUsage": "アカウントの使用率を表示",
     "addOrgName": "組織を追加",
     "addOrgHint": "フォルダを選ぶと、そのフォルダ名が組織名になります。",

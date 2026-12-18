@@ -1,0 +1,185 @@
+// @vitest-environment jsdom
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import type { PhotoEntry, ServerMessage } from "@zashiki/shared";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { PhotosApi } from "../api/photos.js";
+import { PHOTO_SHELF_HANDLED_KEY } from "../lib/photo-shelf-handled.js";
+import { isPhotoPasteShortcut, usePhotoShelf } from "./usePhotoShelf.js";
+
+afterEach(cleanup);
+
+function fakeControl() {
+  const listeners = new Set<(m: ServerMessage) => void>();
+  return {
+    onMessage(fn: (m: ServerMessage) => void) {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+    photos(photos: PhotoEntry[], folder = "~/Downloads") {
+      act(() => {
+        for (const fn of listeners) fn({ t: "photos.sync", folder, photos });
+      });
+    },
+  };
+}
+
+function memoryStorage(initial: Record<string, string> = {}) {
+  const data = new Map(Object.entries(initial));
+  return {
+    getItem: (k: string) => data.get(k) ?? null,
+    setItem: (k: string, v: string) => void data.set(k, v),
+  };
+}
+
+const old: PhotoEntry = { name: "old.png", mtimeMs: 100 };
+const first: PhotoEntry = { name: "IMG_1.HEIC", mtimeMs: 200 };
+const second: PhotoEntry = { name: "IMG 2.jpg", mtimeMs: 300 };
+
+function setup(
+  handled: Record<string, number> | null = { "~/Downloads": 100 },
+) {
+  const control = fakeControl();
+  const storage = memoryStorage(
+    handled === null
+      ? {}
+      : { [PHOTO_SHELF_HANDLED_KEY]: JSON.stringify(handled) },
+  );
+  const api: PhotosApi = {
+    thumbnailUrl: (name) => `thumb:${name}`,
+    prepare: vi.fn(async (names: readonly string[]) =>
+      names.map((n) =>
+        n.endsWith(".HEIC") ? "/tmp/zk/IMG_1.jpg" : `/Users/me/Downloads/${n}`,
+      ),
+    ),
+  };
+  const write = vi.fn();
+  const onPasted = vi.fn();
+  const hook = renderHook(
+    ({ enabled }) =>
+      usePhotoShelf({ control, api, storage, enabled, write, onPasted }),
+    { initialProps: { enabled: true } },
+  );
+  return { control, storage, api, write, onPasted, hook };
+}
+
+function pressPasteKey(): KeyboardEvent {
+  const e = new KeyboardEvent("keydown", {
+    key: "V",
+    code: "KeyV",
+    metaKey: true,
+    shiftKey: true,
+    bubbles: true,
+    cancelable: true,
+  });
+  document.body.dispatchEvent(e);
+  return e;
+}
+
+describe("usePhotoShelf", () => {
+  it("takes a folder seen for the first time as already handled, so no bar shows", () => {
+    const { control, hook, storage } = setup(null);
+    control.photos([second, first, old]);
+    expect(hook.result.current.shown).toBe(false);
+    expect(
+      JSON.parse(storage.getItem(PHOTO_SHELF_HANDLED_KEY) ?? "{}"),
+    ).toEqual({
+      "~/Downloads": 300,
+    });
+  });
+
+  it("shows the bar for images newer than the handled mark, those selected oldest first", () => {
+    const { control, hook } = setup();
+    control.photos([second, first, old]);
+    expect(hook.result.current.shown).toBe(true);
+    expect(hook.result.current.arrivedCount).toBe(2);
+    expect(hook.result.current.selection.selected).toEqual([
+      "IMG_1.HEIC",
+      "IMG 2.jpg",
+    ]);
+  });
+
+  it("pastes the selected images as one bracketed paste, then hides and remembers the mark", async () => {
+    const { control, hook, write, onPasted, storage } = setup();
+    control.photos([second, first, old]);
+    act(() => hook.result.current.toggle("old.png"));
+    act(() => hook.result.current.paste());
+    await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+    expect(write).toHaveBeenCalledWith(
+      "\x1b[200~/tmp/zk/IMG_1.jpg /Users/me/Downloads/IMG\\ 2.jpg /Users/me/Downloads/old.png\x1b[201~",
+    );
+    expect(onPasted).toHaveBeenCalled();
+    expect(hook.result.current.shown).toBe(false);
+    expect(
+      JSON.parse(storage.getItem(PHOTO_SHELF_HANDLED_KEY) ?? "{}"),
+    ).toEqual({
+      "~/Downloads": 300,
+    });
+  });
+
+  it("ignore hides the bar until a later image arrives", () => {
+    const { control, hook } = setup();
+    control.photos([first, old]);
+    act(() => hook.result.current.ignore());
+    expect(hook.result.current.shown).toBe(false);
+    control.photos([second, first, old]);
+    expect(hook.result.current.shown).toBe(true);
+    expect(hook.result.current.selection.selected).toEqual(["IMG 2.jpg"]);
+  });
+
+  it("keeps the bar and says so when the server refuses", async () => {
+    const { control, hook, api, write } = setup();
+    vi.mocked(api.prepare).mockRejectedValueOnce(new Error("404"));
+    control.photos([first, old]);
+    act(() => hook.result.current.paste());
+    await waitFor(() => expect(hook.result.current.failed).toBe(true));
+    expect(write).not.toHaveBeenCalled();
+    expect(hook.result.current.shown).toBe(true);
+  });
+
+  it("an empty listing (a missing folder) shows nothing", () => {
+    const { control, hook } = setup();
+    control.photos([]);
+    expect(hook.result.current.shown).toBe(false);
+  });
+
+  it("Cmd+Shift+V pastes while the bar is shown and is left alone while it is hidden", async () => {
+    const { control, hook, write } = setup();
+    control.photos([old]);
+    expect(pressPasteKey().defaultPrevented).toBe(false);
+
+    control.photos([first, old]);
+    const e = pressPasteKey();
+    expect(e.defaultPrevented).toBe(true);
+    await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+    expect(hook.result.current.shown).toBe(false);
+    expect(pressPasteKey().defaultPrevented).toBe(false);
+  });
+
+  it("stays hidden where it cannot paste (no main-window terminal shown)", () => {
+    const { control, hook } = setup();
+    hook.rerender({ enabled: false });
+    control.photos([first, old]);
+    expect(hook.result.current.shown).toBe(false);
+    expect(pressPasteKey().defaultPrevented).toBe(false);
+  });
+});
+
+describe("isPhotoPasteShortcut", () => {
+  const key = (over: Partial<KeyboardEvent>) => ({
+    key: "v",
+    code: "KeyV",
+    metaKey: true,
+    shiftKey: true,
+    ctrlKey: false,
+    altKey: false,
+    isComposing: false,
+    ...over,
+  });
+  it("is Cmd+Shift+V only", () => {
+    expect(isPhotoPasteShortcut(key({}))).toBe(true);
+    expect(isPhotoPasteShortcut(key({ shiftKey: false }))).toBe(false);
+    expect(isPhotoPasteShortcut(key({ altKey: true }))).toBe(false);
+    expect(isPhotoPasteShortcut(key({ ctrlKey: true }))).toBe(false);
+    expect(isPhotoPasteShortcut(key({ isComposing: true }))).toBe(false);
+  });
+});

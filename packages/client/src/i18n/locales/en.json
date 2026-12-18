@@ -120,6 +120,15 @@
       "connect": "Connect the session"
     }
   },
+  "photoShelf": {
+    "label": "Photos to paste",
+    "title_one": "{{count}} photo arrived",
+    "title_other": "{{count}} photos arrived",
+    "subtitle": "{{folder}} · newest {{count}}",
+    "failed": "Could not paste the photos. Try again.",
+    "ignore": "Ignore",
+    "paste": "Paste {{count}}"
+  },
   "emptyMainArea": {
     "title": "No sessions",
     "hint": "Press <plus>＋</plus> for an organization in the list on the right to create a new session.<br />The previous session is restored automatically on startup."
@@ -483,7 +492,9 @@
       "cliDesc": "Claude Code CLIs found on this Mac. Cockpit Terminals launch with the one \"In use\".",
       "terminal": "Terminal",
       "inspect": "Inspection tools",
-      "logs": "Logs"
+      "logs": "Logs",
+      "photos": "Photo shelf",
+      "photosDesc": "A bar above the prompt that offers photos that just arrived in a folder."
     },
     "fontSize": "Terminal font size",
     "fontSizeDecrease": "Decrease font size",
@@ -495,6 +506,8 @@
     "clipboardEditModalHint": "When you copy several lines in a terminal, fix them before they go to the clipboard.",
     "editor": "Launch command",
     "editorHint": "Run by \"Open in editor\" in a diff. The file path is added at the end.",
+    "photoFolder": "Watched folder",
+    "photoFolderHint": "New images in this folder (not its subfolders) bring up the bar. Leave blank for ~/Downloads.",
     "accountUsage": "Show account usage",
     "addOrgName": "Add organization",
     "addOrgHint": "Pick a folder; its name becomes the organization name.",
