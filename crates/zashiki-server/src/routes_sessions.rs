@@ -203,6 +203,9 @@ pub(crate) async fn cockpit_terminal_images(
     Json(SessionImagesResponse { images }).into_response()
 }
 
+/// A transcript entry's images never change, so a thumbnail shown again need not reread the transcript.
+const IMAGE_CACHE_CONTROL: &str = "private, max-age=3600";
+
 #[derive(Deserialize)]
 pub(crate) struct ImageQuery {
     id: String,
@@ -235,6 +238,10 @@ pub(crate) async fn cockpit_terminal_image(
         Some((content_type, bytes)) => {
             let mut res = bytes.into_response();
             res.headers_mut().insert(header::CONTENT_TYPE, content_type);
+            res.headers_mut().insert(
+                header::CACHE_CONTROL,
+                HeaderValue::from_static(IMAGE_CACHE_CONTROL),
+            );
             res.headers_mut().insert(
                 header::CONTENT_SECURITY_POLICY,
                 HeaderValue::from_static(MEDIA_CSP),
@@ -1051,6 +1058,7 @@ mod sessions_persist_rest_tests {
             headers[axum::http::header::CONTENT_SECURITY_POLICY],
             crate::media_type::MEDIA_CSP
         );
+        assert_eq!(headers[axum::http::header::CACHE_CONTROL], "private, max-age=3600");
         let bytes = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
         assert_eq!(&bytes[..], b"\x89PNG\r\n\x1a\n");
 
