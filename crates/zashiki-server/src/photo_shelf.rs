@@ -227,10 +227,19 @@ async fn run_sips(_args: &[&std::ffi::OsStr]) -> bool {
     false
 }
 
+/// Marks a cached file as just used, so the age-based prune keeps it while it is being pasted.
+fn touch_cached(path: &Path) -> bool {
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(path)
+        .and_then(|f| f.set_modified(SystemTime::now()))
+        .is_ok()
+}
+
 /// Converts `source` to a JPEG at `out` (optionally scaled to fit `max_px`), unless `out` already
 /// exists. Writes to a sibling first and renames, so a concurrent reader never sees a half-written file.
 async fn convert_to_jpeg(source: &Path, out: &Path, max_px: Option<&str>) -> bool {
-    if out.is_file() {
+    if out.is_file() && touch_cached(out) {
         return true;
     }
     let partial = out.with_extension(format!("{}.jpg", uuid::Uuid::new_v4().simple()));
@@ -509,6 +518,21 @@ mod tests {
         assert!(prune_due(None, start, hour));
         assert!(!prune_due(Some(start), start + Duration::from_secs(3_599), hour));
         assert!(prune_due(Some(start), start + hour, hour));
+    }
+
+    #[test]
+    fn reusing_a_cached_jpeg_refreshes_its_mtime() {
+        let temp = tempfile::tempdir().unwrap();
+        touch(temp.path(), "photo-cached.jpg", 1_000);
+        let cached = temp.path().join("photo-cached.jpg");
+        let ok = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(convert_to_jpeg(Path::new("/nonexistent.heic"), &cached, None));
+        assert!(ok);
+        let modified = std::fs::metadata(&cached).unwrap().modified().unwrap();
+        assert!(SystemTime::now().duration_since(modified).unwrap() < Duration::from_secs(60));
+        assert_eq!(std::fs::read(&cached).unwrap(), b"x");
     }
 
     #[test]
