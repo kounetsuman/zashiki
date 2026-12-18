@@ -193,7 +193,7 @@ fn image_block<'a>(
     if !VIEWABLE_IMAGE_TYPES.contains(&media_type) {
         return None;
     }
-    let data = source.get("data").and_then(Value::as_str)?;
+    let data = source.get("data").and_then(Value::as_str).filter(|d| is_base64(d))?;
     Some(ImageBlock { tab, paste_number, tool_use_id, media_type, data })
 }
 
@@ -212,6 +212,30 @@ fn base64_digits(data: &str) -> impl Iterator<Item = u8> + '_ {
     data.bytes()
         .filter(|b| !b.is_ascii_whitespace())
         .take_while(|b| *b != b'=')
+}
+
+/// Whether `data` is standard base64: alphabet digits, then at most two `=`, whitespace anywhere.
+fn is_base64(data: &str) -> bool {
+    let mut bytes = data.bytes().filter(|b| !b.is_ascii_whitespace());
+    let mut digits = 0usize;
+    let mut padding = 0usize;
+    for byte in bytes.by_ref() {
+        if byte == b'=' {
+            padding = 1;
+            break;
+        }
+        if base64_value(byte).is_none() {
+            return false;
+        }
+        digits += 1;
+    }
+    for byte in bytes {
+        if byte != b'=' {
+            return false;
+        }
+        padding += 1;
+    }
+    digits % 4 != 1 && padding <= 2 && (padding == 0 || (digits + padding).is_multiple_of(4))
 }
 
 fn decoded_len(data: &str) -> u64 {
@@ -408,6 +432,22 @@ mod tests {
     }
 
     #[test]
+    fn an_image_whose_data_is_not_base64_is_left_out() {
+        let images = session_images(&jsonl(&[pasted(
+            "u1",
+            json!([1, 2, 3, 4]),
+            json!([
+                image("image/png", "iVBO*w0KGgo="),
+                image("image/png", "iVBORw0KGgo=x"),
+                image("image/png", "iVBORw0KG"),
+                image("image/png", PNG_SIGNATURE),
+            ]),
+        )]));
+        assert_eq!(summary(&images), vec![("u1:0", SessionImageTab::Pasted, Some(4), "user", None)]);
+        assert_eq!(images[0].byte_length, 8);
+    }
+
+    #[test]
     fn base64_decodes_with_and_without_padding() {
         assert_eq!(decode_base64(""), Some(vec![]));
         assert_eq!(decode_base64("YQ=="), Some(b"a".to_vec()));
@@ -416,5 +456,7 @@ mod tests {
         assert_eq!(decode_base64("YWJj\nZA"), Some(b"abcd".to_vec()));
         assert_eq!(decode_base64("Y*=="), None);
         assert_eq!(decoded_len("YWI="), 2);
+        assert!(is_base64("YQ==") && is_base64("YWJj\nZA") && is_base64(""));
+        assert!(!is_base64("Y*==") && !is_base64("YQ===") && !is_base64("YQ=a") && !is_base64("YWJjZ"));
     }
 }
