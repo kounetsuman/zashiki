@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use crate::git::ReadOnlyGit;
+use crate::git::{ReadOnlyGit, DIFF_MAX_BYTES, DIFF_MAX_LINES};
 use crate::protocol::{SessionCommit, SessionPullRequest};
 
 const BASH_TOOL: &str = "Bash";
@@ -399,6 +399,24 @@ fn simple_commands(command: &str) -> impl Iterator<Item = Vec<String>> + '_ {
         .filter_map(|part| shell_words(part.trim().trim_start_matches('(')))
 }
 
+const PATCH_CUT_NOTE: &str = "[The rest of this patch is not shown: it is too large.]";
+
+/// The patch kept to `DIFF_MAX_LINES` lines; when that or the byte cap (`cut`) shortened it, it ends
+/// after its last whole line with `PATCH_CUT_NOTE`.
+fn patch_within_limits(patch: &str, cut: bool) -> String {
+    let line_cut = patch
+        .match_indices('\n')
+        .nth(DIFF_MAX_LINES as usize - 1)
+        .map(|(index, _)| index + 1)
+        .filter(|&end| end < patch.len());
+    if line_cut.is_none() && !cut {
+        return patch.to_string();
+    }
+    let within = &patch[..line_cut.unwrap_or(patch.len())];
+    let whole_lines = &within[..within.rfind('\n').map_or(0, |index| index + 1)];
+    format!("{whole_lines}{PATCH_CUT_NOTE}\n")
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct CommitFacts {
     sha: String,
@@ -494,13 +512,14 @@ impl SessionCommitsCache {
     }
 
     /// `git show --stat --patch` of a commit `commits` lists, by its full sha; a merge shows what it
-    /// brought into its first parent.
+    /// brought into its first parent. A patch longer than a diff may be is cut at a line, with a note.
     pub async fn patch(&self, work: &RecordedGitWork, sha: &str) -> Option<String> {
         let resolved = self.resolve(work).await;
         let commit = resolved.iter().find(|commit| commit.facts.sha == sha)?;
         let git = ReadOnlyGit::open(&commit.dir).await?;
-        git.stdout_if_ok(&["show", "--stat", "--patch", "--diff-merges=first-parent", "--format=fuller", &commit.facts.sha, "--"])
-            .await
+        let args = ["show", "--stat", "--patch", "--diff-merges=first-parent", "--format=fuller", &commit.facts.sha, "--"];
+        let (bytes, cut) = git.stdout_up_to(&args, DIFF_MAX_BYTES).await?;
+        Some(patch_within_limits(&String::from_utf8_lossy(&bytes), cut))
     }
 
     async fn resolve(&self, work: &RecordedGitWork) -> Vec<ResolvedCommit> {
@@ -1276,6 +1295,33 @@ mod tests {
         assert!(patch.contains("+bee"));
         assert_eq!(cache.patch(&work, &other).await, None);
         assert_eq!(cache.patch(&work, &listed[..8]).await, None);
+    }
+
+    #[tokio::test]
+    async fn a_patch_larger_than_a_diff_may_be_is_cut_at_a_line_with_a_note() {
+        let tmp = tempfile::tempdir().unwrap();
+        init_repo(tmp.path());
+        let line = "x".repeat(1023);
+        let text = format!("{line}\n").repeat((DIFF_MAX_BYTES / 1024 + 10) as usize);
+        let sha = commit_file(tmp.path(), "big.txt", &text, "Add big");
+        let work = RecordedGitWork { commits: vec![recorded(&sha, &[tmp.path()])], ..Default::default() };
+        let patch = SessionCommitsCache::default().patch(&work, &sha).await.unwrap();
+        assert!(patch.len() as u64 <= DIFF_MAX_BYTES + PATCH_CUT_NOTE.len() as u64 + 1);
+        assert!(patch.contains("Add big"));
+        let mut lines = patch.lines().rev();
+        assert_eq!(lines.next(), Some(PATCH_CUT_NOTE));
+        assert_eq!(lines.next(), Some(format!("+{line}").as_str()));
+    }
+
+    #[test]
+    fn a_patch_with_too_many_lines_is_cut_with_a_note_and_a_short_one_is_kept_whole() {
+        let long = "+a\n".repeat(DIFF_MAX_LINES as usize + 5);
+        let cut = patch_within_limits(&long, false);
+        assert_eq!(cut.lines().count(), DIFF_MAX_LINES as usize + 1);
+        assert_eq!(cut.lines().last(), Some(PATCH_CUT_NOTE));
+        let exact = "+a\n".repeat(DIFF_MAX_LINES as usize);
+        assert_eq!(patch_within_limits(&exact, false), exact);
+        assert_eq!(patch_within_limits("+a\n+b", true), format!("+a\n{PATCH_CUT_NOTE}\n"));
     }
 
     #[tokio::test]

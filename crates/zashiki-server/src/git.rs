@@ -22,9 +22,9 @@ pub struct DiffPayload {
 }
 
 /// Upper bound on either side's blob size (bytes) before a diff is refused as too large.
-const DIFF_MAX_BYTES: u64 = 5 * 1024 * 1024;
+pub(crate) const DIFF_MAX_BYTES: u64 = 5 * 1024 * 1024;
 /// Upper bound on added+removed lines before a diff is refused as too large.
-const DIFF_MAX_LINES: u32 = 20_000;
+pub(crate) const DIFF_MAX_LINES: u32 = 20_000;
 
 // ---- git execution ----
 //
@@ -208,6 +208,25 @@ impl<'a> ReadOnlyGit<'a> {
             .status
             .success()
             .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+    }
+
+    /// The first `max_bytes` of a command's stdout and whether it wrote more, in which case it is
+    /// stopped there; `None` when it failed or could not start.
+    pub(crate) async fn stdout_up_to(&self, args: &[&str], max_bytes: u64) -> Option<(Vec<u8>, bool)> {
+        use tokio::io::AsyncReadExt;
+        let mut cmd = self.command(args);
+        cmd.stderr(Stdio::null()).kill_on_drop(true);
+        let mut child = cmd.spawn().ok()?;
+        let stdout = child.stdout.take()?;
+        let mut bytes = Vec::new();
+        stdout.take(max_bytes + 1).read_to_end(&mut bytes).await.ok()?;
+        if bytes.len() as u64 > max_bytes {
+            let _ = child.start_kill();
+            let _ = child.wait().await;
+            bytes.truncate(max_bytes as usize);
+            return Some((bytes, true));
+        }
+        child.wait().await.ok()?.success().then_some((bytes, false))
     }
 }
 
