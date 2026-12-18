@@ -7,10 +7,12 @@ import {
   cockpitTerminalLastActivityResponseSchema,
   cockpitTerminalTailResponseSchema,
   type PastedText,
+  type SessionCommitsResponse,
   type SessionEvent,
   type SessionImage,
   type SessionLink,
   type SessionTask,
+  sessionCommitsResponseSchema,
   sessionImagesResponseSchema,
   sessionLinksResponseSchema,
   sessionPastedTextsResponseSchema,
@@ -65,6 +67,19 @@ export interface CockpitTerminalsApi {
     cockpitTerminalId: string,
     signal?: AbortSignal,
   ): Promise<SessionTask[]>;
+  /** The commits the Claude Session made, in the order it made them, and the pull request it created.
+   * `details` adds the pull request's title as far as the server has looked it up. */
+  commits(
+    cockpitTerminalId: string,
+    signal?: AbortSignal,
+    options?: { details?: boolean },
+  ): Promise<SessionCommitsResponse>;
+  /** `git show --stat --patch` of one listed commit, by its full sha. */
+  commitPatch(
+    cockpitTerminalId: string,
+    sha: string,
+    signal?: AbortSignal,
+  ): Promise<string>;
   /** What the Claude Session did, oldest first, for the Session Stats View. */
   stats(
     cockpitTerminalId: string,
@@ -159,6 +174,22 @@ export function createCockpitTerminalsApi(
         await getJson(`/api/cockpit-terminals/tasks?${query}`, signal),
       );
       return body.tasks;
+    },
+    async commits(cockpitTerminalId, signal, options) {
+      const query = new URLSearchParams({ id: cockpitTerminalId });
+      if (options?.details === true) query.set("details", "1");
+      return sessionCommitsResponseSchema.parse(
+        await getJson(`/api/cockpit-terminals/commits?${query}`, signal),
+      );
+    },
+    async commitPatch(cockpitTerminalId, sha, signal) {
+      const query = new URLSearchParams({ id: cockpitTerminalId, sha });
+      const res = await fetchFn(
+        `${base}/api/cockpit-terminals/commit-patch?${query}`,
+        { headers: authHeaders(token), signal },
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return await res.text();
     },
     async stats(cockpitTerminalId, signal) {
       const query = new URLSearchParams({ id: cockpitTerminalId });

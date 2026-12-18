@@ -240,6 +240,76 @@ describe("createCockpitTerminalsApi.tasks", () => {
   });
 });
 
+describe("createCockpitTerminalsApi.commits", () => {
+  const body = {
+    commits: [
+      {
+        sha: "1a2b3c4d",
+        shortSha: "1a2b3c4",
+        subject: "Add a button",
+        branch: "main",
+        timestamp: 1,
+        added: 2,
+        removed: 1,
+        pushed: false,
+      },
+    ],
+    pullRequest: { number: 7, url: "https://github.com/o/r/pull/7" },
+  };
+
+  it("GETs the terminal's commits with the token header", async () => {
+    const fetchFn = vi.fn(async () => new Response(JSON.stringify(body)));
+    const api = createCockpitTerminalsApi(
+      "http://host",
+      "tok",
+      fetchFn as never,
+    );
+    expect(await api.commits("@1")).toEqual(body);
+    const [url, init] = fetchFn.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ];
+    expect(url).toBe("http://host/api/cockpit-terminals/commits?id=%401");
+    expect(init.headers).toEqual({ "x-zashiki-token": "tok" });
+  });
+
+  it("asks for the pull request's title only when details are wanted", async () => {
+    const fetchFn = vi.fn(async () => new Response(JSON.stringify(body)));
+    const api = createCockpitTerminalsApi("http://host", "t", fetchFn as never);
+    await api.commits("@1", undefined, { details: true });
+    const [url] = fetchFn.mock.calls[0] as unknown as [string];
+    expect(url).toBe(
+      "http://host/api/cockpit-terminals/commits?id=%401&details=1",
+    );
+  });
+});
+
+describe("createCockpitTerminalsApi.commitPatch", () => {
+  it("GETs one listed commit's patch as text", async () => {
+    const fetchFn = vi.fn(async () => new Response("diff --git a/x b/x"));
+    const api = createCockpitTerminalsApi(
+      "http://host",
+      "tok",
+      fetchFn as never,
+    );
+    expect(await api.commitPatch("@1", "1a2b3c4d")).toBe("diff --git a/x b/x");
+    const [url, init] = fetchFn.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ];
+    expect(url).toBe(
+      "http://host/api/cockpit-terminals/commit-patch?id=%401&sha=1a2b3c4d",
+    );
+    expect(init.headers).toEqual({ "x-zashiki-token": "tok" });
+  });
+
+  it("rejects a commit the server does not list", async () => {
+    const fetchFn = vi.fn(async () => new Response("{}", { status: 404 }));
+    const api = createCockpitTerminalsApi("http://host", "t", fetchFn as never);
+    await expect(api.commitPatch("@1", "1a2b3c4d")).rejects.toThrow("HTTP 404");
+  });
+});
+
 describe("createCockpitTerminalsApi.backgroundTasks", () => {
   it("GETs every terminal's background tasks with the token header", async () => {
     const task = {
