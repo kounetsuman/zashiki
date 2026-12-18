@@ -48,18 +48,12 @@ export interface PhotoShelfOptions {
 export function isPhotoPasteShortcut(
   e: Pick<
     KeyboardEvent,
-    | "key"
-    | "code"
-    | "metaKey"
-    | "ctrlKey"
-    | "altKey"
-    | "shiftKey"
-    | "isComposing"
+    "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey" | "isComposing"
   >,
 ): boolean {
   return (
     !e.isComposing &&
-    (e.key === "v" || e.key === "V" || e.code === "KeyV") &&
+    (e.key === "v" || e.key === "V") &&
     e.metaKey &&
     e.shiftKey &&
     !e.ctrlKey &&

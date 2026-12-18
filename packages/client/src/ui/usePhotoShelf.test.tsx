@@ -220,6 +220,8 @@ describe("isPhotoPasteShortcut", () => {
   });
   it("is Cmd+Shift+V only", () => {
     expect(isPhotoPasteShortcut(key({}))).toBe(true);
+    expect(isPhotoPasteShortcut(key({ key: "V" }))).toBe(true);
+    expect(isPhotoPasteShortcut(key({ key: "π", code: "KeyV" }))).toBe(false);
     expect(isPhotoPasteShortcut(key({ shiftKey: false }))).toBe(false);
     expect(isPhotoPasteShortcut(key({ altKey: true }))).toBe(false);
     expect(isPhotoPasteShortcut(key({ ctrlKey: true }))).toBe(false);
