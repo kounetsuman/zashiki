@@ -140,3 +140,25 @@ export function photoPasteInput(paths: readonly string[]): string | null {
   if (paths.some(hasControlChar)) return null;
   return `\x1b[200~${paths.map(escapePastedPath).join(" ")}\x1b[201~`;
 }
+
+function baseName(path: string): string {
+  return (path.split("/").pop() ?? "").normalize("NFC");
+}
+
+/**
+ * The paths of a drop, in the order they were dragged: the paths last dragged on the Mac, when their
+ * file names are exactly the dropped files' names. Null when they differ, since then the paths belong
+ * to another drag.
+ */
+export function droppedFilePaths(
+  droppedNames: readonly string[],
+  draggedPaths: readonly string[],
+): string[] | null {
+  if (droppedNames.length === 0) return null;
+  const dropped = droppedNames.map((n) => n.normalize("NFC")).sort();
+  const dragged = draggedPaths.map(baseName).sort();
+  const same =
+    dropped.length === dragged.length &&
+    dropped.every((name, i) => name === dragged[i]);
+  return same ? [...draggedPaths] : null;
+}

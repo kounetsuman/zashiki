@@ -210,6 +210,25 @@ export function sessionImageFailureNotice(
   };
 }
 
+/** Files dropped on a terminal could not be pasted into its prompt. */
+export function droppedFilesFailureNotice(
+  error: unknown,
+  t: Translate,
+): FailureNotice {
+  return {
+    key: "dropped-files",
+    notice: {
+      level: "error",
+      title: t("failureNotice.droppedFilesTitle"),
+      body: adviceWithDetail(
+        t("failureNotice.droppedFilesAdvice"),
+        errorDetail(error),
+        t,
+      ),
+    },
+  };
+}
+
 /** A text of the pasted texts popover could not be fetched to copy it or open it in the Viewer. */
 export function pastedTextFailureNotice(
   error: unknown,

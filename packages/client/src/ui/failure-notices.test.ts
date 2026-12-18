@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   commitPatchFailureNotice,
+  droppedFilesFailureNotice,
   fsFailureNotice,
   InvalidFileNameError,
   openedFilesListenFailureNotice,
@@ -250,6 +251,21 @@ describe("commitPatchFailureNotice", () => {
         title: "failureNotice.commitPatchTitle",
         body: `failureNotice.commitPatchAdvice ${t("failureNotice.detail", {
           detail: "HTTP 404",
+        })}`,
+      },
+    });
+  });
+});
+
+describe("droppedFilesFailureNotice", () => {
+  it("says the dropped files could not be pasted, with the error as detail", () => {
+    expect(droppedFilesFailureNotice(new Error("HTTP 400"), t)).toEqual({
+      key: "dropped-files",
+      notice: {
+        level: "error",
+        title: "failureNotice.droppedFilesTitle",
+        body: `failureNotice.droppedFilesAdvice ${t("failureNotice.detail", {
+          detail: "HTTP 400",
         })}`,
       },
     });

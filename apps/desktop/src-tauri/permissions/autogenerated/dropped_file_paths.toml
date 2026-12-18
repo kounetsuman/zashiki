@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-dropped-file-paths"
+description = "Enables the dropped_file_paths command without any pre-configured scope."
+commands.allow = ["dropped_file_paths"]
+
+[[permission]]
+identifier = "deny-dropped-file-paths"
+description = "Denies the dropped_file_paths command without any pre-configured scope."
+commands.deny = ["dropped_file_paths"]

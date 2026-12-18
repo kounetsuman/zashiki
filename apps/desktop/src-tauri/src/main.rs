@@ -2,6 +2,7 @@
 
 // Compiled everywhere, wired up only on macOS: CI checks and tests this crate on Linux, and the
 // test that pins the menu's event names to the page has to run there too.
+mod dropped_paths;
 mod ipc_capability;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod menu;
@@ -324,6 +325,13 @@ async fn read_picked_media(
     .ok_or_else(|| "readFailed".to_string())
 }
 
+/// The paths of the files last dragged on this Mac, in the order they were dragged (see
+/// `dropped_paths`). The page matches them against the files of its drop before using them.
+#[tauri::command]
+fn dropped_file_paths() -> Vec<String> {
+    dropped_paths::last_dragged_paths()
+}
+
 /// Reply channels the quit thread hands to the WebView. The quit gesture runs off the main thread
 /// and asks the WebView two things (Is the Memo dirty? Did the save finish?), each tagged with a
 /// request number the WebView echoes back.
@@ -462,7 +470,8 @@ fn main() {
             close_popout,
             list_popouts,
             take_opened_files,
-            read_picked_media
+            read_picked_media,
+            dropped_file_paths
         ])
         .on_window_event(move |window, event| {
             // Closing a pop-out only puts its terminal back; the quit guard is the main window's.

@@ -80,6 +80,8 @@ export const HELP_TOPIC_SOURCES: Readonly<Record<string, readonly string[]>> = {
     "ui/usePhotoShelf.ts",
     "lib/photo-shelf-handled.ts",
     "api/photos.ts",
+    "ui/useTerminalFileDrop.ts",
+    "lib/dragged-paths.ts",
   ],
   viewer: [
     "viewer/",

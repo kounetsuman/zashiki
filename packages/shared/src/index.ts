@@ -161,6 +161,7 @@ export { stripTrailingSlashes } from "./path-slash.js";
 export {
   clearPhotoSelection,
   DEFAULT_PHOTO_FOLDER,
+  droppedFilePaths,
   EMPTY_PHOTO_SHELF_SELECTION,
   escapePastedPath,
   handledPhotoNames,

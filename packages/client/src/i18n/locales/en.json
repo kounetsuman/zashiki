@@ -164,6 +164,8 @@
     "openedFilesListenAdvice": "Files opened with Zashiki from Finder (Open With) won't appear. Restart Zashiki to fix this.",
     "updateTitle": "Update failed",
     "updateAdvice": "Try again later. If it keeps failing, download the latest version from the releases page.",
+    "droppedFilesTitle": "Couldn't paste the dropped files",
+    "droppedFilesAdvice": "Drop them on the terminal again.",
     "sessionImageTitle": "Couldn't open the image",
     "sessionImageAdvice": "It may no longer be in the conversation. Try again.",
     "commitPatchTitle": "Couldn't read the commit",

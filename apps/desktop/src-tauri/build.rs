@@ -22,6 +22,7 @@ fn main() {
             "list_popouts",
             "take_opened_files",
             "read_picked_media",
+            "dropped_file_paths",
         ]),
     ))
     .expect("failed to run tauri-build");

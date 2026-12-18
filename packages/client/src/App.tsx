@@ -64,6 +64,7 @@ import {
   resolveTitle,
   saveConversationTitles,
 } from "./lib/conversation-title.js";
+import { draggedPathsReader } from "./lib/dragged-paths.js";
 import {
   loadFirstRunWizardSeen,
   saveFirstRunWizardSeen,
@@ -122,6 +123,7 @@ import { ErrorDialog } from "./ui/ErrorDialog.js";
 import { FirstRunSetupWizard } from "./ui/FirstRunSetupWizard.js";
 import {
   commitPatchFailureNotice,
+  droppedFilesFailureNotice,
   type FailureNotice,
   type FsOperation,
   fsFailureNotice,
@@ -187,6 +189,7 @@ import { useSessionStats } from "./ui/useSessionStats.js";
 import { useSessionStatsOpen } from "./ui/useSessionStatsOpen.js";
 import { useSessionTasks } from "./ui/useSessionTasks.js";
 import { useStallRules } from "./ui/useStallRules.js";
+import { useTerminalFileDrop } from "./ui/useTerminalFileDrop.js";
 import { useTerminalFontSize } from "./ui/useTerminalFontSize.js";
 import { useUsageLimitWarning } from "./ui/useUsageLimitWarning.js";
 import { useViewer } from "./ui/useViewer.js";
@@ -612,12 +615,13 @@ export function App({
     },
     [session],
   );
+  const pasteTarget =
+    activeSess !== null && !poppedOut.ids.has(activeSess) ? activeSess : null;
   const photoShelf = usePhotoShelf({
     control,
     api: photosApi,
     storage: viewStorage,
-    target:
-      activeSess !== null && !poppedOut.ids.has(activeSess) ? activeSess : null,
+    target: pasteTarget,
     write: writeToShownTerminal,
     onPasted: focusSelectedTerminal,
   });
@@ -902,6 +906,19 @@ export function App({
     showUnreadableFile,
     fileSizeLimits.maxBytes,
   );
+  const draggedPaths = useMemo(() => draggedPathsReader(), []);
+  const showDroppedFilesFailed = useCallback(
+    (error: unknown): void => showFailure(droppedFilesFailureNotice(error, t)),
+    [showFailure, t],
+  );
+  const dropOnTerminal = useTerminalFileDrop({
+    api: photosApi,
+    target: pasteTarget,
+    draggedPaths,
+    write: writeToShownTerminal,
+    onPasted: focusSelectedTerminal,
+    onFailed: showDroppedFilesFailed,
+  });
 
   // Files from Cmd+O and from macOS (open -a, Open With) open read-only in the viewer, media as media.
   const openPicked = useCallback(
@@ -1672,7 +1689,8 @@ export function App({
               }
             />
             <div className="tab-view">
-              <div className="terminal-slot">
+              {/* biome-ignore lint/a11y/noStaticElementInteractions: receives files dropped on the terminal, not an interactive widget */}
+              <div className="terminal-slot" onDrop={dropOnTerminal}>
                 <ErrorBoundary
                   fallback={(error, reset) => (
                     <div className="terminal-error" role="alert">
