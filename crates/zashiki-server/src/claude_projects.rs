@@ -16,7 +16,8 @@ use crate::jsonl::{
     background_task_id, claude_project_dir_name, subagent_tokens, SessionUsageData,
     SessionUsageScan, SubagentTokens, TitleScan, user_prompt_ms, TranscriptTitle,
 };
-use crate::protocol::{ConversationItem, SessionEvent, SessionLink};
+use crate::protocol::{ConversationItem, SessionEvent, SessionImage, SessionLink};
+use crate::session_images::{session_image_bytes, session_images};
 use crate::session_links::session_links;
 use crate::session_stats::session_events;
 use crate::status_poller::Slices;
@@ -141,6 +142,7 @@ pub struct ClaudeProjectsAdapter {
     usage_scans: LineScans<SessionUsageScan>,
     task_id_scans: LineScans<HashSet<String>>,
     link_cache: TranscriptCache<Vec<SessionLink>>,
+    image_cache: TranscriptCache<Vec<SessionImage>>,
     stats_cache: TranscriptCache<Vec<SessionEvent>>,
     conversation_cache: TranscriptCache<Arc<Vec<ConversationItem>>>,
 }
@@ -176,6 +178,7 @@ impl ClaudeProjectsAdapter {
             usage_scans: LineScans::default(),
             task_id_scans: LineScans::default(),
             link_cache: TranscriptCache::default(),
+            image_cache: TranscriptCache::default(),
             stats_cache: TranscriptCache::default(),
             conversation_cache: Arc::new(Mutex::new(TranscriptCacheEntries::holding(CONVERSATION_CACHE_CAPACITY))),
             max_slice_bytes: DEFAULT_MAX_SLICE_BYTES,
@@ -266,6 +269,30 @@ impl ClaudeProjectsAdapter {
         tokio::task::spawn_blocking(move || read_cached_sync(&path, &cache, session_links))
             .await
             .unwrap_or_default()
+    }
+
+    /// The images in the session transcript, without their bytes (empty when it is missing or
+    /// unreadable), cached like `session_links`.
+    pub async fn session_images(&self, cwd: &str, sid: &str) -> Vec<SessionImage> {
+        let path = self.transcript_path(cwd, sid);
+        let cache = Arc::clone(&self.image_cache);
+        tokio::task::spawn_blocking(move || read_cached_sync(&path, &cache, session_images))
+            .await
+            .unwrap_or_default()
+    }
+
+    /// The media type and bytes of one image listed by `session_images`. The transcript is read again
+    /// for each image rather than holding every image's bytes.
+    pub async fn session_image(&self, cwd: &str, sid: &str, key: &str) -> Option<(String, Vec<u8>)> {
+        let path = self.transcript_path(cwd, sid);
+        let key = key.to_string();
+        tokio::task::spawn_blocking(move || {
+            let bytes = fs::read(path).ok()?;
+            session_image_bytes(&String::from_utf8_lossy(&bytes), &key)
+        })
+        .await
+        .ok()
+        .flatten()
     }
 
     /// Every background task launched in the transcript, with its end once noticed. Reads only what was
@@ -1087,6 +1114,35 @@ mod tests {
         assert_eq!(link_urls(&links), vec!["https://example.com/ok"]);
     }
 
+    fn pasted_image_line(uuid: &str) -> String {
+        format!(
+            "{{\"type\":\"user\",\"uuid\":\"{uuid}\",\"imagePasteIds\":[1],\"message\":{{\"content\":[{{\"type\":\"image\",\"source\":{{\"type\":\"base64\",\"media_type\":\"image/png\",\"data\":\"iVBORw0KGgo=\"}}}}]}}}}\n"
+        )
+    }
+
+    #[tokio::test]
+    async fn session_images_read_the_main_transcript_only_and_serve_its_bytes() {
+        let tmp = tempfile::tempdir().unwrap();
+        write_jsonl(tmp.path(), SID, &pasted_image_line("u-main"), BASE_SEC);
+        write_subagent_content(tmp.path(), SID, "agent-a1.jsonl", &pasted_image_line("u-agent"));
+        let adapter = ClaudeProjectsAdapter::new(tmp.path().to_path_buf());
+        let keys: Vec<String> = adapter.session_images(CWD, SID).await.into_iter().map(|i| i.key).collect();
+        assert_eq!(keys, vec!["u-main:0"]);
+        assert_eq!(
+            adapter.session_image(CWD, SID, "u-main:0").await,
+            Some(("image/png".to_string(), b"\x89PNG\r\n\x1a\n".to_vec()))
+        );
+        assert_eq!(adapter.session_image(CWD, SID, "u-agent:0").await, None);
+    }
+
+    #[tokio::test]
+    async fn session_images_of_a_missing_transcript_are_empty() {
+        let tmp = tempfile::tempdir().unwrap();
+        let adapter = ClaudeProjectsAdapter::new(tmp.path().to_path_buf());
+        assert!(adapter.session_images(CWD, SID).await.is_empty());
+        assert_eq!(adapter.session_image(CWD, SID, "u:0").await, None);
+    }
+
     fn read_line(path: &str) -> String {
         format!(
             "{{\"type\":\"assistant\",\"message\":{{\"content\":[{{\"type\":\"tool_use\",\"id\":\"t\",\"name\":\"Read\",\"input\":{{\"file_path\":\"{path}\"}}}}]}}}}\n"
@@ -1563,6 +1619,7 @@ mod tests {
             usage_scans: LineScans::default(),
             task_id_scans: LineScans::default(),
             link_cache: TranscriptCache::default(),
+            image_cache: TranscriptCache::default(),
             stats_cache: TranscriptCache::default(),
             conversation_cache: TranscriptCache::default(),
             max_slice_bytes: 64 * 1024,
