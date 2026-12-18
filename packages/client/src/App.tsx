@@ -53,7 +53,7 @@ import { diffSide } from "./diff/diff-model.js";
 import type { Locale } from "./i18n/detect.js";
 import i18n from "./i18n/index.js";
 import { nameActivitySessions } from "./lib/activity-sessions.js";
-import { writeClipboardTextLater } from "./lib/clipboard-later.js";
+import { copyTextLater } from "./lib/clipboard-later.js";
 import {
   commitTitle,
   effectiveCustomTitle,
@@ -125,6 +125,7 @@ import {
   openedFilesListenFailureNotice,
   openFilesFailureNotice,
   openInEditorFailureNotice,
+  pastedTextCopyFailureNotice,
   pastedTextFailureNotice,
   sessionImageFailureNotice,
   unreadableFileNotice,
@@ -951,10 +952,10 @@ export function App({
         showFailure(pastedTextFailureNotice(error, t)),
       );
       if (navigator.clipboard === undefined) return;
-      writeClipboardTextLater(text, navigator.clipboard).then(
-        () => flashCopyToast(t("toast.copied")),
-        () => undefined,
-      );
+      void copyTextLater(text, navigator.clipboard, {
+        copied: () => flashCopyToast(t("toast.copied")),
+        failed: (error) => showFailure(pastedTextCopyFailureNotice(error, t)),
+      });
     },
     [cockpitTerminalsApi, activeSess, showFailure, flashCopyToast, t],
   );

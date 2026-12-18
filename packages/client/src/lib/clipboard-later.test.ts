@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { writeClipboardTextLater } from "./clipboard-later.js";
+import { copyTextLater, writeClipboardTextLater } from "./clipboard-later.js";
 
 class FakeItem {
   constructor(readonly items: Record<string, Promise<Blob>>) {}
@@ -49,5 +49,79 @@ describe("writeClipboardTextLater", () => {
       ),
     ).rejects.toThrow("HTTP 404");
     expect(writeText).not.toHaveBeenCalled();
+  });
+
+  it("writes the text once it arrives when the ClipboardItem write is refused", async () => {
+    const write = vi.fn(async () => {
+      throw new Error("NotAllowedError");
+    });
+    const writeText = vi.fn(async () => undefined);
+    await writeClipboardTextLater(
+      Promise.resolve("pasted"),
+      { write, writeText },
+      FakeItem as never,
+    );
+    expect(write).toHaveBeenCalledOnce();
+    expect(writeText).toHaveBeenCalledWith("pasted");
+  });
+
+  it("fails when both writes are refused", async () => {
+    const write = vi.fn(async () => {
+      throw new Error("NotAllowedError");
+    });
+    const writeText = vi.fn(async () => {
+      throw new Error("denied");
+    });
+    await expect(
+      writeClipboardTextLater(
+        Promise.resolve("pasted"),
+        { write, writeText },
+        FakeItem as never,
+      ),
+    ).rejects.toThrow("denied");
+  });
+});
+
+describe("copyTextLater", () => {
+  const refused = async (): Promise<void> => {
+    throw new Error("denied");
+  };
+
+  it("reports the copy when the clipboard takes the text", async () => {
+    const outcome = { copied: vi.fn(), failed: vi.fn() };
+    await copyTextLater(
+      Promise.resolve("pasted"),
+      { write: refused, writeText: vi.fn(async () => undefined) },
+      outcome,
+      FakeItem as never,
+    );
+    expect(outcome.copied).toHaveBeenCalledOnce();
+    expect(outcome.failed).not.toHaveBeenCalled();
+  });
+
+  it("reports a failure when the text arrived but the clipboard refused it", async () => {
+    const outcome = { copied: vi.fn(), failed: vi.fn() };
+    await copyTextLater(
+      Promise.resolve("pasted"),
+      { write: refused, writeText: refused },
+      outcome,
+      FakeItem as never,
+    );
+    expect(outcome.failed).toHaveBeenCalledWith(new Error("denied"));
+    expect(outcome.copied).not.toHaveBeenCalled();
+  });
+
+  it("leaves a failed fetch to whoever fetched the text", async () => {
+    const outcome = { copied: vi.fn(), failed: vi.fn() };
+    const text = Promise.reject(new Error("HTTP 404"));
+    text.catch(() => undefined);
+    await copyTextLater(
+      text,
+      { write: refused, writeText: refused },
+      outcome,
+      FakeItem as never,
+    );
+    expect(outcome.failed).not.toHaveBeenCalled();
+    expect(outcome.copied).not.toHaveBeenCalled();
   });
 });
