@@ -296,6 +296,33 @@ describe("usePhotoShelf", () => {
     expect(hook.result.current.selection.selected).toEqual(["new.png"]);
   });
 
+  it("a paste still pending when a terminal switch closes a hand-opened bar does not mark the next bar failed", async () => {
+    const { control, hook, api, write } = setup({ "~/Downloads": 300 });
+    let release: (paths: string[]) => void = () => undefined;
+    vi.mocked(api.prepare).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    control.photos([second, first, old]);
+    pressPasteKey();
+    act(() => hook.result.current.toggle("old.png"));
+    act(() => hook.result.current.paste());
+    hook.rerender({ target: "t2" });
+    await act(async () => release(["/tmp/old.png"]));
+    await waitFor(() => expect(hook.result.current.pasting).toBe(false));
+    expect(write).not.toHaveBeenCalled();
+    const fresh: PhotoEntry = {
+      name: "new.png",
+      arrivedMs: 400,
+      arrived: true,
+    };
+    control.photos([fresh, second, first, old]);
+    expect(hook.result.current.shown).toBe(true);
+    expect(hook.result.current.failed).toBe(false);
+  });
+
   it("a bar opened by hand closes when another terminal is shown", () => {
     const { control, hook } = setup({ "~/Downloads": 300 });
     control.photos([second, first, old]);

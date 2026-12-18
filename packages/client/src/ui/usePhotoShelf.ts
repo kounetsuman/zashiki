@@ -213,6 +213,7 @@ export function usePhotoShelf({
     const names = handledPhotoNames(photos, handledNames);
     const forFolder = folder;
     const pasteInto = target;
+    const closesAtStart = closes.current;
     setPasting(true);
     setFailed(false);
     api
@@ -225,7 +226,9 @@ export function usePhotoShelf({
         markHandled(forFolder, mark, names);
         onPasted?.();
       })
-      .catch(() => setFailed(true))
+      .catch(() => {
+        if (closes.current === closesAtStart) setFailed(true);
+      })
       .finally(() => setPasting(false));
   }, [
     api,
