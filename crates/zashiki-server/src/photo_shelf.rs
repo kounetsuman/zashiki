@@ -15,8 +15,9 @@ use crate::control_hub::ControlHub;
 pub const DEFAULT_PHOTO_FOLDER: &str = "~/Downloads";
 pub const PHOTO_SHELF_SIZE: usize = 10;
 pub const PHOTOS_POLL: Duration = Duration::from_secs(1);
-/// Converted photos and thumbnails older than this are removed when the watch starts.
+/// Converted photos and thumbnails older than this are removed.
 const KEEP_CONVERTED_FOR: Duration = Duration::from_secs(24 * 60 * 60);
+const PRUNE_EVERY: Duration = Duration::from_secs(60 * 60);
 const THUMBNAIL_PX: &str = "160";
 #[cfg(target_os = "macos")]
 const SIPS_TIMEOUT: Duration = Duration::from_secs(20);
@@ -186,6 +187,11 @@ fn ensure_temp_folder(temp: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Whether the temporary folder is due for a prune: never pruned yet, or `every` has passed.
+fn prune_due(last: Option<std::time::Instant>, now: std::time::Instant, every: Duration) -> bool {
+    last.is_none_or(|last| now.duration_since(last) >= every)
+}
+
 /// Removes converted photos and thumbnails older than `keep` (by mtime).
 pub fn prune_temp_folder(temp: &Path, keep: Duration, now: SystemTime) {
     let Ok(entries) = std::fs::read_dir(temp) else {
@@ -293,16 +299,20 @@ pub async fn prepare(dir: &Path, names: &[String], temp: &Path) -> Result<Vec<Pa
 /// when the folder or its listing changed.
 pub fn spawn_photos_watch(hub: Arc<ControlHub>, poll: Duration) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
-        let temp = temp_folder();
-        let _ = tokio::task::spawn_blocking(move || {
-            prune_temp_folder(&temp, KEEP_CONVERTED_FOR, SystemTime::now())
-        })
-        .await;
+        let mut last_prune = None;
         let mut interval = tokio::time::interval(poll);
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut arrivals = ArrivalTracker::default();
         loop {
             interval.tick().await;
+            let now = std::time::Instant::now();
+            if prune_due(last_prune, now, PRUNE_EVERY) {
+                last_prune = Some(now);
+                let _ = tokio::task::spawn_blocking(|| {
+                    prune_temp_folder(&temp_folder(), KEEP_CONVERTED_FOR, SystemTime::now())
+                })
+                .await;
+            }
             let folder = hub.photo_folder();
             let dir = resolve_folder(&folder, &home_dir());
             let Ok(scan) = tokio::task::spawn_blocking(move || scan_photos(&dir)).await else {
@@ -490,6 +500,15 @@ mod tests {
             prepare(dir.path(), &["a.png".into(), "../a.png".into()], temp.path()).await,
             Err(PrepareError::NotListed("../a.png".into()))
         );
+    }
+
+    #[test]
+    fn prunes_at_start_and_then_once_every_period() {
+        let start = std::time::Instant::now();
+        let hour = Duration::from_secs(3_600);
+        assert!(prune_due(None, start, hour));
+        assert!(!prune_due(Some(start), start + Duration::from_secs(3_599), hour));
+        assert!(prune_due(Some(start), start + hour, hour));
     }
 
     #[test]
