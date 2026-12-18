@@ -10,6 +10,13 @@ The main area shows the terminal (Claude's output) and conversation header for t
 - Scrolling with the wheel moves through the terminal's own scrollback (kept large enough to reach the first prompt). If the session started before what the terminal holds, **Show the earlier conversation** appears at the top.
 - `Shift+Enter` sends a newline (a plain Enter is sent to Claude).
 
+## Session footer
+
+- The footer under the terminal shows the model, tokens, and elapsed time of the session.
+- The **link** button lists the URLs that came up in the conversation, by tab.
+- The **image** button lists the session's images as thumbnails, with the number of images on the button. **Pasted** holds the images you pasted (captioned `#N` and the time); **Seen by AI** holds the images that came back to Claude from a tool, such as a file it read or a screenshot it took (captioned with the file or tool name). Click a thumbnail to open the image full size in the Viewer.
+- Only one of these popovers is open at a time. `Escape` or the close button closes it and returns focus to the terminal.
+
 ## Conversation header
 
 - Click the title to edit it in place. `Enter` confirms, `Escape` cancels, and clicking away confirms it (an Enter that confirms a conversion does not confirm the edit).
