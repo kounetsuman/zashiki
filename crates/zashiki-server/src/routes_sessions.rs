@@ -9,7 +9,7 @@ use crate::control_hub::ClaudeSessionSource;
 use crate::lsof::LsofAdapter;
 use crate::protocol::{
     BackgroundTask, BackgroundTaskPhase, BackgroundTasksResponse, CockpitTerminalHistoryResponse, CockpitTerminalLastActivity, CockpitTerminalLastActivityResponse, CockpitTerminalTailResponse,
-    SessionImagesResponse, SessionLinksResponse, SessionPastedTextsResponse, SessionStatsResponse, SessionTasksResponse,
+    SessionCommitsResponse, SessionImagesResponse, SessionLinksResponse, SessionPastedTextsResponse, SessionStatsResponse, SessionTasksResponse,
 };
 use crate::session_persist;
 use crate::user_activity::last_user_activity_ms;
@@ -343,6 +343,87 @@ pub(crate) async fn cockpit_terminal_tasks(
     Json(SessionTasksResponse { tasks }).into_response()
 }
 
+#[derive(Deserialize)]
+pub(crate) struct CommitsQuery {
+    id: String,
+    details: Option<String>,
+}
+
+/// `GET /api/cockpit-terminals/commits?id=[&details=1]`. The commits the Claude Session running in a
+/// Cockpit Terminal made that its repositories still have, and the pull request it created (empty
+/// until one is detected). `details=1` adds the pull request's title as far as GitHub has been asked,
+/// and starts asking, without waiting.
+pub(crate) async fn cockpit_terminal_commits(
+    State(state): State<AppState>,
+    Query(query): Query<CommitsQuery>,
+) -> Response {
+    let Some(control) = state.control.as_ref() else {
+        return json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "session services not available",
+        );
+    };
+    if control.sessions.get(&query.id).await.is_none() {
+        return json_error(StatusCode::NOT_FOUND, "no such cockpit terminal");
+    }
+    let Some((cwd, sid)) = control.hub.claude_session_of(&query.id) else {
+        return Json(SessionCommitsResponse { commits: Vec::new(), pull_request: None }).into_response();
+    };
+    let work = control.projects.session_git_work(&cwd, &sid).await;
+    let github = (query.details.as_deref() == Some("1")).then_some(control.github_details.as_ref());
+    Json(SessionCommitsResponse {
+        commits: control.session_commits.commits(&work).await,
+        pull_request: crate::session_commits::pull_request(&work, github),
+    })
+    .into_response()
+}
+
+#[derive(Deserialize)]
+pub(crate) struct CommitPatchQuery {
+    id: String,
+    sha: String,
+}
+
+/// `GET /api/cockpit-terminals/commit-patch?id=&sha=`: `git show --stat --patch` of one commit the
+/// commits response listed, by its full sha, as plain text that is never sniffed into something else.
+pub(crate) async fn cockpit_terminal_commit_patch(
+    State(state): State<AppState>,
+    Query(query): Query<CommitPatchQuery>,
+) -> Response {
+    let Some(control) = state.control.as_ref() else {
+        return json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "session services not available",
+        );
+    };
+    let patch = match control.hub.claude_session_of(&query.id) {
+        Some((cwd, sid))
+            if crate::session_commits::is_sha(&query.sha)
+                && control.sessions.get(&query.id).await.is_some() =>
+        {
+            let work = control.projects.session_git_work(&cwd, &sid).await;
+            control.session_commits.patch(&work, &query.sha).await
+        }
+        _ => None,
+    };
+    let mut res = match patch {
+        Some(patch) => {
+            let mut res = patch.into_response();
+            res.headers_mut().insert(
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("text/plain; charset=utf-8"),
+            );
+            res
+        }
+        None => json_error(StatusCode::NOT_FOUND, "no such commit"),
+    };
+    res.headers_mut().insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    res
+}
+
 /// `GET /api/cockpit-terminals/stats?id=`. What the Claude Session running in a Cockpit Terminal did,
 /// as events oldest first (empty until one is detected).
 pub(crate) async fn cockpit_terminal_stats(
@@ -580,6 +661,7 @@ mod sessions_persist_rest_tests {
             projects: Arc::new(crate::claude_projects::ClaudeProjectsAdapter::new(projects_root)),
             github_details: Arc::default(),
             page_details: Arc::default(),
+            session_commits: Arc::default(),
             heartbeat: crate::control::HEARTBEAT_INTERVAL,
             notify_mode: crate::hooks::NotifyMode::Web,
             notify_history: true,
@@ -1321,6 +1403,110 @@ mod sessions_persist_rest_tests {
         let dir = tempfile::tempdir().unwrap();
         let sessions = Arc::new(SessionRegistry::new());
         let (s, _b) = send(app(dir.path(), sessions), "GET", "/api/cockpit-terminals/tasks?id=missing", "").await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
+    }
+
+    /// A repository with one commit, and the transcript lines that recorded it and created a pull request.
+    fn committed_repo(repo: &std::path::Path) -> (String, String) {
+        crate::git::tests::init_repo(repo);
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(repo)
+            .args(["log", "-1", "--format=%H%x00%h"])
+            .output()
+            .unwrap();
+        let text = String::from_utf8(out.stdout).unwrap();
+        let (sha, short) = text.trim().split_once('\0').unwrap();
+        let lines = [
+            serde_json::json!({"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "id": "b1", "name": "Bash", "input": {"command": "git commit -m init"}}]}}),
+            serde_json::json!({"type": "user", "cwd": repo, "message": {"content": [{"type": "tool_result", "tool_use_id": "b1", "content": "ok"}]},
+                "toolUseResult": {"stdout": "", "gitOperation": {"commit": {"sha": &sha[..9], "kind": "committed", "branch": "main"}}}}),
+            serde_json::json!({"type": "user", "cwd": repo, "message": {"content": [{"type": "tool_result", "tool_use_id": "b2", "content": "ok"}]},
+                "toolUseResult": {"stdout": "", "gitOperation": {"pr": {"number": 7, "url": "https://github.com/o/r/pull/7", "action": "created"}}}}),
+        ];
+        let jsonl = lines.iter().map(|l| l.to_string()).collect::<Vec<_>>().join("\n");
+        (format!("{sha}|{short}"), jsonl)
+    }
+
+    #[tokio::test]
+    async fn commits_list_the_claude_sessions_commits_in_wire_shape() {
+        let dir = tempfile::tempdir().unwrap();
+        let projects = tempfile::tempdir().unwrap();
+        let repo = tempfile::tempdir().unwrap();
+        let (shas, jsonl) = committed_repo(repo.path());
+        let (sha, short) = shas.split_once('|').unwrap();
+        write_links_transcript(projects.path(), &jsonl);
+        let sessions = sessions_running("sleep 5").await;
+        let app = links_app(dir.path(), sessions.clone(), snapshot_with_claude("t1", Some(LINKS_SID)), projects.path());
+        let (s, b) = send(app, "GET", "/api/cockpit-terminals/commits?id=t1", "").await;
+        assert_eq!(s, StatusCode::OK);
+        let mut body: serde_json::Value = serde_json::from_str(&b).unwrap();
+        assert!(body["commits"][0]["timestamp"].as_u64().unwrap() > 0);
+        body["commits"][0]["timestamp"] = serde_json::json!(0);
+        assert_eq!(
+            body,
+            serde_json::json!({
+                "commits": [{"sha": sha, "shortSha": short, "subject": "init", "branch": "main",
+                    "timestamp": 0, "added": 1, "removed": 0, "pushed": false}],
+                "pullRequest": {"number": 7, "url": "https://github.com/o/r/pull/7"},
+            })
+        );
+        sessions.shutdown_all().await;
+    }
+
+    #[tokio::test]
+    async fn commit_patch_serves_only_a_listed_commit_as_plain_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let projects = tempfile::tempdir().unwrap();
+        let repo = tempfile::tempdir().unwrap();
+        let (shas, jsonl) = committed_repo(repo.path());
+        let (sha, short) = shas.split_once('|').unwrap();
+        write_links_transcript(projects.path(), &jsonl);
+        let sessions = sessions_running("sleep 5").await;
+        let app = links_app(dir.path(), sessions.clone(), snapshot_with_claude("t1", Some(LINKS_SID)), projects.path());
+        let req = HttpRequest::builder()
+            .uri(format!("/api/cockpit-terminals/commit-patch?id=t1&sha={sha}"))
+            .header("host", OK_HOST)
+            .header("x-zashiki-token", "t")
+            .body(Body::empty())
+            .unwrap();
+        let resp = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(resp.headers()[axum::http::header::CONTENT_TYPE], "text/plain; charset=utf-8");
+        assert_eq!(resp.headers()[axum::http::header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+        let text = String::from_utf8(to_bytes(resp.into_body(), usize::MAX).await.unwrap().to_vec()).unwrap();
+        assert!(text.contains("+base"));
+
+        for uri in [
+            format!("/api/cockpit-terminals/commit-patch?id=t1&sha={short}"),
+            "/api/cockpit-terminals/commit-patch?id=t1&sha=0123456789abcdef0123456789abcdef01234567".to_string(),
+            "/api/cockpit-terminals/commit-patch?id=t1&sha=HEAD".to_string(),
+            format!("/api/cockpit-terminals/commit-patch?id=missing&sha={sha}"),
+        ] {
+            let (s, _) = send(app.clone(), "GET", &uri, "").await;
+            assert_eq!(s, StatusCode::NOT_FOUND, "{uri}");
+        }
+        sessions.shutdown_all().await;
+    }
+
+    #[tokio::test]
+    async fn commits_of_a_terminal_without_a_claude_session_are_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let projects = tempfile::tempdir().unwrap();
+        let sessions = sessions_running("sleep 5").await;
+        let app = links_app(dir.path(), sessions.clone(), snapshot_with_claude("t1", None), projects.path());
+        let (s, b) = send(app, "GET", "/api/cockpit-terminals/commits?id=t1", "").await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(b, r#"{"commits":[]}"#);
+        sessions.shutdown_all().await;
+    }
+
+    #[tokio::test]
+    async fn commits_of_an_unknown_terminal_is_404() {
+        let dir = tempfile::tempdir().unwrap();
+        let sessions = Arc::new(SessionRegistry::new());
+        let (s, _b) = send(app(dir.path(), sessions), "GET", "/api/cockpit-terminals/commits?id=missing", "").await;
         assert_eq!(s, StatusCode::NOT_FOUND);
     }
 

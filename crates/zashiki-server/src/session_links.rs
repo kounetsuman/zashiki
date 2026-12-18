@@ -285,6 +285,22 @@ struct Seen {
     last_seen_at: usize,
 }
 
+/// A link to `url` mentioned in the conversation, for looking up its GitHub details elsewhere.
+pub(crate) fn link_to(url: &str) -> SessionLink {
+    let (url, kind, github) = classify(url);
+    SessionLink {
+        url,
+        tab: SessionLinkTab::Conversation,
+        kind,
+        source: String::new(),
+        title: None,
+        github,
+        page_title: None,
+        favicon_origin: None,
+        denied_by: None,
+    }
+}
+
 #[derive(Default)]
 struct Collector {
     seen: HashMap<(SessionLinkTab, String), Seen>,

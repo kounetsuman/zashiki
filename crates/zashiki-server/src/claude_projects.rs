@@ -23,6 +23,7 @@ use crate::session_pasted_texts::{
     paste_cache_file, pasted_text, PastedTextRecord, PastedTextScan, PastedTextSource,
 };
 use crate::session_stats::session_events;
+use crate::session_commits::{recorded_git_work, RecordedGitWork};
 use crate::session_tasks::session_tasks;
 use crate::status_poller::Slices;
 use crate::transcript_history::{conversation, READ_CHUNK_BYTES};
@@ -154,6 +155,7 @@ pub struct ClaudeProjectsAdapter {
     link_cache: TranscriptCache<Vec<SessionLink>>,
     image_cache: TranscriptCache<Arc<SessionImageIndex>>,
     task_cache: TranscriptCache<Vec<SessionTask>>,
+    git_work_cache: TranscriptCache<RecordedGitWork>,
     stats_cache: TranscriptCache<Vec<SessionEvent>>,
     conversation_cache: TranscriptCache<Arc<Vec<ConversationItem>>>,
 }
@@ -192,6 +194,7 @@ impl ClaudeProjectsAdapter {
             link_cache: TranscriptCache::default(),
             image_cache: TranscriptCache::default(),
             task_cache: TranscriptCache::default(),
+            git_work_cache: TranscriptCache::default(),
             stats_cache: TranscriptCache::default(),
             conversation_cache: Arc::new(Mutex::new(TranscriptCacheEntries::holding(CONVERSATION_CACHE_CAPACITY))),
             max_slice_bytes: DEFAULT_MAX_SLICE_BYTES,
@@ -312,6 +315,16 @@ impl ClaudeProjectsAdapter {
         let path = self.transcript_path(cwd, sid);
         let cache = Arc::clone(&self.task_cache);
         tokio::task::spawn_blocking(move || read_cached_sync(&path, &cache, session_tasks))
+            .await
+            .unwrap_or_default()
+    }
+
+    /// The commits and pull request the session transcript recorded (empty when it is missing or
+    /// unreadable), cached like `session_links`.
+    pub async fn session_git_work(&self, cwd: &str, sid: &str) -> RecordedGitWork {
+        let path = self.transcript_path(cwd, sid);
+        let cache = Arc::clone(&self.git_work_cache);
+        tokio::task::spawn_blocking(move || read_cached_sync(&path, &cache, recorded_git_work))
             .await
             .unwrap_or_default()
     }
@@ -1862,6 +1875,7 @@ mod tests {
             link_cache: TranscriptCache::default(),
             image_cache: TranscriptCache::default(),
             task_cache: TranscriptCache::default(),
+            git_work_cache: TranscriptCache::default(),
             stats_cache: TranscriptCache::default(),
             conversation_cache: TranscriptCache::default(),
             max_slice_bytes: 64 * 1024,
