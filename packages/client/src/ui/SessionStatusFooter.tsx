@@ -120,8 +120,10 @@ export function SessionStatusFooter({
   const hasTasks = tasks.length > 0;
   const tasksOpen = openPopover === "tasks" && hasTasks;
   useEffect(() => {
-    if (!hasTasks) setOpenPopover((open) => (open === "tasks" ? null : open));
-  }, [hasTasks]);
+    if (hasTasks || openPopover !== "tasks") return;
+    setOpenPopover(null);
+    onTasksClosed();
+  }, [hasTasks, openPopover, onTasksClosed]);
   useEffect(() => {
     if (!linksOpen || onLinksOpenChange === undefined) return;
     onLinksOpenChange(true);

@@ -88,16 +88,54 @@ describe("tasks button", () => {
     }
   });
 
-  it("closes the popover when the task list empties, and does not reopen it when tasks come back", () => {
+  it("closes the popover and hands focus back when the task list empties, and does not reopen it when tasks come back", () => {
+    const onTasksClosed = vi.fn();
     const { rerender } = render(
-      <SessionStatusFooter usage={null} tasks={TASKS} />,
+      <SessionStatusFooter
+        usage={null}
+        tasks={TASKS}
+        onTasksClosed={onTasksClosed}
+      />,
     );
     fireEvent.click(tasksButton());
-    rerender(<SessionStatusFooter usage={null} tasks={[]} />);
+    rerender(
+      <SessionStatusFooter
+        usage={null}
+        tasks={[]}
+        onTasksClosed={onTasksClosed}
+      />,
+    );
     expect(popover()).toBeNull();
-    rerender(<SessionStatusFooter usage={null} tasks={TASKS} />);
+    expect(onTasksClosed).toHaveBeenCalledOnce();
+    rerender(
+      <SessionStatusFooter
+        usage={null}
+        tasks={TASKS}
+        onTasksClosed={onTasksClosed}
+      />,
+    );
     expect(popover()).toBeNull();
     expect(tasksButton().getAttribute("aria-expanded")).toBe("false");
+    expect(onTasksClosed).toHaveBeenCalledOnce();
+  });
+
+  it("does not hand focus away when the task list empties while the popover is closed", () => {
+    const onTasksClosed = vi.fn();
+    const { rerender } = render(
+      <SessionStatusFooter
+        usage={null}
+        tasks={TASKS}
+        onTasksClosed={onTasksClosed}
+      />,
+    );
+    rerender(
+      <SessionStatusFooter
+        usage={null}
+        tasks={[]}
+        onTasksClosed={onTasksClosed}
+      />,
+    );
+    expect(onTasksClosed).not.toHaveBeenCalled();
   });
 });
 
