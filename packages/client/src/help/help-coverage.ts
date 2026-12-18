@@ -72,6 +72,9 @@ export const HELP_TOPIC_SOURCES: Readonly<Record<string, readonly string[]>> = {
     "ui/SessionTasksPopover.tsx",
     "ui/useSessionTasks.ts",
     "session/session-tasks.ts",
+    "ui/SessionCommitsPopover.tsx",
+    "ui/useSessionCommits.ts",
+    "session/session-commits.ts",
   ],
   viewer: [
     "viewer/",
