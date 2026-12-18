@@ -178,6 +178,7 @@ import { useSessionImages } from "./ui/useSessionImages.js";
 import { useSessionLinks } from "./ui/useSessionLinks.js";
 import { useSessionStats } from "./ui/useSessionStats.js";
 import { useSessionStatsOpen } from "./ui/useSessionStatsOpen.js";
+import { useSessionTasks } from "./ui/useSessionTasks.js";
 import { useStallRules } from "./ui/useStallRules.js";
 import { useTerminalFontSize } from "./ui/useTerminalFontSize.js";
 import { useUsageLimitWarning } from "./ui/useUsageLimitWarning.js";
@@ -585,6 +586,7 @@ export function App({
     cockpitTerminalsApi,
     activeSess,
   );
+  const activeSessionTasks = useSessionTasks(cockpitTerminalsApi, activeSess);
   const activeSessionImageUrl = useMemo(
     () =>
       cockpitTerminalsApi === undefined || activeSess === null
@@ -1768,6 +1770,8 @@ export function App({
                   cockpitTerminalsApi !== undefined ? openPastedText : undefined
                 }
                 onPastedTextsClosed={store.focusTerminal}
+                tasks={activeSessionTasks}
+                onTasksClosed={store.focusTerminal}
                 onOpenStats={
                   cockpitTerminalsApi !== undefined
                     ? sessionStats.show

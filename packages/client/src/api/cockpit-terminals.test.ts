@@ -214,6 +214,32 @@ describe("createCockpitTerminalsApi.pastedTexts", () => {
   });
 });
 
+describe("createCockpitTerminalsApi.tasks", () => {
+  it("GETs the terminal's task list with the token header", async () => {
+    const task = {
+      id: "1",
+      subject: "Run the tests",
+      activeForm: "Running the tests",
+      status: "in_progress",
+    };
+    const fetchFn = vi.fn(
+      async () => new Response(JSON.stringify({ tasks: [task] })),
+    );
+    const api = createCockpitTerminalsApi(
+      "http://host",
+      "tok",
+      fetchFn as never,
+    );
+    expect(await api.tasks("@1")).toEqual([task]);
+    const [url, init] = fetchFn.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ];
+    expect(url).toBe("http://host/api/cockpit-terminals/tasks?id=%401");
+    expect(init.headers).toEqual({ "x-zashiki-token": "tok" });
+  });
+});
+
 describe("createCockpitTerminalsApi.backgroundTasks", () => {
   it("GETs every terminal's background tasks with the token header", async () => {
     const task = {

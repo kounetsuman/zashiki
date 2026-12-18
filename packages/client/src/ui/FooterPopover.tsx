@@ -13,6 +13,8 @@ export interface FooterPopoverProps<T extends string> {
   icon: string;
   title: string;
   closeLabel: string;
+  /** Shown at the end of the header, before the close button. */
+  headerDetail?: ReactNode;
   /** Without tabs the popover shows only its title and contents. */
   tabs?: readonly FooterPopoverTab<T>[];
   tab?: T;
@@ -30,6 +32,7 @@ export function FooterPopover<T extends string>({
   icon,
   title,
   closeLabel,
+  headerDetail,
   tabs,
   tab,
   onTab,
@@ -68,6 +71,7 @@ export function FooterPopover<T extends string>({
           {icon}
         </span>
         <h2 className="fp-title">{title}</h2>
+        {headerDetail}
         <button
           type="button"
           className="fp-icon-button"

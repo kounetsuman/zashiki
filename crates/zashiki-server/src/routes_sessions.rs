@@ -9,7 +9,7 @@ use crate::control_hub::ClaudeSessionSource;
 use crate::lsof::LsofAdapter;
 use crate::protocol::{
     BackgroundTask, BackgroundTaskPhase, BackgroundTasksResponse, CockpitTerminalHistoryResponse, CockpitTerminalLastActivity, CockpitTerminalLastActivityResponse, CockpitTerminalTailResponse,
-    SessionImagesResponse, SessionLinksResponse, SessionPastedTextsResponse, SessionStatsResponse,
+    SessionImagesResponse, SessionLinksResponse, SessionPastedTextsResponse, SessionStatsResponse, SessionTasksResponse,
 };
 use crate::session_persist;
 use crate::user_activity::last_user_activity_ms;
@@ -319,6 +319,28 @@ pub(crate) async fn cockpit_terminal_pasted_text(
         HeaderValue::from_static("nosniff"),
     );
     res
+}
+
+/// `GET /api/cockpit-terminals/tasks?id=`. The task list Claude keeps for the Claude Session running in
+/// a Cockpit Terminal, in creation order (empty until one is detected).
+pub(crate) async fn cockpit_terminal_tasks(
+    State(state): State<AppState>,
+    Query(query): Query<CockpitTerminalQuery>,
+) -> Response {
+    let Some(control) = state.control.as_ref() else {
+        return json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "session services not available",
+        );
+    };
+    if control.sessions.get(&query.id).await.is_none() {
+        return json_error(StatusCode::NOT_FOUND, "no such cockpit terminal");
+    }
+    let tasks = match control.hub.claude_session_of(&query.id) {
+        Some((cwd, sid)) => control.projects.session_tasks(&cwd, &sid).await,
+        None => Vec::new(),
+    };
+    Json(SessionTasksResponse { tasks }).into_response()
 }
 
 /// `GET /api/cockpit-terminals/stats?id=`. What the Claude Session running in a Cockpit Terminal did,
@@ -1246,6 +1268,60 @@ mod sessions_persist_rest_tests {
             .unwrap();
         let resp = app(dir.path(), sessions).oneshot(req).await.unwrap();
         assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    const TASK_LINES: &str = concat!(
+        r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"c1","name":"TaskCreate","input":{"subject":"Run the tests","activeForm":"Running the tests"}}]}}"#,
+        "\n",
+        r#"{"type":"user","toolUseResult":{"task":{"id":"1","subject":"Run the tests"}},"message":{"content":[{"type":"tool_result","tool_use_id":"c1","content":"Task #1 created successfully: Run the tests"}]}}"#,
+        "\n",
+        r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"c2","name":"TaskCreate","input":{"subject":"Fix the lint"}}]}}"#,
+        "\n",
+        r#"{"type":"user","toolUseResult":{"task":{"id":"2","subject":"Fix the lint"}},"message":{"content":[{"type":"tool_result","tool_use_id":"c2","content":"Task #2 created successfully: Fix the lint"}]}}"#,
+        "\n",
+        r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"u1","name":"TaskUpdate","input":{"taskId":"1","status":"in_progress"}}]}}"#,
+        "\n",
+        r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"u1","content":"Updated task #1 status"}]}}"#,
+    );
+
+    #[tokio::test]
+    async fn tasks_list_the_claude_sessions_task_list_in_wire_shape() {
+        let dir = tempfile::tempdir().unwrap();
+        let projects = tempfile::tempdir().unwrap();
+        write_links_transcript(projects.path(), TASK_LINES);
+        let sessions = sessions_running("sleep 5").await;
+        let app = links_app(dir.path(), sessions.clone(), snapshot_with_claude("t1", Some(LINKS_SID)), projects.path());
+        let (s, b) = send(app, "GET", "/api/cockpit-terminals/tasks?id=t1", "").await;
+        assert_eq!(s, StatusCode::OK);
+        let body: serde_json::Value = serde_json::from_str(&b).unwrap();
+        assert_eq!(
+            body,
+            serde_json::json!({"tasks": [
+                {"id": "1", "subject": "Run the tests", "activeForm": "Running the tests", "status": "in_progress"},
+                {"id": "2", "subject": "Fix the lint", "status": "pending"},
+            ]})
+        );
+        sessions.shutdown_all().await;
+    }
+
+    #[tokio::test]
+    async fn tasks_of_a_terminal_without_a_claude_session_are_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let projects = tempfile::tempdir().unwrap();
+        let sessions = sessions_running("sleep 5").await;
+        let app = links_app(dir.path(), sessions.clone(), snapshot_with_claude("t1", None), projects.path());
+        let (s, b) = send(app, "GET", "/api/cockpit-terminals/tasks?id=t1", "").await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(b, r#"{"tasks":[]}"#);
+        sessions.shutdown_all().await;
+    }
+
+    #[tokio::test]
+    async fn tasks_of_an_unknown_terminal_is_404() {
+        let dir = tempfile::tempdir().unwrap();
+        let sessions = Arc::new(SessionRegistry::new());
+        let (s, _b) = send(app(dir.path(), sessions), "GET", "/api/cockpit-terminals/tasks?id=missing", "").await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]

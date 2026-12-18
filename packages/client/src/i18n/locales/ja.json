@@ -406,6 +406,11 @@
       "rowTitle_other": "#{{number}} · {{count}}行",
       "copy": "テキストをコピー",
       "open": "Viewerで開く"
+    },
+    "tasks": {
+      "title": "タスク",
+      "close": "閉じる",
+      "progress": "終わったタスク"
     }
   },
   "update": {

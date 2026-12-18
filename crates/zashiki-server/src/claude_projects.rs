@@ -16,13 +16,14 @@ use crate::jsonl::{
     background_task_id, claude_project_dir_name, subagent_tokens, SessionUsageData,
     SessionUsageScan, SubagentTokens, TitleScan, user_prompt_ms, TranscriptTitle,
 };
-use crate::protocol::{ConversationItem, PastedText, SessionEvent, SessionImage, SessionLink};
+use crate::protocol::{ConversationItem, PastedText, SessionEvent, SessionImage, SessionLink, SessionTask};
 use crate::session_images::{image_in_line, index_session_images, LineImage, LineSpan, SessionImageIndex};
 use crate::session_links::session_links;
 use crate::session_pasted_texts::{
     paste_cache_file, pasted_text, PastedTextRecord, PastedTextScan, PastedTextSource, PastedTextSummary,
 };
 use crate::session_stats::session_events;
+use crate::session_tasks::session_tasks;
 use crate::status_poller::Slices;
 use crate::transcript_history::{conversation, READ_CHUNK_BYTES};
 use zashiki_core::session_state::SubagentTranscript;
@@ -162,6 +163,7 @@ pub struct ClaudeProjectsAdapter {
     paste_summaries: PasteSummaries,
     link_cache: TranscriptCache<Vec<SessionLink>>,
     image_cache: TranscriptCache<Arc<SessionImageIndex>>,
+    task_cache: TranscriptCache<Vec<SessionTask>>,
     stats_cache: TranscriptCache<Vec<SessionEvent>>,
     conversation_cache: TranscriptCache<Arc<Vec<ConversationItem>>>,
 }
@@ -200,6 +202,7 @@ impl ClaudeProjectsAdapter {
             paste_summaries: PasteSummaries::default(),
             link_cache: TranscriptCache::default(),
             image_cache: TranscriptCache::default(),
+            task_cache: TranscriptCache::default(),
             stats_cache: TranscriptCache::default(),
             conversation_cache: Arc::new(Mutex::new(TranscriptCacheEntries::holding(CONVERSATION_CACHE_CAPACITY))),
             max_slice_bytes: DEFAULT_MAX_SLICE_BYTES,
@@ -312,6 +315,16 @@ impl ClaudeProjectsAdapter {
             .await
             .ok()
             .flatten()
+    }
+
+    /// Claude's task list in the session transcript, in creation order (empty when it is missing or
+    /// unreadable), cached like `session_links`.
+    pub async fn session_tasks(&self, cwd: &str, sid: &str) -> Vec<SessionTask> {
+        let path = self.transcript_path(cwd, sid);
+        let cache = Arc::clone(&self.task_cache);
+        tokio::task::spawn_blocking(move || read_cached_sync(&path, &cache, session_tasks))
+            .await
+            .unwrap_or_default()
     }
 
     /// The texts pasted into the Claude Session `sid`, oldest first, without their full text. A paste
@@ -1320,6 +1333,32 @@ mod tests {
         assert_eq!(adapter.session_image(CWD, SID, "u:0").await, None);
     }
 
+    fn task_create_lines(call: &str, task_id: &str) -> String {
+        format!(
+            "{{\"type\":\"assistant\",\"message\":{{\"content\":[{{\"type\":\"tool_use\",\"id\":\"{call}\",\"name\":\"TaskCreate\",\"input\":{{\"subject\":\"Task {task_id}\"}}}}]}}}}\n\
+             {{\"type\":\"user\",\"toolUseResult\":{{\"task\":{{\"id\":\"{task_id}\"}}}},\"message\":{{\"content\":[{{\"type\":\"tool_result\",\"tool_use_id\":\"{call}\",\"content\":\"ok\"}}]}}}}\n"
+        )
+    }
+
+    #[tokio::test]
+    async fn session_tasks_read_the_main_transcript_only_and_follow_it_as_it_grows() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = write_jsonl(tmp.path(), SID, &task_create_lines("c1", "1"), BASE_SEC);
+        write_subagent_content(tmp.path(), SID, "agent-a1.jsonl", &task_create_lines("c9", "9"));
+        let adapter = ClaudeProjectsAdapter::new(tmp.path().to_path_buf());
+        let ids = |tasks: Vec<SessionTask>| tasks.into_iter().map(|t| t.id).collect::<Vec<_>>();
+        assert_eq!(ids(adapter.session_tasks(CWD, SID).await), vec!["1"]);
+        append(&path, &task_create_lines("c2", "2"));
+        assert_eq!(ids(adapter.session_tasks(CWD, SID).await), vec!["1", "2"]);
+    }
+
+    #[tokio::test]
+    async fn session_tasks_of_a_missing_transcript_are_empty() {
+        let tmp = tempfile::tempdir().unwrap();
+        let adapter = ClaudeProjectsAdapter::new(tmp.path().to_path_buf());
+        assert!(adapter.session_tasks(CWD, SID).await.is_empty());
+    }
+
     fn prompt_history_line(sid: &str, timestamp: u64, number: u32, paste: &str) -> String {
         format!(
             "{{\"display\":\"[Pasted text #{number} +1 lines]\",\"pastedContents\":{{\"{number}\":{{\"id\":{number},\"type\":\"text\",{paste}}}}},\"timestamp\":{timestamp},\"sessionId\":\"{sid}\"}}\n"
@@ -1911,6 +1950,7 @@ mod tests {
             paste_summaries: PasteSummaries::default(),
             link_cache: TranscriptCache::default(),
             image_cache: TranscriptCache::default(),
+            task_cache: TranscriptCache::default(),
             stats_cache: TranscriptCache::default(),
             conversation_cache: TranscriptCache::default(),
             max_slice_bytes: 64 * 1024,

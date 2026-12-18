@@ -30,6 +30,7 @@ import {
   sessionLinksResponseSchema,
   sessionPastedTextsResponseSchema,
   sessionStatsResponseSchema,
+  sessionTasksResponseSchema,
   sessionUsageSchema,
   termIdSchema,
 } from "./protocol.js";
@@ -911,6 +912,39 @@ describe("cockpit terminal REST responses", () => {
     expect(() =>
       sessionPastedTextsResponseSchema.parse({
         pastedTexts: [{ key: "1:1", lineCount: 1, preview: [], timestamp: 1 }],
+      }),
+    ).toThrow();
+  });
+
+  it("parses the tasks body the server sends", () => {
+    const body = {
+      tasks: [
+        { id: "1", subject: "Read", status: "completed" },
+        {
+          id: "2",
+          subject: "Write",
+          activeForm: "Writing",
+          status: "in_progress",
+        },
+        { id: "todo-3", subject: "Test", status: "pending" },
+      ],
+    };
+    expect(sessionTasksResponseSchema.parse(body)).toEqual(body);
+  });
+
+  it("keeps a task whose status a newer server added, as pending", () => {
+    const parsed = sessionTasksResponseSchema.parse({
+      tasks: [{ id: "1", subject: "Read", status: "blocked" }],
+    });
+    expect(parsed.tasks).toEqual([
+      { id: "1", subject: "Read", status: "pending" },
+    ]);
+  });
+
+  it("rejects a task without its subject", () => {
+    expect(() =>
+      sessionTasksResponseSchema.parse({
+        tasks: [{ id: "1", status: "pending" }],
       }),
     ).toThrow();
   });
