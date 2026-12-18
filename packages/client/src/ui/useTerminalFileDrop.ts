@@ -12,6 +12,8 @@ export interface TerminalFileDropOptions {
   draggedPaths: (() => Promise<string[]>) | undefined;
   /** Writes into the shown Cockpit Terminal the way keystrokes are sent; false when it is not attached. */
   write(data: string): boolean;
+  /** Opens the files in the Viewer, as a drop elsewhere in the window does. */
+  openInViewer(files: readonly File[]): void;
   onPasted?(): void;
   onFailed(error: unknown): void;
 }
@@ -19,13 +21,15 @@ export interface TerminalFileDropOptions {
 /**
  * Pastes files dropped from Finder on the shown Cockpit Terminal into its prompt as one bracketed
  * paste, in the order they were dragged, without Enter: HEIC/HEIF as a converted JPEG, any other file
- * by its path. Where it cannot paste, the drop is left to the window, which opens the files in the Viewer.
+ * by its path. Where it cannot paste, the drop is left to the window, which opens the files in the Viewer;
+ * files the Mac gives no paths for (such as photos dragged from Photos or Mail) open in the Viewer too.
  */
 export function useTerminalFileDrop({
   api,
   target,
   draggedPaths,
   write,
+  openInViewer,
   onPasted,
   onFailed,
 }: TerminalFileDropOptions): (e: DragEvent) => void {
@@ -36,15 +40,18 @@ export function useTerminalFileDrop({
     (e: DragEvent): void => {
       if (api === undefined || target === null || draggedPaths === undefined)
         return;
-      const names = droppedFiles(e.dataTransfer).map((f) => f.name);
-      if (names.length === 0) return;
+      const files = droppedFiles(e.dataTransfer);
+      if (files.length === 0) return;
       e.preventDefault();
       e.stopPropagation();
       const pasteInto = target;
       void (async () => {
+        const names = files.map((f) => f.name);
         const paths = droppedFilePaths(names, await draggedPaths());
-        if (paths === null)
-          throw new Error("the dropped files' paths are unknown");
+        if (paths === null) {
+          openInViewer(files);
+          return;
+        }
         const input = photoPasteInput(await api.prepareDropped(paths));
         if (input === null) throw new Error("unsafe dropped file path");
         if (targetRef.current !== pasteInto || !write(input))
@@ -52,6 +59,6 @@ export function useTerminalFileDrop({
         onPasted?.();
       })().catch(onFailed);
     },
-    [api, target, draggedPaths, write, onPasted, onFailed],
+    [api, target, draggedPaths, write, openInViewer, onPasted, onFailed],
   );
 }

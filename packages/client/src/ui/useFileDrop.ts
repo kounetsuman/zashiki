@@ -8,6 +8,8 @@ export type FileDropError = "tooLarge" | "readFailed";
 export interface FileDropHandlers {
   onDragOver(e: DragEvent): void;
   onDrop(e: DragEvent): void;
+  /** Opens files in the Viewer the way a drop does. */
+  openFiles(files: readonly File[]): void;
 }
 
 /**
@@ -25,11 +27,8 @@ export function useFileDrop(
     if (dragCarriesFiles(e.dataTransfer)) e.preventDefault();
   }, []);
 
-  const onDrop = useCallback(
-    (e: DragEvent): void => {
-      const files = droppedFiles(e.dataTransfer);
-      if (files.length === 0) return;
-      e.preventDefault();
+  const openFiles = useCallback(
+    (files: readonly File[]): void => {
       void (async () => {
         for (const file of files) {
           const kind = mediaKind(file.name);
@@ -52,5 +51,15 @@ export function useFileDrop(
     [onFile, onMedia, onError, maxBytes],
   );
 
-  return { onDragOver, onDrop };
+  const onDrop = useCallback(
+    (e: DragEvent): void => {
+      const files = droppedFiles(e.dataTransfer);
+      if (files.length === 0) return;
+      e.preventDefault();
+      openFiles(files);
+    },
+    [openFiles],
+  );
+
+  return { onDragOver, onDrop, openFiles };
 }

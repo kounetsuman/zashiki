@@ -916,6 +916,7 @@ export function App({
     target: pasteTarget,
     draggedPaths,
     write: writeToShownTerminal,
+    openInViewer: fileDrop.openFiles,
     onPasted: focusSelectedTerminal,
     onFailed: showDroppedFilesFailed,
   });

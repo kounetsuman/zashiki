@@ -48,6 +48,7 @@ function setup(over: Partial<TerminalFileDropOptions> = {}) {
     target: "t1",
     draggedPaths: vi.fn(async () => dragged),
     write: vi.fn(() => true),
+    openInViewer: vi.fn(),
     onPasted: vi.fn(),
     onFailed: vi.fn(),
     ...over,
@@ -95,12 +96,22 @@ describe("useTerminalFileDrop", () => {
     expect(options.draggedPaths).not.toHaveBeenCalled();
   });
 
-  it("pastes nothing when the dragged paths belong to another drag", async () => {
-    const { api, options, drop } = setup();
-    drop(["other.pdf"]);
-    await waitFor(() => expect(options.onFailed).toHaveBeenCalled());
-    expect(api.prepareDropped).not.toHaveBeenCalled();
-    expect(options.write).not.toHaveBeenCalled();
+  it("opens files the Mac gives no paths for in the Viewer, without pasting or a failure notice", async () => {
+    for (const draggedPaths of [async () => [], async () => dragged]) {
+      const { api, options, drop } = setup({
+        draggedPaths: vi.fn(draggedPaths),
+      });
+      drop(["IMG_0042.HEIC"]);
+      await waitFor(() =>
+        expect(options.openInViewer).toHaveBeenCalledTimes(1),
+      );
+      const [files] = vi.mocked(options.openInViewer).mock.calls[0] ?? [];
+      expect(files?.map((f) => f.name)).toEqual(["IMG_0042.HEIC"]);
+      expect(api.prepareDropped).not.toHaveBeenCalled();
+      expect(options.write).not.toHaveBeenCalled();
+      expect(options.onFailed).not.toHaveBeenCalled();
+      cleanup();
+    }
   });
 
   it("pastes nothing when the server refuses or a path holds a control character", async () => {
