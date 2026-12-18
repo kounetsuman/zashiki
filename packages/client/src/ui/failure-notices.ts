@@ -228,3 +228,22 @@ export function pastedTextFailureNotice(
     },
   };
 }
+
+/** A commit of the commits popover could not be fetched to open it in the Viewer. */
+export function commitPatchFailureNotice(
+  error: unknown,
+  t: Translate,
+): FailureNotice {
+  return {
+    key: "commit-patch",
+    notice: {
+      level: "error",
+      title: t("failureNotice.commitPatchTitle"),
+      body: adviceWithDetail(
+        t("failureNotice.commitPatchAdvice"),
+        errorDetail(error),
+        t,
+      ),
+    },
+  };
+}
