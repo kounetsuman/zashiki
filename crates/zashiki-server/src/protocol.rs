@@ -558,6 +558,10 @@ pub enum ClientMessage {
     /// config.sync, like the language change. A blank value clears it.
     #[serde(rename = "config.setEditor", rename_all = "camelCase")]
     ConfigSetEditor { editor: String },
+    /// Photo shelf folder change from SETTINGS. Persisted to config.json and distributed via
+    /// config.sync. A blank value goes back to the default folder.
+    #[serde(rename = "config.setPhotoFolder", rename_all = "camelCase")]
+    ConfigSetPhotoFolder { photo_folder: String },
     /// Status-footer severity threshold change from SETTINGS. Persisted to config.json and distributed
     /// via config.sync, like the language change.
     #[serde(rename = "config.setFooterThresholds", rename_all = "camelCase")]
@@ -1247,6 +1251,7 @@ pub enum ServerMessage {
         log_file_max_mb: LogFileMaxMb,
         server_log_enabled: bool,
         operations_log_enabled: bool,
+        photo_folder: String,
     },
     /// Full distribution of in-app notifications (to all control connections right after connecting
     /// and on changes; a full replacement, not a diff).
@@ -1256,6 +1261,13 @@ pub enum ServerMessage {
     /// connecting and whenever the memo is written or externally edited). A full replacement.
     #[serde(rename = "memo.sync", rename_all = "camelCase")]
     MemoSync { text: String },
+    /// The newest images in the photo shelf's folder, newest first (to all control connections right
+    /// after connecting and whenever the folder or its listing changes). `folder` is as configured.
+    #[serde(rename = "photos.sync", rename_all = "camelCase")]
+    PhotosSync {
+        folder: String,
+        photos: Vec<crate::photo_shelf::PhotoEntry>,
+    },
     /// Whether zashiki's Claude Code integration is present in ~/.claude/settings.json (sent right
     /// after connecting and after each register/unregister). Drives the first-run wizard and the
     /// SETTINGS toggle. `status_line_conflict` means a non-zashiki statusLine is present (registering
@@ -1959,6 +1971,7 @@ mod tests {
             log_file_max_mb: LogFileMaxMb::clamped(20),
             server_log_enabled: true,
             operations_log_enabled: false,
+            photo_folder: "~/Pictures/In box".into(),
         };
         let json = concat!(
             r#"{"t":"config.sync","notifySound":true,"updateCheck":true,"language":"ja","accountUsage":false,"memoEnabled":false,"editor":"cursor -g","footerThresholds":"#,
@@ -1968,7 +1981,7 @@ mod tests {
             r#""notifications":{"enabled":true,"categories":{"waiting":{"notify":true,"sound":true,"soundType":"descend"},"done":{"notify":true,"sound":true,"soundType":"chime"},"subagentStart":{"notify":false,"sound":false,"soundType":"ping"},"subagentEnd":{"notify":false,"sound":false,"soundType":"pong"},"shellStart":{"notify":false,"sound":false,"soundType":"tick"},"shellEnd":{"notify":false,"sound":false,"soundType":"tock"}},"maxVisibleToasts":3},"#,
             r#""dashboard":{"url":"file:///Users/me/board.html","showOn":"both","frequency":"once_per_day"},"#,
             r#""fileSizeLimits":{"confirmBytes":5242880,"maxBytes":52428800},"#,
-            r#""logFileMaxMb":20,"serverLogEnabled":true,"operationsLogEnabled":false"#,
+            r#""logFileMaxMb":20,"serverLogEnabled":true,"operationsLogEnabled":false,"photoFolder":"~/Pictures/In box""#,
             r#"}"#
         );
         assert_eq!(to_json(&msg), json);
@@ -1991,6 +2004,7 @@ mod tests {
             log_file_max_mb: LogFileMaxMb::default(),
             server_log_enabled: false,
             operations_log_enabled: true,
+            photo_folder: "~/Downloads".into(),
         };
         let json = concat!(
             r#"{"t":"config.sync","notifySound":true,"updateCheck":false,"language":null,"accountUsage":true,"memoEnabled":true,"editor":null,"footerThresholds":"#,
@@ -2000,7 +2014,7 @@ mod tests {
             r#""notifications":{"enabled":true,"categories":{"waiting":{"notify":true,"sound":true,"soundType":"descend"},"done":{"notify":true,"sound":true,"soundType":"chime"},"subagentStart":{"notify":false,"sound":false,"soundType":"ping"},"subagentEnd":{"notify":false,"sound":false,"soundType":"pong"},"shellStart":{"notify":false,"sound":false,"soundType":"tick"},"shellEnd":{"notify":false,"sound":false,"soundType":"tock"}},"maxVisibleToasts":3},"#,
             r#""dashboard":{"url":"","showOn":"launch","frequency":"every_time"},"#,
             r#""fileSizeLimits":{"confirmBytes":20971520,"maxBytes":209715200},"#,
-            r#""logFileMaxMb":10,"serverLogEnabled":false,"operationsLogEnabled":true"#,
+            r#""logFileMaxMb":10,"serverLogEnabled":false,"operationsLogEnabled":true,"photoFolder":"~/Downloads""#,
             r#"}"#
         );
         assert_eq!(to_json(&msg), json);
@@ -2383,5 +2397,31 @@ mod tests {
         let json = r##"{"t":"memo.sync","text":"# Memo\n"}"##;
         assert_eq!(to_json(&msg), json);
         assert_eq!(serde_json::from_str::<ServerMessage>(json).unwrap(), msg);
+    }
+
+    #[test]
+    fn photos_sync_matches_wire() {
+        let msg = ServerMessage::PhotosSync {
+            folder: "~/Downloads".into(),
+            photos: vec![crate::photo_shelf::PhotoEntry {
+                name: "IMG_1.HEIC".into(),
+                mtime_ms: 1_700_000_000_123,
+            }],
+        };
+        let json = r#"{"t":"photos.sync","folder":"~/Downloads","photos":[{"name":"IMG_1.HEIC","mtimeMs":1700000000123}]}"#;
+        assert_eq!(to_json(&msg), json);
+        assert_eq!(serde_json::from_str::<ServerMessage>(json).unwrap(), msg);
+    }
+
+    #[test]
+    fn config_set_photo_folder_roundtrips_and_matches_wire() {
+        let json = r#"{"t":"config.setPhotoFolder","photoFolder":"~/Pictures"}"#;
+        let msg: ClientMessage = serde_json::from_str(json).unwrap();
+        assert_eq!(
+            msg,
+            ClientMessage::ConfigSetPhotoFolder {
+                photo_folder: "~/Pictures".into()
+            }
+        );
     }
 }

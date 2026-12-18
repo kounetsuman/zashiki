@@ -9,6 +9,7 @@ use crate::account_status::AccountStatus;
 use crate::claude_settings::RegistrationStatus;
 use crate::control::ConfigView;
 use crate::logs::Logs;
+use crate::photo_shelf::PhotoEntry;
 use crate::hooks::{notify_delivery, MacNotification, MacNotify, NotifyEvent, NotifyMode};
 use crate::protocol::{ClaudeInstall, Notification, RuntimeUpdateState, ServerMessage, CockpitTerminalInfo, UsageLimit, UsageLimits};
 use crate::status_poller::StateSnapshot;
@@ -31,6 +32,9 @@ struct HubState {
     relaunching: HashMap<String, Instant>,
     /// The single app-wide memo (Markdown), delivered on connect and re-broadcast on any change.
     memo: String,
+    /// The photo shelf's folder (as configured) and its newest images, delivered on connect and
+    /// re-broadcast when either changes.
+    photos: (String, Vec<PhotoEntry>),
     /// Presence of zashiki's integration in ~/.claude/settings.json, delivered on connect and after
     /// register/unregister. Defaults to "not registered" until the startup probe (runtime) sets it.
     hooks_status: RegistrationStatus,
@@ -293,6 +297,7 @@ impl ControlHub {
                 claude_sessions_seen: remember_claude_sessions(HashMap::new(), &snapshot),
                 snapshot,
                 memo: String::new(),
+                photos: (String::new(), Vec::new()),
                 last_notification_at: 0,
                 account_limits: None,
                 hooks_status: RegistrationStatus::default(),
@@ -392,8 +397,8 @@ impl ControlHub {
         self.tx.subscribe()
     }
 
-    /// The messages sent right after connecting (config.sync -> notifications.sync -> state.sync -> hooks.status -> memo.sync -> account.status -> runtime.info).
-    pub(crate) fn connect_messages(&self) -> [ServerMessage; 7] {
+    /// The messages sent right after connecting (config.sync -> notifications.sync -> state.sync -> hooks.status -> memo.sync -> account.status -> runtime.info -> photos.sync).
+    pub(crate) fn connect_messages(&self) -> [ServerMessage; 8] {
         let state = self.inner.read().unwrap();
         [
             ServerMessage::ConfigSync {
@@ -410,6 +415,7 @@ impl ControlHub {
                 log_file_max_mb: state.config.log_file_max_mb,
                 server_log_enabled: state.config.server_log_enabled,
                 operations_log_enabled: state.config.operations_log_enabled,
+                photo_folder: state.config.photo_folder.clone(),
             },
             ServerMessage::NotificationsSync {
                 items: state.notifications.clone(),
@@ -422,6 +428,10 @@ impl ControlHub {
             state.account_status.to_message(),
             ServerMessage::RuntimeInfo {
                 installs: state.runtime_info.clone(),
+            },
+            ServerMessage::PhotosSync {
+                folder: state.photos.0.clone(),
+                photos: state.photos.1.clone(),
             },
         ]
     }
@@ -592,6 +602,7 @@ impl ControlHub {
             log_file_max_mb: config.log_file_max_mb,
             server_log_enabled: config.server_log_enabled,
             operations_log_enabled: config.operations_log_enabled,
+            photo_folder: config.photo_folder.clone(),
         };
         apply_to_logs(self.logs(), &config);
         self.inner.write().unwrap().config = config;
@@ -768,6 +779,26 @@ impl ControlHub {
     pub fn publish_memo(&self, text: String) {
         let msg = ServerMessage::MemoSync { text: text.clone() };
         self.inner.write().unwrap().memo = text;
+        let _ = self.tx.send(msg);
+    }
+
+    /// The live photo shelf folder, as configured (`~` unexpanded).
+    pub fn photo_folder(&self) -> String {
+        self.inner.read().unwrap().config.photo_folder.clone()
+    }
+
+    /// Stores the photo shelf's folder and listing and broadcasts photos.sync, unless both are unchanged.
+    pub fn publish_photos_if_changed(&self, folder: String, photos: Vec<PhotoEntry>) {
+        let mut state = self.inner.write().unwrap();
+        if state.photos.0 == folder && state.photos.1 == photos {
+            return;
+        }
+        let msg = ServerMessage::PhotosSync {
+            folder: folder.clone(),
+            photos: photos.clone(),
+        };
+        state.photos = (folder, photos);
+        drop(state);
         let _ = self.tx.send(msg);
     }
 
@@ -1192,6 +1223,7 @@ mod tests {
                 log_file_max_mb: Default::default(),
                 server_log_enabled: true,
                 operations_log_enabled: true,
+                photo_folder: crate::photo_shelf::DEFAULT_PHOTO_FOLDER.into(),
             },
             vec![],
             snapshot_with("@1"),
@@ -1204,6 +1236,30 @@ mod tests {
         assert!(matches!(msgs[4], ServerMessage::MemoSync { .. }));
         assert!(matches!(msgs[5], ServerMessage::AccountStatus { .. }));
         assert!(matches!(msgs[6], ServerMessage::RuntimeInfo { .. }));
+        assert!(matches!(msgs[7], ServerMessage::PhotosSync { .. }));
+    }
+
+    #[tokio::test]
+    async fn photos_sync_is_broadcast_only_when_the_folder_or_listing_changes() {
+        let hub = ControlHub::new(ConfigView::default(), vec![], snapshot_with("@1"));
+        let mut rx = hub.subscribe();
+        let one = vec![PhotoEntry { name: "a.jpg".into(), mtime_ms: 1 }];
+        hub.publish_photos_if_changed("~/Downloads".into(), one.clone());
+        hub.publish_photos_if_changed("~/Downloads".into(), one.clone());
+        hub.publish_photos_if_changed("~/Pictures".into(), one.clone());
+        for folder in ["~/Downloads", "~/Pictures"] {
+            match rx.recv().await.unwrap() {
+                ServerMessage::PhotosSync { folder: got, photos } => {
+                    assert_eq!((got.as_str(), photos), (folder, one.clone()));
+                }
+                other => panic!("expected photos.sync, got {other:?}"),
+            }
+        }
+        assert!(rx.try_recv().is_err());
+        assert!(matches!(
+            &hub.connect_messages()[7],
+            ServerMessage::PhotosSync { folder, .. } if folder == "~/Pictures"
+        ));
     }
 
     #[test]
@@ -1486,6 +1542,7 @@ mod tests {
             log_file_max_mb: Default::default(),
             server_log_enabled: true,
             operations_log_enabled: true,
+            photo_folder: crate::photo_shelf::DEFAULT_PHOTO_FOLDER.into(),
         });
         assert!(matches!(
             rx.recv().await.unwrap(),

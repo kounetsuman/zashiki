@@ -53,6 +53,13 @@ fn parse_config(input: Option<&serde_json::Value>) -> ConfigView {
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_string);
+    let photo_folder = obj
+        .and_then(|o| o.get("photoFolder"))
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(crate::photo_shelf::DEFAULT_PHOTO_FOLDER)
+        .to_string();
     ConfigView {
         notify_sound: field("notifySound", true),
         update_check: field("updateCheck", true),
@@ -67,6 +74,7 @@ fn parse_config(input: Option<&serde_json::Value>) -> ConfigView {
         log_file_max_mb: parse_log_file_max_mb(obj),
         server_log_enabled: field("serverLogEnabled", true),
         operations_log_enabled: field("operationsLogEnabled", true),
+        photo_folder,
     }
 }
 
@@ -258,6 +266,10 @@ pub fn write_config_memo_enabled(path: &Path, enabled: bool) -> std::io::Result<
 
 pub fn write_config_editor(path: &Path, editor: &str) -> std::io::Result<()> {
     write_config_field(path, "editor", serde_json::Value::String(editor.to_string()))
+}
+
+pub fn write_config_photo_folder(path: &Path, folder: &str) -> std::io::Result<()> {
+    write_config_field(path, "photoFolder", serde_json::Value::String(folder.to_string()))
 }
 
 pub fn write_config_footer_thresholds(
@@ -745,6 +757,27 @@ mod tests {
         assert_eq!(parse(json!({"editor": ""})).editor, None);
         assert_eq!(parse(json!({"editor": 1})).editor, None);
         assert_eq!(parse(json!({})).editor, None);
+    }
+
+    #[test]
+    fn parse_config_reads_photo_folder_and_defaults_to_downloads() {
+        assert_eq!(parse(json!({})).photo_folder, "~/Downloads");
+        assert_eq!(parse(json!({"photoFolder": "  ~/Pictures  "})).photo_folder, "~/Pictures");
+        assert_eq!(parse(json!({"photoFolder": "   "})).photo_folder, "~/Downloads");
+        assert_eq!(parse(json!({"photoFolder": 3})).photo_folder, "~/Downloads");
+    }
+
+    #[test]
+    fn write_config_photo_folder_sets_and_clears() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        write_config_editor(&path, "code -w").unwrap();
+        write_config_photo_folder(&path, "/tmp/in").unwrap();
+        let c = read_config(&path);
+        assert_eq!(c.photo_folder, "/tmp/in");
+        assert_eq!(c.editor, Some("code -w".into()));
+        write_config_photo_folder(&path, "").unwrap();
+        assert_eq!(read_config(&path).photo_folder, "~/Downloads");
     }
 
     #[test]
