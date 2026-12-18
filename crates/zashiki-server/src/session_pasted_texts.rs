@@ -54,6 +54,9 @@ impl PastedTextScan {
         let display = entry.get("display").and_then(Value::as_str).unwrap_or("");
         let records = pastes.iter().filter_map(|(id, paste)| {
             let paste_number = paste_number(id, paste)?;
+            if !placeholder_sent(display, paste_number) {
+                return None;
+            }
             Some(PastedTextRecord {
                 key: pasted_text_key(timestamp, paste_number),
                 paste_number,
@@ -62,11 +65,22 @@ impl PastedTextScan {
                 source: text_source(paste)?,
             })
         });
-        self.by_session.entry(sid.to_string()).or_default().extend(records);
+        let listed = self.by_session.entry(sid.to_string()).or_default();
+        for record in records {
+            listed.retain(|older| !record.resends(older));
+            listed.push(record);
+        }
     }
 
     pub fn of_session(&self, sid: &str) -> Vec<PastedTextRecord> {
         self.by_session.get(sid).cloned().unwrap_or_default()
+    }
+}
+
+impl PastedTextRecord {
+    /// Whether this is `older` sent again: recalling a prompt copies its pastes into the new entry.
+    fn resends(&self, older: &PastedTextRecord) -> bool {
+        self.paste_number == older.paste_number && self.source == older.source
     }
 }
 
@@ -98,6 +112,14 @@ fn is_hex(hash: &str) -> bool {
     !hash.is_empty() && hash.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
+/// Whether the prompt as sent still holds the paste's placeholder, `[Pasted text #<n>]` or
+/// `[Pasted text #<n> +<M> lines]`. Claude Code keeps a paste whose placeholder was deleted before
+/// sending, but that text was never sent.
+fn placeholder_sent(display: &str, paste_number: u32) -> bool {
+    display.contains(&format!("[Pasted text #{paste_number}]"))
+        || shown_line_count(display, paste_number).is_some()
+}
+
 /// The `M` of `[Pasted text #<n> +<M> lines]` in the prompt as Claude Code displayed it.
 fn shown_line_count(display: &str, paste_number: u32) -> Option<u32> {
     let opening = format!("[Pasted text #{paste_number} +");
@@ -110,19 +132,37 @@ pub fn paste_cache_file(paste_cache_dir: &Path, hash: &str) -> PathBuf {
     paste_cache_dir.join(format!("{hash}.txt"))
 }
 
-/// The list item for a paste whose text is `text`. The line count follows Claude Code's placeholder,
-/// which counts line breaks.
-pub fn pasted_text(record: &PastedTextRecord, text: &str) -> PastedText {
-    let counted = u32::try_from(text.matches('\n').count()).unwrap_or(u32::MAX);
+/// What the list shows of a text, so a text already seen need not be read again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PastedTextSummary {
+    preview: Vec<String>,
+    /// Line breaks, but at least one line for a text that is not empty.
+    line_count: u32,
+}
+
+impl PastedTextSummary {
+    pub fn of(text: &str) -> Self {
+        let line_breaks = u32::try_from(text.matches('\n').count()).unwrap_or(u32::MAX);
+        Self {
+            preview: text
+                .lines()
+                .take(PREVIEW_LINES)
+                .map(|line| line.chars().take(PREVIEW_LINE_CHARS).collect())
+                .collect(),
+            line_count: if text.is_empty() { 0 } else { line_breaks.max(1) },
+        }
+    }
+}
+
+/// The list item for a paste whose text is summarized by `summary`. The line count follows Claude
+/// Code's placeholder, which counts line breaks; without one, a text that has no line break still
+/// counts as one line.
+pub fn pasted_text(record: &PastedTextRecord, summary: &PastedTextSummary) -> PastedText {
     PastedText {
         key: record.key.clone(),
         paste_number: record.paste_number,
-        line_count: record.shown_line_count.unwrap_or(counted),
-        preview: text
-            .lines()
-            .take(PREVIEW_LINES)
-            .map(|line| line.chars().take(PREVIEW_LINE_CHARS).collect())
-            .collect(),
+        line_count: record.shown_line_count.unwrap_or(summary.line_count),
+        preview: summary.preview.clone(),
         timestamp: record.timestamp,
     }
 }
@@ -138,6 +178,10 @@ mod tests {
         json!({"display": display, "pastedContents": pastes, "timestamp": timestamp,
             "project": "/work/repo", "sessionId": sid})
         .to_string()
+    }
+
+    fn item(record: &PastedTextRecord, text: &str) -> PastedText {
+        pasted_text(record, &PastedTextSummary::of(text))
     }
 
     fn scan(lines: &[String]) -> PastedTextScan {
@@ -170,9 +214,42 @@ mod tests {
     }
 
     #[test]
+    fn a_paste_whose_placeholder_was_deleted_before_sending_is_left_out() {
+        let scan = scan(&[entry(
+            SID,
+            100,
+            "kept [Pasted text #2] and [Pasted text #3 +1 lines], not #1 nor [Pasted text #10]",
+            json!({
+                "1": {"id": 1, "type": "text", "content": "deleted"},
+                "2": {"id": 2, "type": "text", "content": "short"},
+                "3": {"id": 3, "type": "text", "content": "a\nb"},
+            }),
+        )]);
+        let numbers: Vec<u32> = scan.of_session(SID).iter().map(|r| r.paste_number).collect();
+        assert_eq!(numbers, vec![2, 3]);
+    }
+
+    #[test]
+    fn a_prompt_sent_again_lists_its_pastes_once_at_the_newest_time() {
+        let inline = json!({"1": {"id": 1, "type": "text", "content": "same"}});
+        let cached = json!({"2": {"id": 2, "type": "text", "contentHash": "ab12"}});
+        let scan = scan(&[
+            entry(SID, 100, "[Pasted text #1]", inline.clone()),
+            entry(SID, 200, "[Pasted text #2 +3 lines]", cached.clone()),
+            entry(SID, 300, "again [Pasted text #1]", inline),
+            entry(SID, 400, "again [Pasted text #2 +3 lines]", cached),
+            entry(SID, 500, "[Pasted text #1]", json!({"1": {"id": 1, "type": "text", "content": "other"}})),
+            entry("s-2", 600, "[Pasted text #1]", json!({"1": {"id": 1, "type": "text", "content": "same"}})),
+        ]);
+        let keys: Vec<String> = scan.of_session(SID).into_iter().map(|r| r.key).collect();
+        assert_eq!(keys, vec!["300:1", "400:2", "500:1"]);
+        assert_eq!(scan.of_session("s-2").len(), 1);
+    }
+
+    #[test]
     fn other_sessions_and_other_paste_types_are_left_out() {
         let scan = scan(&[
-            entry("s-2", 100, "", json!({"1": {"id": 1, "type": "text", "content": "theirs"}})),
+            entry("s-2", 100, "[Pasted text #1]", json!({"1": {"id": 1, "type": "text", "content": "theirs"}})),
             entry(SID, 200, "[Image #1]", json!({"1": {"id": 1, "type": "image", "content": "iVBORw0KGgo="}})),
         ]);
         assert!(scan.of_session(SID).is_empty());
@@ -185,7 +262,7 @@ mod tests {
         let scan = scan(&[entry(
             SID,
             100,
-            "",
+            "[Pasted text #3] [Pasted text #4] [Pasted text #5]",
             json!({
                 "3": {"id": "3", "type": "text", "content": "x"},
                 "4": {"type": "text", "content": "y"},
@@ -201,7 +278,7 @@ mod tests {
         let scan = scan(&[entry(
             SID,
             100,
-            "",
+            "[Pasted text #1] [Pasted text #2] [Pasted text #3]",
             json!({
                 "1": {"id": 1, "type": "text", "contentHash": "../../secret"},
                 "2": {"id": 2, "type": "text", "contentHash": ""},
@@ -220,7 +297,7 @@ mod tests {
             json!({"display": "", "pastedContents": pastes, "timestamp": 100}).to_string(),
             json!({"display": "", "pastedContents": pastes, "sessionId": SID}).to_string(),
             json!({"display": "", "pastedContents": "nope", "timestamp": 100, "sessionId": SID}).to_string(),
-            entry(SID, 300, "", pastes.clone()),
+            entry(SID, 300, "[Pasted text #1]", pastes.clone()),
         ]);
         let keys: Vec<String> = scan.of_session(SID).into_iter().map(|r| r.key).collect();
         assert_eq!(keys, vec!["300:1"]);
@@ -236,21 +313,32 @@ mod tests {
 
     #[test]
     fn the_list_item_counts_line_breaks_when_no_placeholder_says_otherwise() {
-        let counted = pasted_text(&record("1:1", 1, None, 1, PastedTextSource::Inline(String::new())), "a\nb\nc\n");
+        let counted = item(&record("1:1", 1, None, 1, PastedTextSource::Inline(String::new())), "a\nb\nc\n");
         assert_eq!(counted.line_count, 3);
-        let shown = pasted_text(&record("1:1", 1, Some(9), 1, PastedTextSource::Inline(String::new())), "a\nb");
+        let shown = item(&record("1:1", 1, Some(9), 1, PastedTextSource::Inline(String::new())), "a\nb");
         assert_eq!(shown.line_count, 9);
+    }
+
+    #[test]
+    fn a_text_without_a_line_break_counts_as_one_line_when_no_placeholder_says_otherwise() {
+        let unshown = |text: &str| {
+            item(&record("1:1", 1, None, 1, PastedTextSource::Inline(String::new())), text).line_count
+        };
+        assert_eq!(unshown("one line"), 1);
+        assert_eq!(unshown("a\nb"), 1);
+        assert_eq!(unshown("a\nb\nc"), 2);
+        assert_eq!(unshown(""), 0);
     }
 
     #[test]
     fn the_preview_is_the_first_two_lines_capped_in_length() {
         let long = "あ".repeat(250);
-        let item = pasted_text(
+        let capped = item(
             &record("7:2", 2, None, 7, PastedTextSource::Inline(String::new())),
             &format!("{long}\r\nsecond\nthird"),
         );
         assert_eq!(
-            item,
+            capped,
             PastedText {
                 key: "7:2".into(),
                 paste_number: 2,
@@ -259,7 +347,7 @@ mod tests {
                 timestamp: 7,
             }
         );
-        let single = pasted_text(&record("7:3", 3, None, 7, PastedTextSource::Inline(String::new())), "one");
+        let single = item(&record("7:3", 3, None, 7, PastedTextSource::Inline(String::new())), "one");
         assert_eq!(single.preview, vec!["one".to_string()]);
     }
 

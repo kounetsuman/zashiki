@@ -8,6 +8,7 @@ import {
   openedFilesListenFailureNotice,
   openFilesFailureNotice,
   openInEditorFailureNotice,
+  pastedTextCopyFailureNotice,
   pastedTextFailureNotice,
   sessionImageFailureNotice,
   unreadableFileNotice,
@@ -219,6 +220,21 @@ describe("pastedTextFailureNotice", () => {
         title: "failureNotice.pastedTextTitle",
         body: `failureNotice.pastedTextAdvice ${t("failureNotice.detail", {
           detail: "HTTP 404",
+        })}`,
+      },
+    });
+  });
+});
+
+describe("pastedTextCopyFailureNotice", () => {
+  it("says the pasted text could not be copied, with the error as detail", () => {
+    expect(pastedTextCopyFailureNotice(new Error("denied"), t)).toEqual({
+      key: "pasted-text-copy",
+      notice: {
+        level: "error",
+        title: "failureNotice.pastedTextCopyTitle",
+        body: `failureNotice.pastedTextCopyAdvice ${t("failureNotice.detail", {
+          detail: "denied",
         })}`,
       },
     });

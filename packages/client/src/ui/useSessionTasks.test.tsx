@@ -52,9 +52,39 @@ describe("useSessionTasks", () => {
     expect(result.current).toHaveLength(1);
 
     rerender({ id: "t2" });
-    expect(result.current).toEqual([]);
+    expect(result.current).toBeUndefined();
     await act(async () => resolve([task("t2:0")]));
     expect(result.current).toEqual([task("t2:0")]);
+  });
+
+  it("tells a list still loading apart from a loaded empty one", async () => {
+    let resolve: (value: SessionTask[]) => void = () => undefined;
+    const tasks = vi.fn(
+      () =>
+        new Promise<SessionTask[]>((r) => {
+          resolve = r;
+        }),
+    );
+    const api = { tasks };
+    const { result } = renderHook(() => useSessionTasks(api, "t1"));
+    expect(result.current).toBeUndefined();
+    await act(async () => resolve([]));
+    expect(result.current).toEqual([]);
+  });
+
+  it("stays loading while the first fetch for the terminal fails", async () => {
+    const tasks = vi
+      .fn<(id: string) => Promise<SessionTask[]>>()
+      .mockRejectedValueOnce(new Error("HTTP 500"))
+      .mockResolvedValueOnce([]);
+    const api = { tasks };
+    const { result } = renderHook(() => useSessionTasks(api, "t1"));
+    await act(async () => {});
+    expect(result.current).toBeUndefined();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SESSION_TASKS_POLL_MS);
+    });
+    expect(result.current).toEqual([]);
   });
 
   it("keeps the last tasks when a poll fails", async () => {

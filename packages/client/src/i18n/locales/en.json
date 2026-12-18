@@ -159,7 +159,9 @@
     "commitPatchTitle": "Couldn't read the commit",
     "commitPatchAdvice": "It may no longer be in its repository. Try again.",
     "pastedTextTitle": "Couldn't read the pasted text",
-    "pastedTextAdvice": "It may no longer be in Claude Code's prompt history. Try again."
+    "pastedTextAdvice": "It may no longer be in Claude Code's prompt history. Try again.",
+    "pastedTextCopyTitle": "Couldn't copy the pasted text",
+    "pastedTextCopyAdvice": "The clipboard didn't take it. Try again, or open it in the Viewer and copy it from there."
   },
   "toast": {
     "sessionIdCopied": "Copied the session ID",

@@ -229,6 +229,25 @@ export function pastedTextFailureNotice(
   };
 }
 
+/** A text of the pasted texts popover arrived but the clipboard would not take it. */
+export function pastedTextCopyFailureNotice(
+  error: unknown,
+  t: Translate,
+): FailureNotice {
+  return {
+    key: "pasted-text-copy",
+    notice: {
+      level: "error",
+      title: t("failureNotice.pastedTextCopyTitle"),
+      body: adviceWithDetail(
+        t("failureNotice.pastedTextCopyAdvice"),
+        errorDetail(error),
+        t,
+      ),
+    },
+  };
+}
+
 /** A commit of the commits popover could not be fetched to open it in the Viewer. */
 export function commitPatchFailureNotice(
   error: unknown,

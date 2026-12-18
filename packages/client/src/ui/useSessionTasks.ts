@@ -10,12 +10,13 @@ const NO_TASKS: SessionTask[] = [];
 /**
  * The task list of the active Cockpit Terminal's Claude Session, fetched when it becomes active
  * and again a poll interval after each fetch settles while it stays so. An answer arriving after the
- * terminal changed is dropped, and a failed poll keeps the last list shown.
+ * terminal changed is dropped, and a failed poll keeps the last list shown. `undefined` until the first
+ * answer for the active terminal arrives, so a list still loading is told apart from an empty one.
  */
 export function useSessionTasks(
   api: Pick<CockpitTerminalsApi, "tasks"> | undefined,
   cockpitTerminalId: string | null,
-): SessionTask[] {
+): SessionTask[] | undefined {
   const [tasks, setTasks] = useState<{
     cockpitTerminalId: string;
     tasks: SessionTask[];
@@ -40,7 +41,8 @@ export function useSessionTasks(
     };
   }, [api, cockpitTerminalId]);
 
+  if (api === undefined || cockpitTerminalId === null) return NO_TASKS;
   return tasks !== null && tasks.cockpitTerminalId === cockpitTerminalId
     ? tasks.tasks
-    : NO_TASKS;
+    : undefined;
 }

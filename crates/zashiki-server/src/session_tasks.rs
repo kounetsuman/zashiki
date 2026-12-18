@@ -38,6 +38,9 @@ pub fn session_tasks(jsonl: &str) -> Vec<SessionTask> {
     let mut tasks: Vec<SessionTask> = Vec::new();
     let mut calls: HashMap<String, TaskCall> = HashMap::new();
     for line in jsonl.lines() {
+        if !can_change_tasks(line, !calls.is_empty()) {
+            continue;
+        }
         let Some(entry) = main_entry(line) else {
             continue;
         };
@@ -48,6 +51,14 @@ pub fn session_tasks(jsonl: &str) -> Vec<SessionTask> {
         }
     }
     tasks
+}
+
+/// Whether a line may hold a task tool call or a result for a call still waiting for one, checked on
+/// the raw text so the many other lines of a long transcript are not parsed on every poll.
+fn can_change_tasks(line: &str, awaiting_results: bool) -> bool {
+    let task_call = line.contains("\"tool_use\"")
+        && [CREATE_TOOL, UPDATE_TOOL, TODO_WRITE_TOOL].iter().any(|tool| line.contains(tool));
+    task_call || (awaiting_results && line.contains("\"tool_result\""))
 }
 
 fn main_entry(line: &str) -> Option<Value> {
@@ -434,6 +445,61 @@ mod tests {
             create("c1", "1", "Read")[1].clone(),
         ]);
         assert_eq!(summary(&tasks), vec![("1", "Read", Pending)]);
+    }
+
+    fn unrelated_lines(call: &str) -> Vec<String> {
+        vec![
+            json!({"type": "assistant", "message": {"content": [{"type": "text", "text": "I will call TaskCreate next"}]}}).to_string(),
+            tool_use(call, "Bash", json!({"command": "ls"})),
+            tool_result(call, "README.md", json!({"stdout": "README.md"})),
+            json!({"type": "user", "message": {"content": "thanks"}}).to_string(),
+            json!({"type": "system", "subtype": "turn_duration"}).to_string(),
+        ]
+    }
+
+    #[test]
+    fn task_lines_among_many_unrelated_ones_give_the_same_list() {
+        let spaced_create = "{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"id\": \"c2\", \"name\": \"TaskCreate\", \"input\": {\"subject\": \"Write\"}}]}}";
+        let spaced_result = "{\"type\": \"user\", \"toolUseResult\": {\"task\": {\"id\": \"2\"}}, \"message\": {\"content\": [{\"type\": \"tool_result\", \"tool_use_id\": \"c2\", \"content\": \"ok\"}]}}";
+        let mut lines = Vec::new();
+        for (index, pair) in [
+            create("c1", "1", "Read").to_vec(),
+            vec![spaced_create.to_string(), spaced_result.to_string()],
+            update("u1", json!({"taskId": "1", "status": "completed"})).to_vec(),
+            todo_write("w1", json!([{"content": "Old", "status": "pending"}])).to_vec(),
+            create("c3", "3", "Test").to_vec(),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            for round in 0..50 {
+                lines.extend(unrelated_lines(&format!("bash-{index}-{round}")));
+            }
+            let [call, result] = <[String; 2]>::try_from(pair).unwrap();
+            lines.push(call);
+            lines.extend(unrelated_lines(&format!("between-{index}")));
+            lines.push(result);
+        }
+        assert_eq!(summary(&tasks_of(&lines)), vec![("todo-1", "Old", Pending), ("3", "Test", Pending)]);
+
+        let without_todo_write: Vec<String> =
+            lines.into_iter().filter(|line| !line.contains(TODO_WRITE_TOOL) && !line.contains("\"w1\"")).collect();
+        assert_eq!(
+            summary(&tasks_of(&without_todo_write)),
+            vec![("1", "Read", Completed), ("2", "Write", Pending), ("3", "Test", Pending)]
+        );
+    }
+
+    #[test]
+    fn only_task_calls_and_results_awaited_by_one_are_parsed() {
+        for line in unrelated_lines("b1") {
+            assert!(!can_change_tasks(&line, false), "{line}");
+        }
+        let bash_result = &unrelated_lines("b1")[2];
+        assert!(can_change_tasks(bash_result, true));
+        for line in [create("c1", "1", "Read")[0].clone(), update("u1", json!({"taskId": "1"}))[0].clone()] {
+            assert!(can_change_tasks(&line, false), "{line}");
+        }
     }
 
     #[test]
