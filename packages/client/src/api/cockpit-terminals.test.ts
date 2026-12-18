@@ -109,6 +109,60 @@ describe("createCockpitTerminalsApi.faviconUrl", () => {
   });
 });
 
+describe("createCockpitTerminalsApi.images", () => {
+  it("GETs the terminal's images with the token header", async () => {
+    const image = {
+      key: "u1:0",
+      tab: "pasted",
+      pasteNumber: 1,
+      source: "user",
+      mediaType: "image/png",
+      byteLength: 8,
+    };
+    const fetchFn = vi.fn(
+      async () => new Response(JSON.stringify({ images: [image] })),
+    );
+    const api = createCockpitTerminalsApi(
+      "http://host",
+      "tok",
+      fetchFn as never,
+    );
+    expect(await api.images("@1")).toEqual([image]);
+    const [url, init] = fetchFn.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ];
+    expect(url).toBe("http://host/api/cockpit-terminals/images?id=%401");
+    expect(init.headers).toEqual({ "x-zashiki-token": "tok" });
+  });
+
+  it("fetches one image's bytes from its URL", async () => {
+    const fetchFn = vi.fn(
+      async () =>
+        new Response(new Uint8Array([1, 2, 3]), {
+          headers: { "content-type": "image/png" },
+        }),
+    );
+    const api = createCockpitTerminalsApi(
+      "http://host",
+      "tok",
+      fetchFn as never,
+    );
+    const blob = await api.image("@1", "u1:0");
+    expect(blob.type).toBe("image/png");
+    expect(blob.size).toBe(3);
+    expect((fetchFn.mock.calls[0] as unknown[])[0]).toBe(
+      api.imageUrl("@1", "u1:0"),
+    );
+  });
+
+  it("rejects an image the server no longer has", async () => {
+    const fetchFn = vi.fn(async () => new Response("{}", { status: 404 }));
+    const api = createCockpitTerminalsApi("http://host", "t", fetchFn as never);
+    await expect(api.image("@1", "u1:0")).rejects.toThrow("HTTP 404");
+  });
+});
+
 describe("createCockpitTerminalsApi.backgroundTasks", () => {
   it("GETs every terminal's background tasks with the token header", async () => {
     const task = {

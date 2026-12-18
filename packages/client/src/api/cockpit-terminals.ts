@@ -7,13 +7,15 @@ import {
   cockpitTerminalLastActivityResponseSchema,
   cockpitTerminalTailResponseSchema,
   type SessionEvent,
+  type SessionImage,
   type SessionLink,
+  sessionImagesResponseSchema,
   sessionLinksResponseSchema,
   sessionStatsResponseSchema,
 } from "@zashiki/shared";
 
 import { authHeaders } from "../lib/token.js";
-import { sessionLinkFaviconUrl } from "../lib/url.js";
+import { sessionImageUrl, sessionLinkFaviconUrl } from "../lib/url.js";
 
 /** The read REST for how long each Cockpit Terminal has been left alone, what it last showed, and
  * the links and activity of its Claude Session. */
@@ -30,6 +32,19 @@ export interface CockpitTerminalsApi {
     signal?: AbortSignal,
     options?: { details?: boolean },
   ): Promise<SessionLink[]>;
+  /** The images pasted into or returned to the Claude Session, oldest first, without their bytes. */
+  images(
+    cockpitTerminalId: string,
+    signal?: AbortSignal,
+  ): Promise<SessionImage[]>;
+  /** The URL of one listed image's bytes, for `<img>`. */
+  imageUrl(cockpitTerminalId: string, key: string): string;
+  /** One listed image's bytes, typed by the server. */
+  image(
+    cockpitTerminalId: string,
+    key: string,
+    signal?: AbortSignal,
+  ): Promise<Blob>;
   /** What the Claude Session did, oldest first, for the Session Stats View. */
   stats(
     cockpitTerminalId: string,
@@ -81,6 +96,26 @@ export function createCockpitTerminalsApi(
         await getJson(`/api/cockpit-terminals/links?${query}`, signal),
       );
       return body.links;
+    },
+    async images(cockpitTerminalId, signal) {
+      const query = new URLSearchParams({ id: cockpitTerminalId });
+      const body = sessionImagesResponseSchema.parse(
+        await getJson(`/api/cockpit-terminals/images?${query}`, signal),
+      );
+      return body.images;
+    },
+    imageUrl(cockpitTerminalId, key) {
+      return sessionImageUrl(base, cockpitTerminalId, key, token);
+    },
+    async image(cockpitTerminalId, key, signal) {
+      const res = await fetchFn(
+        sessionImageUrl(base, cockpitTerminalId, key, token),
+        {
+          signal,
+        },
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return await res.blob();
     },
     async stats(cockpitTerminalId, signal) {
       const query = new URLSearchParams({ id: cockpitTerminalId });
