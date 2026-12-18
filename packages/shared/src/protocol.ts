@@ -1077,6 +1077,30 @@ export const sessionImagesResponseSchema = z.object({
 
 export type SessionImagesResponse = z.infer<typeof sessionImagesResponseSchema>;
 
+/** One text pasted into a Claude Session; its full text is at `/api/cockpit-terminals/pasted-text` under `key`. */
+export const pastedTextSchema = z.object({
+  key: z.string(),
+  /** The `#N` Claude Code gave the paste. */
+  pasteNumber: z.number().int(),
+  /** The `+M lines` Claude Code showed for it. */
+  lineCount: z.number().int(),
+  /** Up to the first two lines, each cut short. */
+  preview: z.array(z.string()),
+  /** Epoch ms of the prompt it was pasted into. */
+  timestamp: z.number(),
+});
+
+export type PastedText = z.infer<typeof pastedTextSchema>;
+
+/** `GET /api/cockpit-terminals/pasted-texts?id=`: oldest first. */
+export const sessionPastedTextsResponseSchema = z.object({
+  pastedTexts: z.array(pastedTextSchema),
+});
+
+export type SessionPastedTextsResponse = z.infer<
+  typeof sessionPastedTextsResponseSchema
+>;
+
 /** Where a background task stands: running, ended (with its notice once written), or cut off with its
  * Claude Session. */
 export const backgroundTaskPhaseSchema = z.enum([
