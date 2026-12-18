@@ -209,3 +209,22 @@ export function sessionImageFailureNotice(
     },
   };
 }
+
+/** A text of the pasted texts popover could not be fetched to copy it or open it in the Viewer. */
+export function pastedTextFailureNotice(
+  error: unknown,
+  t: Translate,
+): FailureNotice {
+  return {
+    key: "pasted-text",
+    notice: {
+      level: "error",
+      title: t("failureNotice.pastedTextTitle"),
+      body: adviceWithDetail(
+        t("failureNotice.pastedTextAdvice"),
+        errorDetail(error),
+        t,
+      ),
+    },
+  };
+}

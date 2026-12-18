@@ -7,6 +7,7 @@ import {
   openedFilesListenFailureNotice,
   openFilesFailureNotice,
   openInEditorFailureNotice,
+  pastedTextFailureNotice,
   sessionImageFailureNotice,
   unreadableFileNotice,
   updateFailureNotice,
@@ -201,6 +202,21 @@ describe("sessionImageFailureNotice", () => {
         level: "error",
         title: "failureNotice.sessionImageTitle",
         body: `failureNotice.sessionImageAdvice ${t("failureNotice.detail", {
+          detail: "HTTP 404",
+        })}`,
+      },
+    });
+  });
+});
+
+describe("pastedTextFailureNotice", () => {
+  it("says the pasted text could not be read, with the error as detail", () => {
+    expect(pastedTextFailureNotice(new Error("HTTP 404"), t)).toEqual({
+      key: "pasted-text",
+      notice: {
+        level: "error",
+        title: "failureNotice.pastedTextTitle",
+        body: `failureNotice.pastedTextAdvice ${t("failureNotice.detail", {
           detail: "HTTP 404",
         })}`,
       },
