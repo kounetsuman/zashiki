@@ -422,7 +422,8 @@
       "notPushed": "Not pushed",
       "pushed": "Pushed",
       "open": "Open in the Viewer",
-      "copy": "Copy the hash"
+      "copy": "Copy the hash",
+      "merge": "merge"
     }
   },
   "update": {

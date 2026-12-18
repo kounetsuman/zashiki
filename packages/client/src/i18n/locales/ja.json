@@ -422,7 +422,8 @@
       "notPushed": "pushしていない",
       "pushed": "push済み",
       "open": "Viewerで開く",
-      "copy": "ハッシュをコピー"
+      "copy": "ハッシュをコピー",
+      "merge": "マージ"
     }
   },
   "update": {

@@ -18,6 +18,7 @@ function commit(sha: string, pushed: boolean, branch?: string): SessionCommit {
     added: 0,
     removed: 0,
     pushed,
+    merge: false,
   };
 }
 

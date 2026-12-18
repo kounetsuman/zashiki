@@ -92,6 +92,13 @@
   font-variant-numeric: tabular-nums;
 }
 
+.cm-merge {
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--ui-control-bg);
+  color: var(--ui-text-dim);
+}
+
 .cm-added {
   color: var(--diff-added);
 }

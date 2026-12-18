@@ -19,6 +19,7 @@ function response(sha: string): SessionCommitsResponse {
         added: 1,
         removed: 0,
         pushed: false,
+        merge: false,
       },
     ],
   };

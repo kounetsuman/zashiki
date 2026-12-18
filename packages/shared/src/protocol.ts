@@ -1134,7 +1134,7 @@ export const sessionCommitSchema = z.object({
   sha: z.string(),
   shortSha: z.string(),
   subject: z.string(),
-  /** The branch the commit was made on, when the transcript recorded it. */
+  /** The branch the commit was made on, when it is known. */
   branch: z.string().optional(),
   /** Epoch ms of the commit's author time. */
   timestamp: z.number(),
@@ -1142,6 +1142,8 @@ export const sessionCommitSchema = z.object({
   removed: z.number().int().nonnegative(),
   /** Whether a remote-tracking branch already contains the commit. */
   pushed: z.boolean(),
+  /** Whether the commit has more than one parent. */
+  merge: z.boolean(),
 });
 
 export type SessionCommit = z.infer<typeof sessionCommitSchema>;

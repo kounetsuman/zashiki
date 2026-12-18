@@ -384,6 +384,7 @@ struct CommitFacts {
     subject: String,
     timestamp: u64,
     committed_at: u64,
+    merge: bool,
     added: u32,
     removed: u32,
 }
@@ -465,16 +466,18 @@ impl SessionCommitsCache {
                 timestamp: commit.facts.timestamp,
                 added: commit.facts.added,
                 removed: commit.facts.removed,
+                merge: commit.facts.merge,
             })
             .collect()
     }
 
-    /// `git show --stat --patch` of a commit `commits` lists, by its full sha.
+    /// `git show --stat --patch` of a commit `commits` lists, by its full sha; a merge shows what it
+    /// brought into its first parent.
     pub async fn patch(&self, work: &RecordedGitWork, sha: &str) -> Option<String> {
         let resolved = self.resolve(work).await;
         let commit = resolved.iter().find(|commit| commit.facts.sha == sha)?;
         let git = ReadOnlyGit::open(&commit.dir).await?;
-        git.stdout_if_ok(&["show", "--stat", "--patch", "--format=fuller", &commit.facts.sha, "--"])
+        git.stdout_if_ok(&["show", "--stat", "--patch", "--diff-merges=first-parent", "--format=fuller", &commit.facts.sha, "--"])
             .await
     }
 
@@ -667,24 +670,26 @@ fn parse_reflog(out: &str, since_sec: u64, branch: Option<String>) -> ReflogComm
     result
 }
 
-const FACTS_FORMAT: &str = "--format=%H%x00%h%x00%at%x00%ct%x00%s";
+const FACTS_FORMAT: &str = "--format=%H%x00%h%x00%at%x00%ct%x00%P%x00%s";
 
 async fn commit_facts(git: &ReadOnlyGit<'_>, sha: &str) -> Option<CommitFacts> {
     let rev = format!("{sha}^{{commit}}");
     let out = git
-        .stdout_if_ok(&["log", "-1", FACTS_FORMAT, "--numstat", &rev, "--"])
+        .stdout_if_ok(&["log", "-1", FACTS_FORMAT, "--numstat", "--diff-merges=first-parent", &rev, "--"])
         .await?;
     parse_commit_facts(&out)
 }
 
 /// The first line of `FACTS_FORMAT` and the `--numstat` lines after it, binary files counting as none.
+/// A merge counts the lines it brought into its first parent.
 fn parse_commit_facts(out: &str) -> Option<CommitFacts> {
     let mut lines = out.lines();
-    let mut head = lines.next()?.splitn(5, '\0');
+    let mut head = lines.next()?.splitn(6, '\0');
     let sha = head.next().filter(|sha| is_sha(sha))?.to_string();
     let short_sha = head.next()?.to_string();
     let timestamp = head.next()?.parse::<u64>().ok()?.saturating_mul(1000);
     let committed_at = head.next()?.parse::<u64>().ok()?;
+    let merge = head.next()?.split_whitespace().count() > 1;
     let subject = head.next()?.to_string();
     let (mut added, mut removed) = (0u32, 0u32);
     for line in lines {
@@ -695,7 +700,7 @@ fn parse_commit_facts(out: &str) -> Option<CommitFacts> {
         added = added.saturating_add(a.parse().unwrap_or(0));
         removed = removed.saturating_add(d.parse().unwrap_or(0));
     }
-    Some(CommitFacts { sha, short_sha, subject, timestamp, committed_at, added, removed })
+    Some(CommitFacts { sha, short_sha, subject, timestamp, committed_at, merge, added, removed })
 }
 
 /// Which of `shas` no remote-tracking branch contains, in one git call. When git cannot answer,
@@ -1129,6 +1134,9 @@ mod tests {
         );
         assert_eq!(commits[0].sha, quiet);
         assert_eq!(commits[2].sha, merge);
+        assert_eq!(commits.iter().map(|c| c.merge).collect::<Vec<_>>(), vec![false, false, true, false]);
+        assert_eq!((commits[2].added, commits[2].removed), (1, 0));
+        assert!(cache.patch(&work, &merge).await.unwrap().contains("+Side"));
         assert!(cache.patch(&work, &quiet).await.unwrap().contains("Quiet"));
         assert_eq!(cache.patch(&work, &unrecorded_on_main).await, None);
         assert_eq!(cache.patch(&work, &amended_away).await, None);
@@ -1211,8 +1219,11 @@ mod tests {
 
     #[test]
     fn numstat_totals_skip_binary_files() {
-        let facts = parse_commit_facts("0123456789abcdef0123456789abcdef01234567\x000123456\x001700000000\x001700000001\x00Subject\n\n3\t1\ta.txt\n-\t-\tb.png\n2\t0\tc.txt\n").unwrap();
+        let facts = parse_commit_facts("0123456789abcdef0123456789abcdef01234567\x000123456\x001700000000\x001700000001\x00aaaa111\x00Subject\n\n3\t1\ta.txt\n-\t-\tb.png\n2\t0\tc.txt\n").unwrap();
         assert_eq!((facts.added, facts.removed, facts.timestamp), (5, 1, 1_700_000_000_000));
+        assert!(!facts.merge);
+        let merge = parse_commit_facts("0123456789abcdef0123456789abcdef01234567\x000123456\x001700000000\x001700000001\x00aaaa111 bbbb222\x00Merge\n").unwrap();
+        assert!(merge.merge);
         assert_eq!(parse_commit_facts(""), None);
     }
 }

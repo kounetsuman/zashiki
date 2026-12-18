@@ -1448,7 +1448,7 @@ mod sessions_persist_rest_tests {
             body,
             serde_json::json!({
                 "commits": [{"sha": sha, "shortSha": short, "subject": "init", "branch": "main",
-                    "timestamp": 0, "added": 1, "removed": 0, "pushed": false}],
+                    "timestamp": 0, "added": 1, "removed": 0, "pushed": false, "merge": false}],
                 "pullRequest": {"number": 7, "url": "https://github.com/o/r/pull/7"},
             })
         );

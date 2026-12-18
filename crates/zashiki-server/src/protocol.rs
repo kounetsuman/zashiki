@@ -951,7 +951,7 @@ pub struct SessionCommit {
     pub sha: String,
     pub short_sha: String,
     pub subject: String,
-    /// The branch the commit was made on, when the transcript recorded it.
+    /// The branch the commit was made on, when it is known.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
     /// Epoch ms of the commit's author time.
@@ -960,6 +960,8 @@ pub struct SessionCommit {
     pub removed: u32,
     /// Whether a remote-tracking branch already contains the commit.
     pub pushed: bool,
+    /// Whether the commit has more than one parent.
+    pub merge: bool,
 }
 
 /// A pull request the Claude Session created.

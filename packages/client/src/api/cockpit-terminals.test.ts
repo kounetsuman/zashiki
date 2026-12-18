@@ -252,6 +252,7 @@ describe("createCockpitTerminalsApi.commits", () => {
         added: 2,
         removed: 1,
         pushed: false,
+        merge: false,
       },
     ],
     pullRequest: { number: 7, url: "https://github.com/o/r/pull/7" },

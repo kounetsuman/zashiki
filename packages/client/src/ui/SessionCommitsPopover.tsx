@@ -151,6 +151,9 @@ function CommitRow({
         <span className="cm-subject">{commit.subject}</span>
         <span className="cm-detail">
           {commit.shortSha} · {fmtImageTime(commit.timestamp)}
+          {commit.merge && (
+            <span className="cm-merge">{t("footer.commits.merge")}</span>
+          )}
           <span className="cm-added">+{commit.added}</span>
           <span className="cm-removed">−{commit.removed}</span>
         </span>

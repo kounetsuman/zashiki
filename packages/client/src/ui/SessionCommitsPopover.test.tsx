@@ -23,6 +23,7 @@ function commit(
   timestamp: number,
   pushed: boolean,
   branch?: string,
+  merge = false,
 ): SessionCommit {
   return {
     sha,
@@ -33,6 +34,7 @@ function commit(
     added: 12,
     removed: 3,
     pushed,
+    merge,
   };
 }
 
@@ -165,6 +167,23 @@ describe("SessionCommitsPopover", () => {
     expect(detail.textContent).toContain("3333333 · 10:02");
     expect(within(detail).getByText("+12")).toBeTruthy();
     expect(within(detail).getByText("−3")).toBeTruthy();
+  });
+
+  it("labels a merge commit, and only that one", () => {
+    const merge = commit(
+      "4444444dddd",
+      "Merge branch 'side'",
+      AT_1002,
+      false,
+      "main",
+      true,
+    );
+    open({ commits: [PUSHED, merge] });
+    const rows = (popover() as HTMLElement).querySelectorAll(".cm-row");
+    const labels = Array.from(rows).map(
+      (row) => row.querySelector(".cm-merge")?.textContent ?? null,
+    );
+    expect(labels).toEqual(["マージ", null]);
   });
 
   it("leaves out a group without commits", () => {
