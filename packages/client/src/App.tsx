@@ -13,6 +13,7 @@ import {
   isClaudeRunning,
   isSinglePathSegment,
   type NotificationSettings,
+  type PastedText,
   partitionNotifications,
   type RuntimeUpdateStatusMessage,
   resolveOrgColor,
@@ -52,6 +53,7 @@ import { diffSide } from "./diff/diff-model.js";
 import type { Locale } from "./i18n/detect.js";
 import i18n from "./i18n/index.js";
 import { nameActivitySessions } from "./lib/activity-sessions.js";
+import { copyTextLater } from "./lib/clipboard-later.js";
 import {
   commitTitle,
   effectiveCustomTitle,
@@ -90,6 +92,7 @@ import {
   stalledCockpitTerminalIds,
 } from "./session/background-task-rows.js";
 import { sessionImageFile } from "./session/session-images.js";
+import { pastedTextFileName } from "./session/session-pasted-texts.js";
 import {
   clampFiveHourWhenLimited,
   fmtResetClock,
@@ -122,6 +125,8 @@ import {
   openedFilesListenFailureNotice,
   openFilesFailureNotice,
   openInEditorFailureNotice,
+  pastedTextCopyFailureNotice,
+  pastedTextFailureNotice,
   sessionImageFailureNotice,
   unreadableFileNotice,
   updateFailureNotice,
@@ -164,6 +169,7 @@ import { type FileDropError, useFileDrop } from "./ui/useFileDrop.js";
 import { useIdleCockpitTerminals } from "./ui/useIdleCockpitTerminals.js";
 import { useLocalNotices } from "./ui/useLocalNotices.js";
 import { useOpenedFiles } from "./ui/useOpenedFiles.js";
+import { usePastedTexts } from "./ui/usePastedTexts.js";
 import { usePoppedOut } from "./ui/usePoppedOut.js";
 import { useQuitGuard } from "./ui/useQuitGuard.js";
 import { useSeenNotifications } from "./ui/useSeenNotifications.js";
@@ -575,6 +581,10 @@ export function App({
   );
   const [openLinksNonce, setOpenLinksNonce] = useState(0);
   const activeSessionImages = useSessionImages(cockpitTerminalsApi, activeSess);
+  const activeSessionPastedTexts = usePastedTexts(
+    cockpitTerminalsApi,
+    activeSess,
+  );
   const activeSessionImageUrl = useMemo(
     () =>
       cockpitTerminalsApi === undefined || activeSess === null
@@ -932,6 +942,33 @@ export function App({
       );
     },
     [cockpitTerminalsApi, activeSess, openExternalMediaFile, showFailure, t],
+  );
+
+  const copyPastedText = useCallback(
+    (pastedText: PastedText): void => {
+      if (cockpitTerminalsApi === undefined || activeSess === null) return;
+      const text = cockpitTerminalsApi.pastedText(activeSess, pastedText.key);
+      text.catch((error: unknown) =>
+        showFailure(pastedTextFailureNotice(error, t)),
+      );
+      if (navigator.clipboard === undefined) return;
+      void copyTextLater(text, navigator.clipboard, {
+        copied: () => flashCopyToast(t("toast.copied")),
+        failed: (error) => showFailure(pastedTextCopyFailureNotice(error, t)),
+      });
+    },
+    [cockpitTerminalsApi, activeSess, showFailure, flashCopyToast, t],
+  );
+
+  const openPastedText = useCallback(
+    (pastedText: PastedText): void => {
+      if (cockpitTerminalsApi === undefined || activeSess === null) return;
+      cockpitTerminalsApi.pastedText(activeSess, pastedText.key).then(
+        (text) => openExternalFile(pastedTextFileName(pastedText), text),
+        (error: unknown) => showFailure(pastedTextFailureNotice(error, t)),
+      );
+    },
+    [cockpitTerminalsApi, activeSess, openExternalFile, showFailure, t],
   );
 
   const copyStatsRow = useCallback(
@@ -1725,6 +1762,12 @@ export function App({
                 imageUrl={activeSessionImageUrl}
                 onOpenImage={openSessionImage}
                 onImagesClosed={store.focusTerminal}
+                pastedTexts={activeSessionPastedTexts}
+                onCopyPastedText={copyPastedText}
+                onOpenPastedText={
+                  cockpitTerminalsApi !== undefined ? openPastedText : undefined
+                }
+                onPastedTextsClosed={store.focusTerminal}
                 onOpenStats={
                   cockpitTerminalsApi !== undefined
                     ? sessionStats.show

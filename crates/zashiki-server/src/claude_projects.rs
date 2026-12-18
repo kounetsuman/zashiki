@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::background_tasks::{BackgroundTaskScan, TaskRecord};
@@ -16,15 +16,23 @@ use crate::jsonl::{
     background_task_id, claude_project_dir_name, subagent_tokens, SessionUsageData,
     SessionUsageScan, SubagentTokens, TitleScan, user_prompt_ms, TranscriptTitle,
 };
-use crate::protocol::{ConversationItem, SessionEvent, SessionImage, SessionLink};
+use crate::protocol::{ConversationItem, PastedText, SessionEvent, SessionImage, SessionLink};
 use crate::session_images::{image_in_line, index_session_images, LineImage, LineSpan, SessionImageIndex};
 use crate::session_links::session_links;
+use crate::session_pasted_texts::{
+    paste_cache_file, pasted_text, PastedTextRecord, PastedTextScan, PastedTextSource, PastedTextSummary,
+};
 use crate::session_stats::session_events;
 use crate::status_poller::Slices;
 use crate::transcript_history::{conversation, READ_CHUNK_BYTES};
 use zashiki_core::session_state::SubagentTranscript;
 
 const DEFAULT_MAX_SLICE_BYTES: u64 = 64 * 1024;
+
+/// Claude Code's prompt history and the texts it keeps for long pastes, in the directory that holds
+/// the projects root.
+const PROMPT_HISTORY_FILE: &str = "history.jsonl";
+const PASTE_CACHE_DIR: &str = "paste-cache";
 
 type NowMs = Box<dyn Fn() -> u64 + Send + Sync>;
 
@@ -65,7 +73,16 @@ struct ScanProgress<S> {
 /// rewritten one.
 const SCAN_TAIL_BYTES: usize = 64;
 
-type LineScans<S> = Arc<Mutex<HashMap<PathBuf, ScanProgress<S>>>>;
+/// Each transcript's progress sits behind its own lock, so callers reading the same transcript at
+/// once take turns and the later one reads only what the earlier left unread, while other
+/// transcripts are read in parallel.
+type ScanSlots<S> = Mutex<HashMap<PathBuf, Arc<Mutex<ScanProgress<S>>>>>;
+
+type LineScans<S> = Arc<ScanSlots<S>>;
+
+/// The summaries of cached pastes by hash. A paste cache file is named after the hash of its text,
+/// so a summary stays right for as long as the file is there.
+type PasteSummaries = Arc<Mutex<HashMap<String, PastedTextSummary>>>;
 
 /// How many transcripts' parses are held at once per cache; the least recently read is dropped first.
 const TRANSCRIPT_CACHE_CAPACITY: usize = 32;
@@ -141,6 +158,8 @@ pub struct ClaudeProjectsAdapter {
     prompt_scans: LineScans<Option<u64>>,
     usage_scans: LineScans<SessionUsageScan>,
     task_id_scans: LineScans<HashSet<String>>,
+    prompt_history_scans: LineScans<PastedTextScan>,
+    paste_summaries: PasteSummaries,
     link_cache: TranscriptCache<Vec<SessionLink>>,
     image_cache: TranscriptCache<Arc<SessionImageIndex>>,
     stats_cache: TranscriptCache<Vec<SessionEvent>>,
@@ -177,6 +196,8 @@ impl ClaudeProjectsAdapter {
             prompt_scans: LineScans::default(),
             usage_scans: LineScans::default(),
             task_id_scans: LineScans::default(),
+            prompt_history_scans: LineScans::default(),
+            paste_summaries: PasteSummaries::default(),
             link_cache: TranscriptCache::default(),
             image_cache: TranscriptCache::default(),
             stats_cache: TranscriptCache::default(),
@@ -291,6 +312,48 @@ impl ClaudeProjectsAdapter {
             .await
             .ok()
             .flatten()
+    }
+
+    /// The texts pasted into the Claude Session `sid`, oldest first, without their full text. A paste
+    /// whose text can no longer be read is left out. Reads only what was appended to the prompt history
+    /// since the previous call, and only the paste cache files not summarized before.
+    pub async fn session_pasted_texts(&self, sid: &str) -> Vec<PastedText> {
+        let Some(config_dir) = self.claude_config_dir() else {
+            return Vec::new();
+        };
+        let sid = sid.to_string();
+        let scans = Arc::clone(&self.prompt_history_scans);
+        let summaries = Arc::clone(&self.paste_summaries);
+        tokio::task::spawn_blocking(move || {
+            pasted_text_records_sync(&config_dir, &sid, &scans)
+                .iter()
+                .filter_map(|record| {
+                    let summary = pasted_text_summary_sync(&config_dir, record, &summaries)?;
+                    Some(pasted_text(record, &summary))
+                })
+                .collect()
+        })
+        .await
+        .unwrap_or_default()
+    }
+
+    /// The full text of one paste listed by `session_pasted_texts`.
+    pub async fn session_pasted_text(&self, sid: &str, key: &str) -> Option<String> {
+        let config_dir = self.claude_config_dir()?;
+        let (sid, key) = (sid.to_string(), key.to_string());
+        let scans = Arc::clone(&self.prompt_history_scans);
+        tokio::task::spawn_blocking(move || {
+            let records = pasted_text_records_sync(&config_dir, &sid, &scans);
+            let record = records.iter().find(|r| r.key == key)?;
+            pasted_text_content_sync(&config_dir, record)
+        })
+        .await
+        .ok()
+        .flatten()
+    }
+
+    fn claude_config_dir(&self) -> Option<PathBuf> {
+        self.root_dir.parent().map(Path::to_path_buf)
     }
 
     /// Every background task launched in the transcript, with its end once noticed. Reads only what was
@@ -420,18 +483,28 @@ fn remember_latest_prompt(last: &mut Option<u64>, line: &str) {
 /// before the saved offset changed, is fed again from its start.
 fn scan_appended_lines_sync<S: Default, T>(
     path: &Path,
-    scans: &Mutex<HashMap<PathBuf, ScanProgress<S>>>,
+    scans: &ScanSlots<S>,
     feed: impl Fn(&mut S, &str),
     result: impl FnOnce(&S) -> T,
 ) -> Option<T> {
     let mut file = fs::File::open(path).ok()?;
     let len = file.metadata().map(|m| m.len()).unwrap_or(0);
-    let mut progress = scans
-        .lock()
-        .ok()
-        .and_then(|mut scans| scans.remove(path))
-        .filter(|p| p.offset <= len && ends_with_tail(&mut file, p.offset, &p.tail))
-        .unwrap_or_default();
+    let slot = Arc::clone(
+        scans
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(path.to_path_buf())
+            .or_default(),
+    );
+    let mut progress = slot.lock().unwrap_or_else(|poisoned| {
+        slot.clear_poison();
+        let mut progress = poisoned.into_inner();
+        *progress = ScanProgress::default();
+        progress
+    });
+    if progress.offset > len || !ends_with_tail(&mut file, progress.offset, &progress.tail) {
+        *progress = ScanProgress::default();
+    }
     let mut reader = BufReader::new(file);
     let mut buf = Vec::new();
     if reader.seek(SeekFrom::Start(progress.offset)).is_ok() {
@@ -450,11 +523,48 @@ fn scan_appended_lines_sync<S: Default, T>(
             feed(&mut progress.scan, String::from_utf8_lossy(&buf).trim_end_matches(['\r', '\n']));
         }
     }
-    let value = result(&progress.scan);
-    if let Ok(mut scans) = scans.lock() {
-        scans.insert(path.to_path_buf(), progress);
+    Some(result(&progress.scan))
+}
+
+fn pasted_text_records_sync(
+    config_dir: &Path,
+    sid: &str,
+    scans: &ScanSlots<PastedTextScan>,
+) -> Vec<PastedTextRecord> {
+    let history = config_dir.join(PROMPT_HISTORY_FILE);
+    scan_appended_lines_sync(&history, scans, PastedTextScan::feed, |scan| scan.of_session(sid))
+        .unwrap_or_default()
+}
+
+fn pasted_text_content_sync(config_dir: &Path, record: &PastedTextRecord) -> Option<String> {
+    match &record.source {
+        PastedTextSource::Inline(text) => Some(text.clone()),
+        PastedTextSource::Cached(hash) => {
+            let bytes = fs::read(paste_cache_file(&config_dir.join(PASTE_CACHE_DIR), hash)).ok()?;
+            Some(String::from_utf8_lossy(&bytes).into_owned())
+        }
     }
-    Some(value)
+}
+
+fn pasted_text_summary_sync(
+    config_dir: &Path,
+    record: &PastedTextRecord,
+    summaries: &Mutex<HashMap<String, PastedTextSummary>>,
+) -> Option<PastedTextSummary> {
+    let PastedTextSource::Cached(hash) = &record.source else {
+        return pasted_text_content_sync(config_dir, record).map(|text| PastedTextSummary::of(&text));
+    };
+    let known = summaries.lock().ok().and_then(|known| known.get(hash).cloned());
+    if let Some(summary) = known {
+        return paste_cache_file(&config_dir.join(PASTE_CACHE_DIR), hash)
+            .is_file()
+            .then_some(summary);
+    }
+    let summary = PastedTextSummary::of(&pasted_text_content_sync(config_dir, record)?);
+    if let Ok(mut known) = summaries.lock() {
+        known.insert(hash.clone(), summary.clone());
+    }
+    Some(summary)
 }
 
 /// Whether the bytes of `file` just before `offset` are `tail`.
@@ -1210,6 +1320,85 @@ mod tests {
         assert_eq!(adapter.session_image(CWD, SID, "u:0").await, None);
     }
 
+    fn prompt_history_line(sid: &str, timestamp: u64, number: u32, paste: &str) -> String {
+        format!(
+            "{{\"display\":\"[Pasted text #{number} +1 lines]\",\"pastedContents\":{{\"{number}\":{{\"id\":{number},\"type\":\"text\",{paste}}}}},\"timestamp\":{timestamp},\"sessionId\":\"{sid}\"}}\n"
+        )
+    }
+
+    /// A Claude config directory holding `projects/`, `history.jsonl` and `paste-cache/`.
+    fn claude_config_dir(history: &str) -> (tempfile::TempDir, ClaudeProjectsAdapter) {
+        let tmp = tempfile::tempdir().unwrap();
+        fs::write(tmp.path().join("history.jsonl"), history).unwrap();
+        fs::create_dir_all(tmp.path().join("paste-cache")).unwrap();
+        let adapter = ClaudeProjectsAdapter::new(tmp.path().join("projects"));
+        (tmp, adapter)
+    }
+
+    fn pasted_keys(texts: &[PastedText]) -> Vec<&str> {
+        texts.iter().map(|t| t.key.as_str()).collect()
+    }
+
+    #[tokio::test]
+    async fn pasted_texts_are_read_inline_or_from_the_paste_cache() {
+        let history = [
+            prompt_history_line(SID, 100, 1, "\"content\":\"inline\\ntext\""),
+            prompt_history_line(SID, 200, 2, "\"contentHash\":\"ab12\""),
+            prompt_history_line(SID, 300, 3, "\"contentHash\":\"cd34\""),
+            prompt_history_line("other", 400, 1, "\"content\":\"theirs\""),
+        ]
+        .concat();
+        let (tmp, adapter) = claude_config_dir(&history);
+        fs::write(tmp.path().join("paste-cache/ab12.txt"), "cached\ntext").unwrap();
+
+        let texts = adapter.session_pasted_texts(SID).await;
+        assert_eq!(pasted_keys(&texts), vec!["100:1", "200:2"]);
+        assert_eq!(texts[1].preview, vec!["cached".to_string(), "text".to_string()]);
+        assert_eq!(adapter.session_pasted_text(SID, "100:1").await.as_deref(), Some("inline\ntext"));
+        assert_eq!(adapter.session_pasted_text(SID, "200:2").await.as_deref(), Some("cached\ntext"));
+        assert_eq!(adapter.session_pasted_text(SID, "300:3").await, None);
+        assert_eq!(adapter.session_pasted_text(SID, "400:1").await, None);
+    }
+
+    #[tokio::test]
+    async fn pasted_texts_follow_the_prompt_history_as_it_grows_or_is_replaced() {
+        let first = prompt_history_line(SID, 100, 1, "\"content\":\"one\"");
+        let (tmp, adapter) = claude_config_dir(&first);
+        let path = tmp.path().join("history.jsonl");
+        assert_eq!(pasted_keys(&adapter.session_pasted_texts(SID).await), vec!["100:1"]);
+
+        let second = prompt_history_line(SID, 200, 2, "\"content\":\"two\"");
+        fs::write(&path, format!("{first}{second}")).unwrap();
+        assert_eq!(pasted_keys(&adapter.session_pasted_texts(SID).await), vec!["100:1", "200:2"]);
+
+        fs::write(&path, prompt_history_line(SID, 300, 1, "\"content\":\"new\"")).unwrap();
+        assert_eq!(pasted_keys(&adapter.session_pasted_texts(SID).await), vec!["300:1"]);
+    }
+
+    #[tokio::test]
+    async fn a_cached_paste_is_read_for_the_list_only_the_first_time() {
+        let history = prompt_history_line(SID, 100, 1, "\"contentHash\":\"ab12\"");
+        let (tmp, adapter) = claude_config_dir(&history);
+        let cached = tmp.path().join("paste-cache/ab12.txt");
+        fs::write(&cached, "first\nread").unwrap();
+        assert_eq!(adapter.session_pasted_texts(SID).await[0].preview, vec!["first", "read"]);
+
+        fs::write(&cached, "not\nread").unwrap();
+        assert_eq!(adapter.session_pasted_texts(SID).await[0].preview, vec!["first", "read"]);
+        assert_eq!(adapter.session_pasted_text(SID, "100:1").await.as_deref(), Some("not\nread"));
+
+        fs::remove_file(&cached).unwrap();
+        assert!(adapter.session_pasted_texts(SID).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn pasted_texts_without_a_prompt_history_are_empty() {
+        let tmp = tempfile::tempdir().unwrap();
+        let adapter = ClaudeProjectsAdapter::new(tmp.path().join("projects"));
+        assert!(adapter.session_pasted_texts(SID).await.is_empty());
+        assert_eq!(adapter.session_pasted_text(SID, "1:1").await, None);
+    }
+
     fn read_line(path: &str) -> String {
         format!(
             "{{\"type\":\"assistant\",\"message\":{{\"content\":[{{\"type\":\"tool_use\",\"id\":\"t\",\"name\":\"Read\",\"input\":{{\"file_path\":\"{path}\"}}}}]}}}}\n"
@@ -1411,6 +1600,39 @@ mod tests {
         fs::write(&path, bytes).unwrap();
         let adapter = ClaudeProjectsAdapter::new(tmp.path().to_path_buf());
         assert_eq!(adapter.session_usage(CWD, SID).await.unwrap().session_tokens, 10);
+    }
+
+    #[test]
+    fn callers_scanning_the_same_file_at_once_read_each_line_only_once() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Barrier;
+        use std::time::Duration;
+
+        const LINES: usize = 20;
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("history.jsonl");
+        fs::write(&path, "line\n".repeat(LINES)).unwrap();
+        let scans: ScanSlots<usize> = Mutex::default();
+        let fed = AtomicUsize::new(0);
+        let start = Barrier::new(2);
+        let counts: Vec<Option<usize>> = std::thread::scope(|threads| {
+            let callers: Vec<_> = (0..2)
+                .map(|_| {
+                    threads.spawn(|| {
+                        start.wait();
+                        let feed = |count: &mut usize, _: &str| {
+                            fed.fetch_add(1, Ordering::SeqCst);
+                            std::thread::sleep(Duration::from_millis(2));
+                            *count += 1;
+                        };
+                        scan_appended_lines_sync(&path, &scans, feed, |count| *count)
+                    })
+                })
+                .collect();
+            callers.into_iter().map(|caller| caller.join().unwrap()).collect()
+        });
+        assert_eq!(counts, vec![Some(LINES), Some(LINES)]);
+        assert_eq!(fed.load(Ordering::SeqCst), LINES);
     }
 
     #[test]
@@ -1685,6 +1907,8 @@ mod tests {
             prompt_scans: LineScans::default(),
             usage_scans: LineScans::default(),
             task_id_scans: LineScans::default(),
+            prompt_history_scans: LineScans::default(),
+            paste_summaries: PasteSummaries::default(),
             link_cache: TranscriptCache::default(),
             image_cache: TranscriptCache::default(),
             stats_cache: TranscriptCache::default(),

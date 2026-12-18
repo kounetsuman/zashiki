@@ -28,6 +28,7 @@ import {
   serverMessageSchema,
   sessionImagesResponseSchema,
   sessionLinksResponseSchema,
+  sessionPastedTextsResponseSchema,
   sessionStatsResponseSchema,
   sessionUsageSchema,
   termIdSchema,
@@ -882,6 +883,36 @@ describe("cockpit terminal REST responses", () => {
       ],
     };
     expect(sessionImagesResponseSchema.parse(body)).toEqual(body);
+  });
+
+  it("parses the pasted texts body the server sends", () => {
+    const body = {
+      pastedTexts: [
+        {
+          key: "1797570675021:2",
+          pasteNumber: 2,
+          lineCount: 33,
+          preview: ["first line", "second line"],
+          timestamp: 1797570675021,
+        },
+        {
+          key: "1797570680000:3",
+          pasteNumber: 3,
+          lineCount: 0,
+          preview: [],
+          timestamp: 1797570680000,
+        },
+      ],
+    };
+    expect(sessionPastedTextsResponseSchema.parse(body)).toEqual(body);
+  });
+
+  it("rejects a pasted text without its number", () => {
+    expect(() =>
+      sessionPastedTextsResponseSchema.parse({
+        pastedTexts: [{ key: "1:1", lineCount: 1, preview: [], timestamp: 1 }],
+      }),
+    ).toThrow();
   });
 
   it("keeps a link whose fields a newer server added", () => {

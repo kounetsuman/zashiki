@@ -68,6 +68,10 @@
   border-bottom: 1px solid var(--ui-border-subtle);
 }
 
+.fp-divider {
+  border-bottom: 1px solid var(--ui-border-subtle);
+}
+
 .fp-tab {
   display: inline-flex;
   align-items: center;

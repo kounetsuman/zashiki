@@ -155,7 +155,11 @@
     "updateTitle": "Update failed",
     "updateAdvice": "Try again later. If it keeps failing, download the latest version from the releases page.",
     "sessionImageTitle": "Couldn't open the image",
-    "sessionImageAdvice": "It may no longer be in the conversation. Try again."
+    "sessionImageAdvice": "It may no longer be in the conversation. Try again.",
+    "pastedTextTitle": "Couldn't read the pasted text",
+    "pastedTextAdvice": "It may no longer be in Claude Code's prompt history. Try again.",
+    "pastedTextCopyTitle": "Couldn't copy the pasted text",
+    "pastedTextCopyAdvice": "The clipboard didn't take it. Try again, or open it in the Viewer and copy it from there."
   },
   "toast": {
     "sessionIdCopied": "Copied the session ID",
@@ -393,6 +397,15 @@
       "emptyPasted": "No images have been pasted into this conversation yet",
       "emptyAiReferenced": "AI hasn't seen any images in this conversation yet",
       "open": "Open {{name}} in the Viewer"
+    },
+    "pastedTexts": {
+      "title": "Pasted texts",
+      "close": "Close",
+      "empty": "No text has been pasted into this conversation yet",
+      "rowTitle_one": "#{{number}} · {{count}} line",
+      "rowTitle_other": "#{{number}} · {{count}} lines",
+      "copy": "Copy the text",
+      "open": "Open in the Viewer"
     }
   },
   "update": {

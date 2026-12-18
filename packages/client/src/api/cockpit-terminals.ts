@@ -6,11 +6,13 @@ import {
   cockpitTerminalHistoryResponseSchema,
   cockpitTerminalLastActivityResponseSchema,
   cockpitTerminalTailResponseSchema,
+  type PastedText,
   type SessionEvent,
   type SessionImage,
   type SessionLink,
   sessionImagesResponseSchema,
   sessionLinksResponseSchema,
+  sessionPastedTextsResponseSchema,
   sessionStatsResponseSchema,
 } from "@zashiki/shared";
 
@@ -45,6 +47,17 @@ export interface CockpitTerminalsApi {
     key: string,
     signal?: AbortSignal,
   ): Promise<Blob>;
+  /** The texts pasted into the Claude Session, oldest first, without their full text. */
+  pastedTexts(
+    cockpitTerminalId: string,
+    signal?: AbortSignal,
+  ): Promise<PastedText[]>;
+  /** One listed paste's full text. */
+  pastedText(
+    cockpitTerminalId: string,
+    key: string,
+    signal?: AbortSignal,
+  ): Promise<string>;
   /** What the Claude Session did, oldest first, for the Session Stats View. */
   stats(
     cockpitTerminalId: string,
@@ -116,6 +129,22 @@ export function createCockpitTerminalsApi(
       );
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return await res.blob();
+    },
+    async pastedTexts(cockpitTerminalId, signal) {
+      const query = new URLSearchParams({ id: cockpitTerminalId });
+      const body = sessionPastedTextsResponseSchema.parse(
+        await getJson(`/api/cockpit-terminals/pasted-texts?${query}`, signal),
+      );
+      return body.pastedTexts;
+    },
+    async pastedText(cockpitTerminalId, key, signal) {
+      const query = new URLSearchParams({ id: cockpitTerminalId, key });
+      const res = await fetchFn(
+        `${base}/api/cockpit-terminals/pasted-text?${query}`,
+        { headers: authHeaders(token), signal },
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return await res.text();
     },
     async stats(cockpitTerminalId, signal) {
       const query = new URLSearchParams({ id: cockpitTerminalId });

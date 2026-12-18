@@ -7,6 +7,8 @@ import {
   openedFilesListenFailureNotice,
   openFilesFailureNotice,
   openInEditorFailureNotice,
+  pastedTextCopyFailureNotice,
+  pastedTextFailureNotice,
   sessionImageFailureNotice,
   unreadableFileNotice,
   updateFailureNotice,
@@ -202,6 +204,36 @@ describe("sessionImageFailureNotice", () => {
         title: "failureNotice.sessionImageTitle",
         body: `failureNotice.sessionImageAdvice ${t("failureNotice.detail", {
           detail: "HTTP 404",
+        })}`,
+      },
+    });
+  });
+});
+
+describe("pastedTextFailureNotice", () => {
+  it("says the pasted text could not be read, with the error as detail", () => {
+    expect(pastedTextFailureNotice(new Error("HTTP 404"), t)).toEqual({
+      key: "pasted-text",
+      notice: {
+        level: "error",
+        title: "failureNotice.pastedTextTitle",
+        body: `failureNotice.pastedTextAdvice ${t("failureNotice.detail", {
+          detail: "HTTP 404",
+        })}`,
+      },
+    });
+  });
+});
+
+describe("pastedTextCopyFailureNotice", () => {
+  it("says the pasted text could not be copied, with the error as detail", () => {
+    expect(pastedTextCopyFailureNotice(new Error("denied"), t)).toEqual({
+      key: "pasted-text-copy",
+      notice: {
+        level: "error",
+        title: "failureNotice.pastedTextCopyTitle",
+        body: `failureNotice.pastedTextCopyAdvice ${t("failureNotice.detail", {
+          detail: "denied",
         })}`,
       },
     });

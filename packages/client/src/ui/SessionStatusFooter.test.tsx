@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import type { SessionImage, SessionUsage } from "@zashiki/shared";
+import type { PastedText, SessionImage, SessionUsage } from "@zashiki/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { SessionStatusFooter } from "./SessionStatusFooter.js";
@@ -186,6 +186,40 @@ describe("SessionStatusFooter popovers", () => {
     expect(onLinksOpenChange).toHaveBeenLastCalledWith(true);
     expect(onLinksClosed).not.toHaveBeenCalled();
     expect(onImagesClosed).not.toHaveBeenCalled();
+  });
+
+  it("swaps the pasted texts popover for the images one and back", () => {
+    const pasted: PastedText = {
+      key: "1:1",
+      pasteNumber: 1,
+      lineCount: 2,
+      preview: ["a"],
+      timestamp: 1,
+    };
+    const onPastedTextsClosed = vi.fn();
+    render(
+      <SessionStatusFooter
+        usage={null}
+        images={[image]}
+        imageUrl={(key) => key}
+        pastedTexts={[pasted]}
+        onOpenPastedText={vi.fn()}
+        onPastedTextsClosed={onPastedTextsClosed}
+      />,
+    );
+    const pastedTextsPopover = () =>
+      screen.queryByRole("dialog", { name: "貼り付けたテキスト" });
+    fireEvent.click(screen.getByRole("button", { name: "貼り付けたテキスト" }));
+    expect(pastedTextsPopover()).not.toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "画像" }));
+    expect(pastedTextsPopover()).toBeNull();
+    expect(imagesPopover()).not.toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "貼り付けたテキスト" }));
+    expect(imagesPopover()).toBeNull();
+    expect(pastedTextsPopover()).not.toBeNull();
+    expect(onPastedTextsClosed).not.toHaveBeenCalled();
   });
 
   it("swaps the images popover for the links one when the links nonce changes", () => {

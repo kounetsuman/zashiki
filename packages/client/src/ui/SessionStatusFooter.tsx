@@ -1,6 +1,7 @@
 import {
   DEFAULT_FOOTER_THRESHOLDS,
   type FooterThresholds,
+  type PastedText,
   type SessionImage,
   type SessionLink,
   type SessionUsage,
@@ -19,6 +20,7 @@ import {
 } from "../session/status-footer.js";
 import { SessionImagesPopover } from "./SessionImagesPopover.js";
 import { SessionLinksPopover } from "./SessionLinksPopover.js";
+import { SessionPastedTextsPopover } from "./SessionPastedTextsPopover.js";
 import { BG_AGENT_GLYPH } from "./SessionStateIcons.js";
 import { StatusCell } from "./StatusCell.js";
 import { Tooltip } from "./Tooltip.js";
@@ -54,18 +56,25 @@ export interface SessionStatusFooterProps {
   onOpenImage?: (image: SessionImage) => void;
   /** Called once the images popover closes, to hand focus back to the terminal. */
   onImagesClosed?: () => void;
+  /** The texts pasted into the active Claude Session, oldest first. */
+  pastedTexts?: readonly PastedText[];
+  onCopyPastedText?: (pastedText: PastedText) => void;
+  /** Opens a pasted text in the Viewer; without it the footer offers no pasted texts button. */
+  onOpenPastedText?: (pastedText: PastedText) => void;
+  /** Called once the pasted texts popover closes, to hand focus back to the terminal. */
+  onPastedTextsClosed?: () => void;
   /** Opens the Session Stats View; without it the footer offers no stats button. */
   onOpenStats?: () => void;
 }
 
 const DASH = "–";
 
-type OpenPopover = "links" | "images";
+type OpenPopover = "links" | "images" | "pastedTexts";
 
 /**
  * Status area docked under the terminal for the active session: tokens (this turn / this session /
  * its subagents), elapsed time (this turn / this session), and the buttons that open its links and
- * its images and its Session Stats View. At most one of its popovers is open at a time.
+ * its images, its pasted texts and its Session Stats View. At most one of its popovers is open at a time.
  * Elapsed re-ticks each second off the server-provided epoch anchors.
  */
 export function SessionStatusFooter({
@@ -85,6 +94,10 @@ export function SessionStatusFooter({
   imageUrl,
   onOpenImage = () => undefined,
   onImagesClosed = () => undefined,
+  pastedTexts = [],
+  onCopyPastedText = () => undefined,
+  onOpenPastedText,
+  onPastedTextsClosed = () => undefined,
   onOpenStats,
 }: SessionStatusFooterProps) {
   const { t } = useTranslation();
@@ -92,6 +105,8 @@ export function SessionStatusFooter({
   const [openPopover, setOpenPopover] = useState<OpenPopover | null>(null);
   const linksOpen = openPopover === "links";
   const imagesOpen = openPopover === "images" && imageUrl !== undefined;
+  const pastedTextsOpen =
+    openPopover === "pastedTexts" && onOpenPastedText !== undefined;
   useEffect(() => {
     if (!linksOpen || onLinksOpenChange === undefined) return;
     onLinksOpenChange(true);
@@ -111,6 +126,10 @@ export function SessionStatusFooter({
     setOpenPopover(null);
     onImagesClosed();
   };
+  const closePastedTexts = () => {
+    setOpenPopover(null);
+    onPastedTextsClosed();
+  };
 
   return (
     <div className="session-status-dock">
@@ -128,6 +147,14 @@ export function SessionStatusFooter({
           imageUrl={imageUrl}
           onOpen={onOpenImage}
           onClose={closeImages}
+        />
+      )}
+      {pastedTextsOpen && (
+        <SessionPastedTextsPopover
+          pastedTexts={pastedTexts}
+          onCopy={onCopyPastedText}
+          onOpen={onOpenPastedText}
+          onClose={closePastedTexts}
         />
       )}
       <footer
@@ -262,6 +289,30 @@ export function SessionStatusFooter({
                 image
               </span>
               <span className="ss-val">{images.length}</span>
+            </button>
+          </Tooltip>
+        )}
+
+        {onOpenPastedText !== undefined && (
+          <Tooltip className="ss-group" label={t("footer.pastedTexts.title")}>
+            <button
+              type="button"
+              className="ss-links-button"
+              aria-expanded={pastedTextsOpen}
+              aria-label={t("footer.pastedTexts.title")}
+              onClick={() =>
+                pastedTextsOpen
+                  ? closePastedTexts()
+                  : setOpenPopover("pastedTexts")
+              }
+            >
+              <span
+                className="material-symbols-outlined ss-icon"
+                aria-hidden="true"
+              >
+                content_paste
+              </span>
+              <span className="ss-val">{pastedTexts.length}</span>
             </button>
           </Tooltip>
         )}
