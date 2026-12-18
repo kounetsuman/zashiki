@@ -894,6 +894,30 @@ pub struct SessionImagesResponse {
     pub images: Vec<SessionImage>,
 }
 
+/// One text pasted into a Claude Session, without its full text; that is served by
+/// `/api/cockpit-terminals/pasted-text` under `key`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PastedText {
+    /// The prompt history entry's epoch ms and the paste's number, `{timestamp}:{pasteNumber}`.
+    pub key: String,
+    /// The `#N` Claude Code gave the paste.
+    pub paste_number: u32,
+    /// The `+M lines` Claude Code showed for it.
+    pub line_count: u32,
+    /// Up to the first two lines, each cut short.
+    pub preview: Vec<String>,
+    /// Epoch ms of the prompt it was pasted into.
+    pub timestamp: u64,
+}
+
+/// Response for `GET /api/cockpit-terminals/pasted-texts?id=`: oldest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionPastedTextsResponse {
+    pub pasted_texts: Vec<PastedText>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BackgroundTaskPhase {

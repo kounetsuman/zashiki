@@ -9,7 +9,7 @@ use crate::control_hub::ClaudeSessionSource;
 use crate::lsof::LsofAdapter;
 use crate::protocol::{
     BackgroundTask, BackgroundTaskPhase, BackgroundTasksResponse, CockpitTerminalHistoryResponse, CockpitTerminalLastActivity, CockpitTerminalLastActivityResponse, CockpitTerminalTailResponse,
-    SessionImagesResponse, SessionLinksResponse, SessionStatsResponse,
+    SessionImagesResponse, SessionLinksResponse, SessionPastedTextsResponse, SessionStatsResponse,
 };
 use crate::session_persist;
 use crate::user_activity::last_user_activity_ms;
@@ -249,6 +249,70 @@ pub(crate) async fn cockpit_terminal_image(
             res
         }
         None => json_error(StatusCode::NOT_FOUND, "no such image"),
+    };
+    res.headers_mut().insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    res
+}
+
+/// `GET /api/cockpit-terminals/pasted-texts?id=`. The texts pasted into the Claude Session running in
+/// a Cockpit Terminal, without their full text (empty until one is detected).
+pub(crate) async fn cockpit_terminal_pasted_texts(
+    State(state): State<AppState>,
+    Query(query): Query<CockpitTerminalQuery>,
+) -> Response {
+    let Some(control) = state.control.as_ref() else {
+        return json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "session services not available",
+        );
+    };
+    if control.sessions.get(&query.id).await.is_none() {
+        return json_error(StatusCode::NOT_FOUND, "no such cockpit terminal");
+    }
+    let pasted_texts = match control.hub.claude_session_of(&query.id) {
+        Some((_, sid)) => control.projects.session_pasted_texts(&sid).await,
+        None => Vec::new(),
+    };
+    Json(SessionPastedTextsResponse { pasted_texts }).into_response()
+}
+
+#[derive(Deserialize)]
+pub(crate) struct PastedTextQuery {
+    id: String,
+    key: String,
+}
+
+/// `GET /api/cockpit-terminals/pasted-text?id=&key=`: the full text of one paste the pasted texts
+/// response listed, as plain text that is never sniffed into something else.
+pub(crate) async fn cockpit_terminal_pasted_text(
+    State(state): State<AppState>,
+    Query(query): Query<PastedTextQuery>,
+) -> Response {
+    let Some(control) = state.control.as_ref() else {
+        return json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "session services not available",
+        );
+    };
+    let text = match control.hub.claude_session_of(&query.id) {
+        Some((_, sid)) if control.sessions.get(&query.id).await.is_some() => {
+            control.projects.session_pasted_text(&sid, &query.key).await
+        }
+        _ => None,
+    };
+    let mut res = match text {
+        Some(text) => {
+            let mut res = text.into_response();
+            res.headers_mut().insert(
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("text/plain; charset=utf-8"),
+            );
+            res
+        }
+        None => json_error(StatusCode::NOT_FOUND, "no such pasted text"),
     };
     res.headers_mut().insert(
         header::X_CONTENT_TYPE_OPTIONS,
@@ -1079,6 +1143,104 @@ mod sessions_persist_rest_tests {
         let sessions = Arc::new(SessionRegistry::new());
         let req = HttpRequest::builder()
             .uri("/api/cockpit-terminals/image?id=t1&key=u1%3A0")
+            .header("host", OK_HOST)
+            .body(Body::empty())
+            .unwrap();
+        let resp = app(dir.path(), sessions).oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    /// A Claude config directory whose prompt history holds one paste into `LINKS_SID`.
+    fn claude_config_with_a_paste() -> tempfile::TempDir {
+        let config = tempfile::tempdir().unwrap();
+        let line = serde_json::json!({
+            "display": "see [Pasted text #2 +2 lines]",
+            "pastedContents": {"2": {"id": 2, "type": "text", "content": "first\nsecond\nthird"}},
+            "timestamp": 1_797_570_675_021u64,
+            "sessionId": LINKS_SID,
+        });
+        std::fs::write(config.path().join("history.jsonl"), format!("{line}\n")).unwrap();
+        config
+    }
+
+    #[tokio::test]
+    async fn pasted_texts_list_the_claude_sessions_pastes_in_wire_shape() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = claude_config_with_a_paste();
+        let sessions = sessions_running("sleep 5").await;
+        let app = links_app(dir.path(), sessions.clone(), snapshot_with_claude("t1", Some(LINKS_SID)), &config.path().join("projects"));
+        let (s, b) = send(app, "GET", "/api/cockpit-terminals/pasted-texts?id=t1", "").await;
+        assert_eq!(s, StatusCode::OK);
+        let body: serde_json::Value = serde_json::from_str(&b).unwrap();
+        assert_eq!(
+            body,
+            serde_json::json!({"pastedTexts": [{
+                "key": "1797570675021:2",
+                "pasteNumber": 2,
+                "lineCount": 2,
+                "preview": ["first", "second"],
+                "timestamp": 1_797_570_675_021u64,
+            }]})
+        );
+        sessions.shutdown_all().await;
+    }
+
+    #[tokio::test]
+    async fn pasted_texts_of_a_terminal_without_a_claude_session_are_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = claude_config_with_a_paste();
+        let sessions = sessions_running("sleep 5").await;
+        let app = links_app(dir.path(), sessions.clone(), snapshot_with_claude("t1", None), &config.path().join("projects"));
+        let (s, b) = send(app, "GET", "/api/cockpit-terminals/pasted-texts?id=t1", "").await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(b, r#"{"pastedTexts":[]}"#);
+        sessions.shutdown_all().await;
+    }
+
+    #[tokio::test]
+    async fn pasted_texts_of_an_unknown_terminal_is_404() {
+        let dir = tempfile::tempdir().unwrap();
+        let sessions = Arc::new(SessionRegistry::new());
+        let (s, _b) = send(app(dir.path(), sessions), "GET", "/api/cockpit-terminals/pasted-texts?id=missing", "").await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn a_pasted_text_is_served_in_full_as_plain_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = claude_config_with_a_paste();
+        let sessions = sessions_running("sleep 5").await;
+        let app = links_app(dir.path(), sessions.clone(), snapshot_with_claude("t1", Some(LINKS_SID)), &config.path().join("projects"));
+        let req = HttpRequest::builder()
+            .uri("/api/cockpit-terminals/pasted-text?id=t1&key=1797570675021%3A2&token=t")
+            .header("host", OK_HOST)
+            .body(Body::empty())
+            .unwrap();
+        let resp = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let headers = resp.headers();
+        assert_eq!(headers[axum::http::header::CONTENT_TYPE], "text/plain; charset=utf-8");
+        assert_eq!(headers[axum::http::header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+        let bytes = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(&bytes[..], b"first\nsecond\nthird");
+
+        for uri in [
+            "/api/cockpit-terminals/pasted-text?id=t1&key=1797570675021%3A3",
+            "/api/cockpit-terminals/pasted-text?id=t1&key=garbage",
+            "/api/cockpit-terminals/pasted-text?id=missing&key=1797570675021%3A2",
+        ] {
+            let (s, _) = send(app.clone(), "GET", uri, "").await;
+            assert_eq!(s, StatusCode::NOT_FOUND, "{uri}");
+        }
+        sessions.shutdown_all().await;
+    }
+
+    #[tokio::test]
+    async fn the_pasted_text_route_needs_the_token() {
+        let dir = tempfile::tempdir().unwrap();
+        let sessions = Arc::new(SessionRegistry::new());
+        let req = HttpRequest::builder()
+            .uri("/api/cockpit-terminals/pasted-text?id=t1&key=1%3A1")
             .header("host", OK_HOST)
             .body(Body::empty())
             .unwrap();
