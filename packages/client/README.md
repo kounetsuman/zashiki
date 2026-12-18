@@ -33,6 +33,7 @@ Cockpit Footer — per-terminal status
 ├ Session Links — a modeless popover listing the URLs the Claude Session has seen (`src/session/session-links.test.ts`)
 ├ Session Images — a modeless popover listing, as thumbnails, the images pasted into the Claude Session and those its tools returned; one opens in the Viewer (`src/session/session-images.test.ts`)
 ├ Session Pasted Texts — a modeless popover listing the texts pasted into the Claude Session with their first lines; one can be copied or opened in the Viewer (`src/ui/SessionPastedTextsPopover.test.tsx`)
+├ Session Tasks — a modeless popover listing Claude's task list for the Claude Session with its progress; the footer button shows only while there is a task (`src/ui/SessionTasksPopover.test.tsx`)
 └ Session Stats View — a modal opened here: what the Claude Session did, as Summary (files, commands, external access, denials) and Timeline (`src/session/session-stats.test.ts`)
 Overlays — Notification Toast, Modal, Dashboard
 ```

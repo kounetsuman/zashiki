@@ -4,6 +4,7 @@ import {
   type PastedText,
   type SessionImage,
   type SessionLink,
+  type SessionTask,
   type SessionUsage,
   type UsageBeforeCompaction,
 } from "@zashiki/shared";
@@ -11,6 +12,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { distinctLinkCount } from "../session/session-links.js";
+import { fmtTaskProgress, taskProgress } from "../session/session-tasks.js";
 import {
   durationSeverity,
   fmtDuration,
@@ -22,6 +24,7 @@ import { SessionImagesPopover } from "./SessionImagesPopover.js";
 import { SessionLinksPopover } from "./SessionLinksPopover.js";
 import { SessionPastedTextsPopover } from "./SessionPastedTextsPopover.js";
 import { BG_AGENT_GLYPH } from "./SessionStateIcons.js";
+import { SessionTasksPopover } from "./SessionTasksPopover.js";
 import { StatusCell } from "./StatusCell.js";
 import { Tooltip } from "./Tooltip.js";
 import { useNow } from "./useNow.js";
@@ -63,18 +66,23 @@ export interface SessionStatusFooterProps {
   onOpenPastedText?: (pastedText: PastedText) => void;
   /** Called once the pasted texts popover closes, to hand focus back to the terminal. */
   onPastedTextsClosed?: () => void;
+  /** Claude's task list for the active Claude Session, in creation order; the tasks button shows only
+   * while it has a task. */
+  tasks?: readonly SessionTask[];
+  /** Called once the tasks popover closes, to hand focus back to the terminal. */
+  onTasksClosed?: () => void;
   /** Opens the Session Stats View; without it the footer offers no stats button. */
   onOpenStats?: () => void;
 }
 
 const DASH = "–";
 
-type OpenPopover = "links" | "images" | "pastedTexts";
+type OpenPopover = "links" | "images" | "pastedTexts" | "tasks";
 
 /**
  * Status area docked under the terminal for the active session: tokens (this turn / this session /
  * its subagents), elapsed time (this turn / this session), and the buttons that open its links and
- * its images, its pasted texts and its Session Stats View. At most one of its popovers is open at a time.
+ * its images, its pasted texts, its task list and its Session Stats View. At most one of its popovers is open at a time.
  * Elapsed re-ticks each second off the server-provided epoch anchors.
  */
 export function SessionStatusFooter({
@@ -98,6 +106,8 @@ export function SessionStatusFooter({
   onCopyPastedText = () => undefined,
   onOpenPastedText,
   onPastedTextsClosed = () => undefined,
+  tasks = [],
+  onTasksClosed = () => undefined,
   onOpenStats,
 }: SessionStatusFooterProps) {
   const { t } = useTranslation();
@@ -107,6 +117,11 @@ export function SessionStatusFooter({
   const imagesOpen = openPopover === "images" && imageUrl !== undefined;
   const pastedTextsOpen =
     openPopover === "pastedTexts" && onOpenPastedText !== undefined;
+  const hasTasks = tasks.length > 0;
+  const tasksOpen = openPopover === "tasks" && hasTasks;
+  useEffect(() => {
+    if (!hasTasks) setOpenPopover((open) => (open === "tasks" ? null : open));
+  }, [hasTasks]);
   useEffect(() => {
     if (!linksOpen || onLinksOpenChange === undefined) return;
     onLinksOpenChange(true);
@@ -129,6 +144,10 @@ export function SessionStatusFooter({
   const closePastedTexts = () => {
     setOpenPopover(null);
     onPastedTextsClosed();
+  };
+  const closeTasks = () => {
+    setOpenPopover(null);
+    onTasksClosed();
   };
 
   return (
@@ -157,6 +176,7 @@ export function SessionStatusFooter({
           onClose={closePastedTexts}
         />
       )}
+      {tasksOpen && <SessionTasksPopover tasks={tasks} onClose={closeTasks} />}
       <footer
         className="session-status"
         style={accentColor ? { borderTopColor: accentColor } : undefined}
@@ -313,6 +333,30 @@ export function SessionStatusFooter({
                 content_paste
               </span>
               <span className="ss-val">{pastedTexts.length}</span>
+            </button>
+          </Tooltip>
+        )}
+
+        {hasTasks && (
+          <Tooltip className="ss-group" label={t("footer.tasks.title")}>
+            <button
+              type="button"
+              className="ss-links-button"
+              aria-expanded={tasksOpen}
+              aria-label={t("footer.tasks.title")}
+              onClick={() =>
+                tasksOpen ? closeTasks() : setOpenPopover("tasks")
+              }
+            >
+              <span
+                className="material-symbols-outlined ss-icon"
+                aria-hidden="true"
+              >
+                checklist
+              </span>
+              <span className="ss-val">
+                {fmtTaskProgress(taskProgress(tasks))}
+              </span>
             </button>
           </Tooltip>
         )}

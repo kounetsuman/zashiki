@@ -404,6 +404,11 @@
       "rowTitle_other": "#{{number}} · {{count}} lines",
       "copy": "Copy the text",
       "open": "Open in the Viewer"
+    },
+    "tasks": {
+      "title": "Tasks",
+      "close": "Close",
+      "progress": "Tasks done"
     }
   },
   "update": {

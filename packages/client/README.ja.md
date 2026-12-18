@@ -33,6 +33,7 @@ Cockpit Footer — Cockpit Terminal ごとの状態
 ├ Session Links — Claude Session に出た URL を一覧するモードレスのポップオーバー（`src/session/session-links.test.ts`）
 ├ Session Images — Claude Session に貼り付けた画像と、ツールが返した画像をサムネイルで一覧するモードレスのポップオーバー。クリックで Viewer に開く（`src/session/session-images.test.ts`）
 ├ Session Pasted Texts — Claude Session に貼り付けたテキストを最初の数行つきで一覧するモードレスのポップオーバー。コピーするか Viewer に開ける（`src/ui/SessionPastedTextsPopover.test.tsx`）
+├ Session Tasks — Claude が Claude Session で持つタスクリストを進み具合つきで一覧するモードレスのポップオーバー。フッターのボタンはタスクがある間だけ出る（`src/ui/SessionTasksPopover.test.tsx`）
 └ Session Stats View — ここから開くモーダル。Claude Session がしたことを Summary（ファイル・コマンド・外部アクセス・拒否）と Timeline で見せる（`src/session/session-stats.test.ts`）
 Overlay — Notification Toast, Modal, Dashboard
 ```
