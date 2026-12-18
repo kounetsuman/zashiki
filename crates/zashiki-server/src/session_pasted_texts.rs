@@ -54,6 +54,9 @@ impl PastedTextScan {
         let display = entry.get("display").and_then(Value::as_str).unwrap_or("");
         let records = pastes.iter().filter_map(|(id, paste)| {
             let paste_number = paste_number(id, paste)?;
+            if !placeholder_sent(display, paste_number) {
+                return None;
+            }
             Some(PastedTextRecord {
                 key: pasted_text_key(timestamp, paste_number),
                 paste_number,
@@ -96,6 +99,14 @@ fn text_source(paste: &Value) -> Option<PastedTextSource> {
 
 fn is_hex(hash: &str) -> bool {
     !hash.is_empty() && hash.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// Whether the prompt as sent still holds the paste's placeholder, `[Pasted text #<n>]` or
+/// `[Pasted text #<n> +<M> lines]`. Claude Code keeps a paste whose placeholder was deleted before
+/// sending, but that text was never sent.
+fn placeholder_sent(display: &str, paste_number: u32) -> bool {
+    display.contains(&format!("[Pasted text #{paste_number}]"))
+        || shown_line_count(display, paste_number).is_some()
 }
 
 /// The `M` of `[Pasted text #<n> +<M> lines]` in the prompt as Claude Code displayed it.
@@ -170,9 +181,25 @@ mod tests {
     }
 
     #[test]
+    fn a_paste_whose_placeholder_was_deleted_before_sending_is_left_out() {
+        let scan = scan(&[entry(
+            SID,
+            100,
+            "kept [Pasted text #2] and [Pasted text #3 +1 lines], not #1 nor [Pasted text #10]",
+            json!({
+                "1": {"id": 1, "type": "text", "content": "deleted"},
+                "2": {"id": 2, "type": "text", "content": "short"},
+                "3": {"id": 3, "type": "text", "content": "a\nb"},
+            }),
+        )]);
+        let numbers: Vec<u32> = scan.of_session(SID).iter().map(|r| r.paste_number).collect();
+        assert_eq!(numbers, vec![2, 3]);
+    }
+
+    #[test]
     fn other_sessions_and_other_paste_types_are_left_out() {
         let scan = scan(&[
-            entry("s-2", 100, "", json!({"1": {"id": 1, "type": "text", "content": "theirs"}})),
+            entry("s-2", 100, "[Pasted text #1]", json!({"1": {"id": 1, "type": "text", "content": "theirs"}})),
             entry(SID, 200, "[Image #1]", json!({"1": {"id": 1, "type": "image", "content": "iVBORw0KGgo="}})),
         ]);
         assert!(scan.of_session(SID).is_empty());
@@ -185,7 +212,7 @@ mod tests {
         let scan = scan(&[entry(
             SID,
             100,
-            "",
+            "[Pasted text #3] [Pasted text #4] [Pasted text #5]",
             json!({
                 "3": {"id": "3", "type": "text", "content": "x"},
                 "4": {"type": "text", "content": "y"},
@@ -201,7 +228,7 @@ mod tests {
         let scan = scan(&[entry(
             SID,
             100,
-            "",
+            "[Pasted text #1] [Pasted text #2] [Pasted text #3]",
             json!({
                 "1": {"id": 1, "type": "text", "contentHash": "../../secret"},
                 "2": {"id": 2, "type": "text", "contentHash": ""},
@@ -220,7 +247,7 @@ mod tests {
             json!({"display": "", "pastedContents": pastes, "timestamp": 100}).to_string(),
             json!({"display": "", "pastedContents": pastes, "sessionId": SID}).to_string(),
             json!({"display": "", "pastedContents": "nope", "timestamp": 100, "sessionId": SID}).to_string(),
-            entry(SID, 300, "", pastes.clone()),
+            entry(SID, 300, "[Pasted text #1]", pastes.clone()),
         ]);
         let keys: Vec<String> = scan.of_session(SID).into_iter().map(|r| r.key).collect();
         assert_eq!(keys, vec!["300:1"]);
