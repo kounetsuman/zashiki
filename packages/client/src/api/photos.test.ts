@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createPhotosApi } from "./photos.js";
 
 describe("createPhotosApi", () => {
-  it("builds a thumbnail URL with the name, mtime, and token", () => {
+  it("builds a thumbnail URL with the name, arrival time, and token", () => {
     const api = createPhotosApi("http://127.0.0.1:8790", "t");
     const url = new URL(api.thumbnailUrl("IMG 1.HEIC", 42));
     expect(url.pathname).toBe("/api/photos/thumbnail");

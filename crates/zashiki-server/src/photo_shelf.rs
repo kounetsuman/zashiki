@@ -5,7 +5,7 @@
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
 
@@ -27,7 +27,8 @@ const PHOTO_EXTENSIONS: [&str; 7] = ["heic", "heif", "jpg", "jpeg", "png", "gif"
 #[serde(rename_all = "camelCase")]
 pub struct PhotoEntry {
     pub name: String,
-    pub mtime_ms: u64,
+    /// When the file arrived on this Mac: its ctime, since AirDrop keeps the capture time as mtime.
+    pub arrived_ms: u64,
 }
 
 /// The folder as configured (`~` expanded against `home`). Relative values resolve against `home`.
@@ -66,15 +67,19 @@ pub fn is_plain_name(name: &str) -> bool {
     !name.is_empty() && !name.contains('/') && !name.contains('\0') && name != "." && name != ".."
 }
 
-fn mtime_ms(meta: &std::fs::Metadata) -> u64 {
-    meta.modified()
-        .ok()
-        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
+fn arrived_ms(meta: &std::fs::Metadata) -> u64 {
+    use std::os::unix::fs::MetadataExt;
+    let secs = u64::try_from(meta.ctime()).unwrap_or(0);
+    let nanos = u64::try_from(meta.ctime_nsec()).unwrap_or(0);
+    secs * 1000 + nanos / 1_000_000
 }
 
-/// The newest images directly in `dir`, newest first (ties by name). A missing or unreadable folder
+/// Newest arrival first; ties by name.
+fn sort_newest_first(photos: &mut [PhotoEntry]) {
+    photos.sort_by(|a, b| b.arrived_ms.cmp(&a.arrived_ms).then_with(|| a.name.cmp(&b.name)));
+}
+
+/// The images that arrived last directly in `dir`, newest first (ties by name). A missing or unreadable folder
 /// lists nothing.
 pub fn list_photos(dir: &Path) -> Vec<PhotoEntry> {
     let Ok(entries) = std::fs::read_dir(dir) else {
@@ -89,12 +94,12 @@ pub fn list_photos(dir: &Path) -> Vec<PhotoEntry> {
             }
             let meta = std::fs::metadata(entry.path()).ok()?;
             meta.is_file().then(|| PhotoEntry {
-                mtime_ms: mtime_ms(&meta),
+                arrived_ms: arrived_ms(&meta),
                 name,
             })
         })
         .collect();
-    photos.sort_by(|a, b| b.mtime_ms.cmp(&a.mtime_ms).then_with(|| a.name.cmp(&b.name)));
+    sort_newest_first(&mut photos);
     photos.truncate(PHOTO_SHELF_SIZE);
     photos
 }
@@ -108,11 +113,12 @@ pub fn listed_photo(dir: &Path, name: &str) -> Option<(PathBuf, PhotoEntry)> {
     Some((dir.join(name), entry))
 }
 
-/// A file name in the temporary folder that changes whenever the source path or its mtime does.
-fn cache_name(prefix: &str, source: &Path, mtime_ms: u64) -> String {
+/// A file name in the temporary folder that changes whenever the source path or its arrival time
+/// does (ctime also moves when the content is rewritten).
+fn cache_name(prefix: &str, source: &Path, arrived_ms: u64) -> String {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     source.hash(&mut hasher);
-    mtime_ms.hash(&mut hasher);
+    arrived_ms.hash(&mut hasher);
     format!("{prefix}-{:016x}.jpg", hasher.finish())
 }
 
@@ -192,11 +198,11 @@ async fn convert_to_jpeg(source: &Path, out: &Path, max_px: Option<&str>) -> boo
     ok
 }
 
-/// A small JPEG of a listed photo (cached in `temp` by path and mtime).
+/// A small JPEG of a listed photo (cached in `temp` by path and arrival time).
 pub async fn thumbnail(dir: &Path, name: &str, temp: &Path) -> Option<Vec<u8>> {
     let (source, entry) = listed_photo(dir, name)?;
     ensure_temp_folder(temp).ok()?;
-    let out = temp.join(cache_name("thumb", &source, entry.mtime_ms));
+    let out = temp.join(cache_name("thumb", &source, entry.arrived_ms));
     if !convert_to_jpeg(&source, &out, Some(THUMBNAIL_PX)).await {
         return None;
     }
@@ -224,7 +230,7 @@ pub async fn prepare(dir: &Path, names: &[String], temp: &Path) -> Result<Vec<Pa
         }
         let failed = || PrepareError::ConversionFailed(entry.name.clone());
         ensure_temp_folder(temp).map_err(|_| failed())?;
-        let out = temp.join(cache_name("photo", &source, entry.mtime_ms));
+        let out = temp.join(cache_name("photo", &source, entry.arrived_ms));
         if !convert_to_jpeg(&source, &out, None).await {
             return Err(failed());
         }
@@ -260,11 +266,15 @@ pub fn spawn_photos_watch(hub: Arc<ControlHub>, poll: Duration) -> tokio::task::
 mod tests {
     use super::*;
     use filetime::{set_file_mtime, FileTime};
+    use std::time::UNIX_EPOCH;
 
-    fn touch(dir: &Path, name: &str, secs: i64) {
+    /// Writes a file with the given mtime. Its ctime is now, and the pause keeps each file's arrival
+    /// distinct, so files arrive in the order they are touched.
+    fn touch(dir: &Path, name: &str, mtime_secs: i64) {
         let path = dir.join(name);
         std::fs::write(&path, b"x").unwrap();
-        set_file_mtime(&path, FileTime::from_unix_time(secs, 0)).unwrap();
+        set_file_mtime(&path, FileTime::from_unix_time(mtime_secs, 0)).unwrap();
+        std::thread::sleep(Duration::from_millis(5));
     }
 
     #[test]
@@ -287,7 +297,7 @@ mod tests {
     }
 
     #[test]
-    fn lists_the_ten_newest_images_newest_first_without_recursing() {
+    fn lists_the_ten_last_arrived_images_newest_first_without_recursing() {
         let dir = tempfile::tempdir().unwrap();
         for i in 0..12 {
             touch(dir.path(), &format!("p{i:02}.jpg"), 1_000 + i);
@@ -299,15 +309,26 @@ mod tests {
         let names: Vec<String> = list_photos(dir.path()).into_iter().map(|p| p.name).collect();
         let expected: Vec<String> = (2..12).rev().map(|i| format!("p{i:02}.jpg")).collect();
         assert_eq!(names, expected);
-        assert_eq!(list_photos(dir.path())[0].mtime_ms, 1_011_000);
     }
 
     #[test]
-    fn breaks_mtime_ties_by_name() {
+    fn orders_by_arrival_not_by_the_capture_time_kept_as_mtime() {
         let dir = tempfile::tempdir().unwrap();
-        touch(dir.path(), "b.png", 5);
-        touch(dir.path(), "a.png", 5);
-        let names: Vec<String> = list_photos(dir.path()).into_iter().map(|p| p.name).collect();
+        touch(dir.path(), "taken_today.jpg", 2_000_000_000);
+        touch(dir.path(), "taken_years_ago_airdropped_now.HEIC", 1_000);
+        let photos = list_photos(dir.path());
+        let names: Vec<&str> = photos.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["taken_years_ago_airdropped_now.HEIC", "taken_today.jpg"]);
+        let now_ms = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as u64;
+        assert!(now_ms.abs_diff(photos[0].arrived_ms) < 60_000);
+    }
+
+    #[test]
+    fn breaks_arrival_ties_by_name() {
+        let entry = |name: &str| PhotoEntry { name: name.into(), arrived_ms: 5 };
+        let mut photos = vec![entry("b.png"), entry("a.png")];
+        sort_newest_first(&mut photos);
+        let names: Vec<&str> = photos.iter().map(|p| p.name.as_str()).collect();
         assert_eq!(names, ["a.png", "b.png"]);
     }
 
@@ -335,7 +356,7 @@ mod tests {
     #[test]
     fn refuses_a_listed_name_once_it_falls_out_of_the_newest_ten() {
         let dir = tempfile::tempdir().unwrap();
-        touch(dir.path(), "old.jpg", 1);
+        touch(dir.path(), "old.jpg", 2_000_000_000);
         for i in 0..10 {
             touch(dir.path(), &format!("n{i}.jpg"), 100 + i);
         }
@@ -343,7 +364,7 @@ mod tests {
     }
 
     #[test]
-    fn the_cache_name_follows_the_path_and_mtime() {
+    fn the_cache_name_follows_the_path_and_arrival_time() {
         let a = cache_name("thumb", Path::new("/x/a.heic"), 1);
         assert_eq!(a, cache_name("thumb", Path::new("/x/a.heic"), 1));
         assert_ne!(a, cache_name("thumb", Path::new("/x/a.heic"), 2));

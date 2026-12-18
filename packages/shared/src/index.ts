@@ -162,7 +162,7 @@ export {
   DEFAULT_PHOTO_FOLDER,
   EMPTY_PHOTO_SHELF_SELECTION,
   escapePastedPath,
-  newestPhotoMtime,
+  newestPhotoArrival,
   newPhotos,
   PHOTO_SHELF_SIZE,
   type PhotoEntry,

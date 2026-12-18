@@ -9,7 +9,7 @@ export function PhotoShelf({
   thumbnailUrl,
 }: {
   shelf: PhotoShelfModel;
-  thumbnailUrl(name: string, mtimeMs: number): string;
+  thumbnailUrl(name: string, arrivedMs: number): string;
 }) {
   const { t } = useTranslation();
   const selectedCount = shelf.selection.selected.length;
@@ -62,7 +62,7 @@ export function PhotoShelf({
                 onClick={() => shelf.toggle(photo.name)}
               >
                 <img
-                  src={thumbnailUrl(photo.name, photo.mtimeMs)}
+                  src={thumbnailUrl(photo.name, photo.arrivedMs)}
                   alt=""
                   loading="lazy"
                   draggable={false}

@@ -1,6 +1,6 @@
 type StoragePart = Pick<Storage, "getItem" | "setItem">;
 
-/** The newest image mtime handled (pasted or ignored) on the photo shelf, per watched folder. */
+/** The latest image arrival time handled (pasted or ignored) on the photo shelf, per watched folder. */
 export const PHOTO_SHELF_HANDLED_KEY = "zk.photoShelf.handled";
 
 export type HandledMarks = Record<string, number>;

@@ -1243,7 +1243,7 @@ mod tests {
     async fn photos_sync_is_broadcast_only_when_the_folder_or_listing_changes() {
         let hub = ControlHub::new(ConfigView::default(), vec![], snapshot_with("@1"));
         let mut rx = hub.subscribe();
-        let one = vec![PhotoEntry { name: "a.jpg".into(), mtime_ms: 1 }];
+        let one = vec![PhotoEntry { name: "a.jpg".into(), arrived_ms: 1 }];
         hub.publish_photos_if_changed("~/Downloads".into(), one.clone());
         hub.publish_photos_if_changed("~/Downloads".into(), one.clone());
         hub.publish_photos_if_changed("~/Pictures".into(), one.clone());

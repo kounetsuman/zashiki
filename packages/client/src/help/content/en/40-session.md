@@ -13,7 +13,7 @@ The main area shows the terminal (Claude's output) and conversation header for t
 ## Pasting photos that just arrived
 
 - When a new image (HEIC, JPEG, PNG, GIF, or WebP) arrives in the watched folder, a bar appears between the terminal and the footer. The folder is `~/Downloads` unless **Settings → Photo shelf** names another; folders inside it are not watched.
-- The bar shows the 10 newest images, newest first. The ones that arrived since you last pressed **Paste** or **Ignore** start selected and numbered in paste order. Click a thumbnail to select or deselect it; a newly selected one is pasted last.
+- The bar shows the 10 images that arrived last, latest first, ordered by when they arrived on the Mac rather than when they were taken (AirDrop keeps the time a photo was taken). The ones that arrived since you last pressed **Paste** or **Ignore** start selected and numbered in paste order. Click a thumbnail to select or deselect it; a newly selected one is pasted last.
 - **Paste** (or `Cmd+Shift+V` while the bar is shown) puts the selected images into the prompt in that order, so Claude Code shows `[Image #1] [Image #2] …`. A HEIC photo is converted to a JPEG copy in a temporary folder first; the original stays where it is. Nothing is sent: press Enter yourself.
 - **Ignore** hides the bar. It comes back when another image arrives. The bar appears only in the main window, not in a popped-out one.
 

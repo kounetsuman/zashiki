@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   EMPTY_PHOTO_SHELF_SELECTION,
   escapePastedPath,
-  newestPhotoMtime,
+  newestPhotoArrival,
   newPhotos,
   type PhotoEntry,
   photoPasteInput,
@@ -13,9 +13,9 @@ import {
 } from "./photo-shelf.js";
 
 const listing: PhotoEntry[] = [
-  { name: "c.HEIC", mtimeMs: 300 },
-  { name: "b.jpg", mtimeMs: 200 },
-  { name: "a.png", mtimeMs: 100 },
+  { name: "c.HEIC", arrivedMs: 300 },
+  { name: "b.jpg", arrivedMs: 200 },
+  { name: "a.png", arrivedMs: 100 },
 ];
 
 describe("photo shelf visibility", () => {
@@ -32,9 +32,9 @@ describe("photo shelf visibility", () => {
     ]);
   });
 
-  it("takes the newest mtime as the handled mark", () => {
-    expect(newestPhotoMtime(listing)).toBe(300);
-    expect(newestPhotoMtime([])).toBe(0);
+  it("takes the latest arrival as the handled mark", () => {
+    expect(newestPhotoArrival(listing)).toBe(300);
+    expect(newestPhotoArrival([])).toBe(0);
   });
 });
 
@@ -83,7 +83,7 @@ describe("photo shelf selection", () => {
     );
     sel = togglePhotoSelection(sel, "a.png");
     const later: PhotoEntry[] = [
-      { name: "d.jpg", mtimeMs: 400 },
+      { name: "d.jpg", arrivedMs: 400 },
       ...listing.filter((p) => p.name !== "b.jpg"),
     ];
     sel = reconcilePhotoSelection(sel, later, 100);

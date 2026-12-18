@@ -3,12 +3,12 @@ import { z } from "zod";
 /** The folder the photo shelf watches until Settings names another. */
 export const DEFAULT_PHOTO_FOLDER = "~/Downloads";
 
-/** How many of the newest images the shelf lists (the server keeps the same number). */
+/** How many of the last-arrived images the shelf lists (the server keeps the same number). */
 export const PHOTO_SHELF_SIZE = 10;
 
 export const photoEntrySchema = z.object({
   name: z.string(),
-  mtimeMs: z.number(),
+  arrivedMs: z.number(),
 });
 
 export type PhotoEntry = z.infer<typeof photoEntrySchema>;
@@ -31,25 +31,25 @@ export const EMPTY_PHOTO_SHELF_SELECTION: PhotoShelfSelection = {
   offered: [],
 };
 
-export function newestPhotoMtime(photos: readonly PhotoEntry[]): number {
-  return photos.reduce((max, p) => Math.max(max, p.mtimeMs), 0);
+export function newestPhotoArrival(photos: readonly PhotoEntry[]): number {
+  return photos.reduce((max, p) => Math.max(max, p.arrivedMs), 0);
 }
 
-/** Images newer than the newest one already handled (pasted or ignored), oldest first. */
+/** Images that arrived after the latest one already handled (pasted or ignored), earliest first. */
 export function newPhotos(
   photos: readonly PhotoEntry[],
-  handledMtimeMs: number,
+  handledArrivedMs: number,
 ): PhotoEntry[] {
   return photos
-    .filter((p) => p.mtimeMs > handledMtimeMs)
-    .sort((a, b) => a.mtimeMs - b.mtimeMs || a.name.localeCompare(b.name));
+    .filter((p) => p.arrivedMs > handledArrivedMs)
+    .sort((a, b) => a.arrivedMs - b.arrivedMs || a.name.localeCompare(b.name));
 }
 
 export function photoShelfShown(
   photos: readonly PhotoEntry[],
-  handledMtimeMs: number,
+  handledArrivedMs: number,
 ): boolean {
-  return newPhotos(photos, handledMtimeMs).length > 0;
+  return newPhotos(photos, handledArrivedMs).length > 0;
 }
 
 /**
@@ -59,10 +59,10 @@ export function photoShelfShown(
 export function reconcilePhotoSelection(
   prev: PhotoShelfSelection,
   photos: readonly PhotoEntry[],
-  handledMtimeMs: number,
+  handledArrivedMs: number,
 ): PhotoShelfSelection {
   const listed = new Set(photos.map((p) => p.name));
-  const arrived = newPhotos(photos, handledMtimeMs)
+  const arrived = newPhotos(photos, handledArrivedMs)
     .map((p) => p.name)
     .filter((name) => !prev.offered.includes(name));
   return {

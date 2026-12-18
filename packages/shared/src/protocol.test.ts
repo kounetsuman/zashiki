@@ -610,7 +610,7 @@ describe("serverMessageSchema", () => {
       {
         t: "photos.sync",
         folder: "~/Downloads",
-        photos: [{ name: "IMG_1.HEIC", mtimeMs: 1_700_000_000_123 }],
+        photos: [{ name: "IMG_1.HEIC", arrivedMs: 1_700_000_000_123 }],
       },
     ],
     [{ t: "account.status", loggedIn: true, email: "user@example.com" }],

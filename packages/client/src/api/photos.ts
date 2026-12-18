@@ -3,7 +3,7 @@ import { authHeaders } from "../lib/token.js";
 
 /** The photo shelf's server side: thumbnails, and the paths to paste for the chosen images. */
 export interface PhotosApi {
-  thumbnailUrl(name: string, mtimeMs: number): string;
+  thumbnailUrl(name: string, arrivedMs: number): string;
   /** The paths to paste for `names`, in the same order (HEIC/HEIF converted to JPEG). */
   prepare(names: readonly string[]): Promise<string[]>;
 }
@@ -15,8 +15,8 @@ export function createPhotosApi(
 ): PhotosApi {
   const origin = new URL(base).origin;
   return {
-    thumbnailUrl(name, mtimeMs) {
-      const q = new URLSearchParams({ name, v: String(mtimeMs), token });
+    thumbnailUrl(name, arrivedMs) {
+      const q = new URLSearchParams({ name, v: String(arrivedMs), token });
       return `${origin}/api/photos/thumbnail?${q.toString()}`;
     },
     async prepare(names) {

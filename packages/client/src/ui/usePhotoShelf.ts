@@ -1,6 +1,6 @@
 import {
   EMPTY_PHOTO_SHELF_SELECTION,
-  newestPhotoMtime,
+  newestPhotoArrival,
   newPhotos,
   type PhotoEntry,
   type PhotoShelfSelection,
@@ -68,9 +68,9 @@ export function isPhotoPasteShortcut(
 }
 
 /**
- * The bar above the prompt that offers the newest images of the watched folder. It shows while an
- * image is newer than the newest one handled (pasted or ignored); that mark is kept per folder in
- * localStorage, and a folder seen for the first time takes its current newest image as handled.
+ * The bar above the prompt that offers the images that arrived last in the watched folder. It shows
+ * while an image arrived after the latest one handled (pasted or ignored); that mark is kept per
+ * folder in localStorage, and a folder seen for the first time takes its latest arrival as handled.
  */
 export function usePhotoShelf({
   control,
@@ -107,9 +107,9 @@ export function usePhotoShelf({
   const handled = listing === null ? undefined : marks[listing.folder];
 
   const setHandled = useCallback(
-    (forFolder: string, mtimeMs: number): void => {
+    (forFolder: string, arrivedMs: number): void => {
       setMarks((prev) => {
-        const next = { ...prev, [forFolder]: mtimeMs };
+        const next = { ...prev, [forFolder]: arrivedMs };
         saveHandledMarks(storage, next);
         return next;
       });
@@ -119,7 +119,7 @@ export function usePhotoShelf({
 
   useEffect(() => {
     if (listing !== null && handled === undefined)
-      setHandled(listing.folder, newestPhotoMtime(listing.photos));
+      setHandled(listing.folder, newestPhotoArrival(listing.photos));
   }, [listing, handled, setHandled]);
 
   useEffect(() => {
@@ -134,8 +134,8 @@ export function usePhotoShelf({
   const shown = enabled && api !== undefined && arrivedCount > 0;
 
   const markHandled = useCallback(
-    (forFolder: string, mtimeMs: number): void => {
-      setHandled(forFolder, mtimeMs);
+    (forFolder: string, arrivedMs: number): void => {
+      setHandled(forFolder, arrivedMs);
       setSelection(EMPTY_PHOTO_SHELF_SELECTION);
       setFailed(false);
     },
@@ -143,12 +143,12 @@ export function usePhotoShelf({
   );
 
   const ignore = useCallback((): void => {
-    markHandled(folder, Math.max(handled ?? 0, newestPhotoMtime(photos)));
+    markHandled(folder, Math.max(handled ?? 0, newestPhotoArrival(photos)));
   }, [markHandled, folder, handled, photos]);
 
   const paste = useCallback((): void => {
     if (api === undefined || pasting || selection.selected.length === 0) return;
-    const mark = Math.max(handled ?? 0, newestPhotoMtime(photos));
+    const mark = Math.max(handled ?? 0, newestPhotoArrival(photos));
     const forFolder = folder;
     setPasting(true);
     setFailed(false);
