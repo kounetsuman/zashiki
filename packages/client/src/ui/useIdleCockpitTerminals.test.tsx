@@ -52,6 +52,7 @@ function apiReturning(
     image: vi.fn(async () => new Blob()),
     pastedTexts: vi.fn(async () => []),
     pastedText: vi.fn(async () => ""),
+    tasks: vi.fn(async () => []),
     stats: vi.fn(async () => []),
     history: vi.fn(async () => ({ items: [], nextBefore: null })),
     faviconUrl: (origin) => origin,

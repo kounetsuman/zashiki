@@ -10,10 +10,12 @@ import {
   type SessionEvent,
   type SessionImage,
   type SessionLink,
+  type SessionTask,
   sessionImagesResponseSchema,
   sessionLinksResponseSchema,
   sessionPastedTextsResponseSchema,
   sessionStatsResponseSchema,
+  sessionTasksResponseSchema,
 } from "@zashiki/shared";
 
 import { authHeaders } from "../lib/token.js";
@@ -58,6 +60,11 @@ export interface CockpitTerminalsApi {
     key: string,
     signal?: AbortSignal,
   ): Promise<string>;
+  /** The task list Claude keeps for the Claude Session, in creation order. */
+  tasks(
+    cockpitTerminalId: string,
+    signal?: AbortSignal,
+  ): Promise<SessionTask[]>;
   /** What the Claude Session did, oldest first, for the Session Stats View. */
   stats(
     cockpitTerminalId: string,
@@ -145,6 +152,13 @@ export function createCockpitTerminalsApi(
       );
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return await res.text();
+    },
+    async tasks(cockpitTerminalId, signal) {
+      const query = new URLSearchParams({ id: cockpitTerminalId });
+      const body = sessionTasksResponseSchema.parse(
+        await getJson(`/api/cockpit-terminals/tasks?${query}`, signal),
+      );
+      return body.tasks;
     },
     async stats(cockpitTerminalId, signal) {
       const query = new URLSearchParams({ id: cockpitTerminalId });
