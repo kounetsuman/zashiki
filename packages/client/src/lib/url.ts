@@ -39,3 +39,15 @@ export function sessionLinkFaviconUrl(
   const q = new URLSearchParams({ origin, token });
   return `${base.origin}/api/session-links/favicon?${q.toString()}`;
 }
+
+/** One image of a Claude Session's transcript for `<img>`; the token rides as a query for the same reason as `mediaUrl`. */
+export function sessionImageUrl(
+  httpBase: string,
+  cockpitTerminalId: string,
+  key: string,
+  token: string,
+): string {
+  const base = new URL(httpBase);
+  const q = new URLSearchParams({ id: cockpitTerminalId, key, token });
+  return `${base.origin}/api/cockpit-terminals/image?${q.toString()}`;
+}

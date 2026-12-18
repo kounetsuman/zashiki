@@ -17,6 +17,7 @@ import {
   type RuntimeUpdateStatusMessage,
   resolveOrgColor,
   type ServerMessage,
+  type SessionImage,
   type TerminalSize,
   type TextEncoding,
   type UpdateCheckResultMessage,
@@ -88,6 +89,7 @@ import {
   backgroundTasksBadge,
   stalledCockpitTerminalIds,
 } from "./session/background-task-rows.js";
+import { sessionImageFile } from "./session/session-images.js";
 import {
   clampFiveHourWhenLimited,
   fmtResetClock,
@@ -120,6 +122,7 @@ import {
   openedFilesListenFailureNotice,
   openFilesFailureNotice,
   openInEditorFailureNotice,
+  sessionImageFailureNotice,
   unreadableFileNotice,
   updateFailureNotice,
 } from "./ui/failure-notices.js";
@@ -165,6 +168,7 @@ import { usePoppedOut } from "./ui/usePoppedOut.js";
 import { useQuitGuard } from "./ui/useQuitGuard.js";
 import { useSeenNotifications } from "./ui/useSeenNotifications.js";
 import { useSelfUpdate } from "./ui/useSelfUpdate.js";
+import { useSessionImages } from "./ui/useSessionImages.js";
 import { useSessionLinks } from "./ui/useSessionLinks.js";
 import { useSessionStats } from "./ui/useSessionStats.js";
 import { useSessionStatsOpen } from "./ui/useSessionStatsOpen.js";
@@ -570,6 +574,14 @@ export function App({
     sessionLinksOpen,
   );
   const [openLinksNonce, setOpenLinksNonce] = useState(0);
+  const activeSessionImages = useSessionImages(cockpitTerminalsApi, activeSess);
+  const activeSessionImageUrl = useMemo(
+    () =>
+      cockpitTerminalsApi === undefined || activeSess === null
+        ? undefined
+        : (key: string) => cockpitTerminalsApi.imageUrl(activeSess, key),
+    [cockpitTerminalsApi, activeSess],
+  );
   const sessionStats = useSessionStatsOpen(
     activeSession?.cockpitTerminalId ?? null,
   );
@@ -906,6 +918,20 @@ export function App({
   const copySessionLink = useCallback(
     (url: string): void => copyWithToast(url, "toast.linkCopied"),
     [copyWithToast],
+  );
+
+  const openSessionImage = useCallback(
+    (image: SessionImage): void => {
+      if (cockpitTerminalsApi === undefined || activeSess === null) return;
+      cockpitTerminalsApi.image(activeSess, image.key).then(
+        (bytes) => {
+          const file = sessionImageFile(image, bytes);
+          openExternalMediaFile(file.name, file, "image");
+        },
+        (error: unknown) => showFailure(sessionImageFailureNotice(error, t)),
+      );
+    },
+    [cockpitTerminalsApi, activeSess, openExternalMediaFile, showFailure, t],
   );
 
   const copyStatsRow = useCallback(
@@ -1695,6 +1721,10 @@ export function App({
                 onLinksClosed={store.focusTerminal}
                 onLinksOpenChange={setSessionLinksOpen}
                 openLinksNonce={openLinksNonce}
+                images={activeSessionImages}
+                imageUrl={activeSessionImageUrl}
+                onOpenImage={openSessionImage}
+                onImagesClosed={store.focusTerminal}
                 onOpenStats={
                   cockpitTerminalsApi !== undefined
                     ? sessionStats.show

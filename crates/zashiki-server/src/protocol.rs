@@ -856,6 +856,43 @@ pub struct SessionLink {
     pub denied_by: Option<SessionEventDeniedBy>,
 }
 
+/// Which popover tab a session image belongs to: pasted by the user, or returned by a tool.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SessionImageTab {
+    Pasted,
+    AiReferenced,
+}
+
+/// One image in a Claude Session's transcript, without its bytes; they are served by
+/// `/api/cockpit-terminals/image` under `key`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionImage {
+    /// The transcript entry's uuid and the image's position in it, `{uuid}:{index}`.
+    pub key: String,
+    pub tab: SessionImageTab,
+    /// The `#N` Claude Code gave a pasted image.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub paste_number: Option<u32>,
+    /// `user` for a pasted image; the tool name (`Read`, …) otherwise.
+    pub source: String,
+    /// The base name of the file the tool read or saved.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file_name: Option<String>,
+    pub media_type: String,
+    pub byte_length: u64,
+    /// Epoch ms of the transcript entry.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub timestamp: Option<u64>,
+}
+
+/// Response for `GET /api/cockpit-terminals/images?id=`: oldest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SessionImagesResponse {
+    pub images: Vec<SessionImage>,
+}
+
 /// Where a background task stands, from what can be observed: its completion notice and its process.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]

@@ -190,3 +190,22 @@ export function updateFailureNotice(
     },
   };
 }
+
+/** An image of the session images popover could not be fetched for the Viewer. */
+export function sessionImageFailureNotice(
+  error: unknown,
+  t: Translate,
+): FailureNotice {
+  return {
+    key: "session-image",
+    notice: {
+      level: "error",
+      title: t("failureNotice.sessionImageTitle"),
+      body: adviceWithDetail(
+        t("failureNotice.sessionImageAdvice"),
+        errorDetail(error),
+        t,
+      ),
+    },
+  };
+}

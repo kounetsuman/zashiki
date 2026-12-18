@@ -7,6 +7,7 @@ import {
   openedFilesListenFailureNotice,
   openFilesFailureNotice,
   openInEditorFailureNotice,
+  sessionImageFailureNotice,
   unreadableFileNotice,
   updateFailureNotice,
 } from "./failure-notices.js";
@@ -189,5 +190,20 @@ describe("updateFailureNotice", () => {
     expect(updateFailureNotice(null, t).notice.body).toBe(
       "failureNotice.updateAdvice",
     );
+  });
+});
+
+describe("sessionImageFailureNotice", () => {
+  it("says the image could not be opened, with the error as detail", () => {
+    expect(sessionImageFailureNotice(new Error("HTTP 404"), t)).toEqual({
+      key: "session-image",
+      notice: {
+        level: "error",
+        title: "failureNotice.sessionImageTitle",
+        body: `failureNotice.sessionImageAdvice ${t("failureNotice.detail", {
+          detail: "HTTP 404",
+        })}`,
+      },
+    });
   });
 });

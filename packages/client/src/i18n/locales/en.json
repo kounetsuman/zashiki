@@ -153,7 +153,9 @@
     "openedFilesListenTitle": "Couldn't receive files passed from Finder",
     "openedFilesListenAdvice": "Files opened with Zashiki from Finder (Open With) won't appear. Restart Zashiki to fix this.",
     "updateTitle": "Update failed",
-    "updateAdvice": "Try again later. If it keeps failing, download the latest version from the releases page."
+    "updateAdvice": "Try again later. If it keeps failing, download the latest version from the releases page.",
+    "sessionImageTitle": "Couldn't open the image",
+    "sessionImageAdvice": "It may no longer be in the conversation. Try again."
   },
   "toast": {
     "sessionIdCopied": "Copied the session ID",
@@ -382,6 +384,15 @@
       "stateOpen": "Open",
       "stateMerged": "Merged",
       "stateClosed": "Closed"
+    },
+    "images": {
+      "title": "Images",
+      "close": "Close",
+      "tabPasted": "Pasted",
+      "tabAiReferenced": "Seen by AI",
+      "emptyPasted": "No images have been pasted into this conversation yet",
+      "emptyAiReferenced": "AI hasn't seen any images in this conversation yet",
+      "open": "Open {{name}} in the Viewer"
     }
   },
   "update": {

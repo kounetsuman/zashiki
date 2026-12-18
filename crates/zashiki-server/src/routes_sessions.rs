@@ -9,7 +9,7 @@ use crate::control_hub::ClaudeSessionSource;
 use crate::lsof::LsofAdapter;
 use crate::protocol::{
     BackgroundTask, BackgroundTaskPhase, BackgroundTasksResponse, CockpitTerminalHistoryResponse, CockpitTerminalLastActivity, CockpitTerminalLastActivityResponse, CockpitTerminalTailResponse,
-    SessionLinksResponse, SessionStatsResponse,
+    SessionImagesResponse, SessionLinksResponse, SessionStatsResponse,
 };
 use crate::session_persist;
 use crate::user_activity::last_user_activity_ms;
@@ -179,6 +179,82 @@ pub(crate) async fn cockpit_terminal_links(
         control.page_details.annotate(&mut links);
     }
     Json(SessionLinksResponse { links }).into_response()
+}
+
+/// `GET /api/cockpit-terminals/images?id=`. The images pasted into or returned to the Claude Session
+/// running in a Cockpit Terminal, without their bytes (empty until one is detected).
+pub(crate) async fn cockpit_terminal_images(
+    State(state): State<AppState>,
+    Query(query): Query<CockpitTerminalQuery>,
+) -> Response {
+    let Some(control) = state.control.as_ref() else {
+        return json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "session services not available",
+        );
+    };
+    if control.sessions.get(&query.id).await.is_none() {
+        return json_error(StatusCode::NOT_FOUND, "no such cockpit terminal");
+    }
+    let images = match control.hub.claude_session_of(&query.id) {
+        Some((cwd, sid)) => control.projects.session_images(&cwd, &sid).await,
+        None => Vec::new(),
+    };
+    Json(SessionImagesResponse { images }).into_response()
+}
+
+/// A transcript entry's images never change, so a thumbnail shown again need not reread the transcript.
+const IMAGE_CACHE_CONTROL: &str = "private, max-age=3600";
+
+#[derive(Deserialize)]
+pub(crate) struct ImageQuery {
+    id: String,
+    key: String,
+}
+
+/// `GET /api/cockpit-terminals/image?id=&key=` for the Viewer: the bytes of one image the images
+/// response listed. They came from the transcript, so they are never sniffed into something else and
+/// never run as a page of this origin.
+pub(crate) async fn cockpit_terminal_image(
+    State(state): State<AppState>,
+    Query(query): Query<ImageQuery>,
+) -> Response {
+    let Some(control) = state.control.as_ref() else {
+        return json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "session services not available",
+        );
+    };
+    let image = match control.hub.claude_session_of(&query.id) {
+        Some((cwd, sid)) if control.sessions.get(&query.id).await.is_some() => {
+            control.projects.session_image(&cwd, &sid, &query.key).await
+        }
+        _ => None,
+    };
+    let image = image.and_then(|(media_type, bytes)| {
+        Some((HeaderValue::from_str(&media_type).ok()?, bytes))
+    });
+    let mut res = match image {
+        Some((content_type, bytes)) => {
+            let mut res = bytes.into_response();
+            res.headers_mut().insert(header::CONTENT_TYPE, content_type);
+            res.headers_mut().insert(
+                header::CACHE_CONTROL,
+                HeaderValue::from_static(IMAGE_CACHE_CONTROL),
+            );
+            res.headers_mut().insert(
+                header::CONTENT_SECURITY_POLICY,
+                HeaderValue::from_static(MEDIA_CSP),
+            );
+            res
+        }
+        None => json_error(StatusCode::NOT_FOUND, "no such image"),
+    };
+    res.headers_mut().insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    res
 }
 
 /// `GET /api/cockpit-terminals/stats?id=`. What the Claude Session running in a Cockpit Terminal did,
@@ -912,6 +988,102 @@ mod sessions_persist_rest_tests {
         )
         .await;
         assert_eq!(s, StatusCode::NOT_FOUND);
+    }
+
+    const PASTED_PNG_LINE: &str = r#"{"type":"user","uuid":"u1","timestamp":"2026-12-18T05:11:15.021Z","imagePasteIds":[1],"message":{"content":[{"type":"text","text":"[Image #1]"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"iVBORw0KGgo="}}]}}"#;
+
+    #[tokio::test]
+    async fn images_list_the_claude_sessions_images_in_wire_shape() {
+        let dir = tempfile::tempdir().unwrap();
+        let projects = tempfile::tempdir().unwrap();
+        write_links_transcript(projects.path(), PASTED_PNG_LINE);
+        let sessions = sessions_running("sleep 5").await;
+        let app = links_app(dir.path(), sessions.clone(), snapshot_with_claude("t1", Some(LINKS_SID)), projects.path());
+        let (s, b) = send(app, "GET", "/api/cockpit-terminals/images?id=t1", "").await;
+        assert_eq!(s, StatusCode::OK);
+        let body: serde_json::Value = serde_json::from_str(&b).unwrap();
+        assert_eq!(
+            body,
+            serde_json::json!({"images": [{
+                "key": "u1:0",
+                "tab": "pasted",
+                "pasteNumber": 1,
+                "source": "user",
+                "mediaType": "image/png",
+                "byteLength": 8,
+                "timestamp": 1_797_570_675_021u64,
+            }]})
+        );
+        sessions.shutdown_all().await;
+    }
+
+    #[tokio::test]
+    async fn images_of_a_terminal_without_a_claude_session_are_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let projects = tempfile::tempdir().unwrap();
+        let sessions = sessions_running("sleep 5").await;
+        let app = links_app(dir.path(), sessions.clone(), snapshot_with_claude("t1", None), projects.path());
+        let (s, b) = send(app, "GET", "/api/cockpit-terminals/images?id=t1", "").await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(b, r#"{"images":[]}"#);
+        sessions.shutdown_all().await;
+    }
+
+    #[tokio::test]
+    async fn images_of_an_unknown_terminal_is_404() {
+        let dir = tempfile::tempdir().unwrap();
+        let sessions = Arc::new(SessionRegistry::new());
+        let (s, _b) = send(app(dir.path(), sessions), "GET", "/api/cockpit-terminals/images?id=missing", "").await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn an_image_is_served_as_inert_bytes_of_its_media_type() {
+        let dir = tempfile::tempdir().unwrap();
+        let projects = tempfile::tempdir().unwrap();
+        write_links_transcript(projects.path(), PASTED_PNG_LINE);
+        let sessions = sessions_running("sleep 5").await;
+        let app = links_app(dir.path(), sessions.clone(), snapshot_with_claude("t1", Some(LINKS_SID)), projects.path());
+        let req = HttpRequest::builder()
+            .uri("/api/cockpit-terminals/image?id=t1&key=u1%3A0&token=t")
+            .header("host", OK_HOST)
+            .body(Body::empty())
+            .unwrap();
+        let resp = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let headers = resp.headers();
+        assert_eq!(headers[axum::http::header::CONTENT_TYPE], "image/png");
+        assert_eq!(headers[axum::http::header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+        assert_eq!(
+            headers[axum::http::header::CONTENT_SECURITY_POLICY],
+            crate::media_type::MEDIA_CSP
+        );
+        assert_eq!(headers[axum::http::header::CACHE_CONTROL], "private, max-age=3600");
+        let bytes = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(&bytes[..], b"\x89PNG\r\n\x1a\n");
+
+        for uri in [
+            "/api/cockpit-terminals/image?id=t1&key=u1%3A1",
+            "/api/cockpit-terminals/image?id=t1&key=other%3A0",
+            "/api/cockpit-terminals/image?id=missing&key=u1%3A0",
+        ] {
+            let (s, _) = send(app.clone(), "GET", uri, "").await;
+            assert_eq!(s, StatusCode::NOT_FOUND, "{uri}");
+        }
+        sessions.shutdown_all().await;
+    }
+
+    #[tokio::test]
+    async fn the_image_route_needs_the_token() {
+        let dir = tempfile::tempdir().unwrap();
+        let sessions = Arc::new(SessionRegistry::new());
+        let req = HttpRequest::builder()
+            .uri("/api/cockpit-terminals/image?id=t1&key=u1%3A0")
+            .header("host", OK_HOST)
+            .body(Body::empty())
+            .unwrap();
+        let resp = app(dir.path(), sessions).oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
     }
 
     #[tokio::test]

@@ -60,6 +60,12 @@ export const HELP_TOPIC_SOURCES: Readonly<Record<string, readonly string[]>> = {
     "ui/usePastePreview.ts",
     "ui/useClipboardCopy.ts",
     "ui/useTabRename.ts",
+    "ui/SessionStatusFooter.tsx",
+    "ui/FooterPopover.tsx",
+    "ui/SessionLinksPopover.tsx",
+    "ui/SessionImagesPopover.tsx",
+    "ui/useSessionImages.ts",
+    "session/session-images.ts",
   ],
   viewer: [
     "viewer/",

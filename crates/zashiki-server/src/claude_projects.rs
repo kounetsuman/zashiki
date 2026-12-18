@@ -16,7 +16,8 @@ use crate::jsonl::{
     background_task_id, claude_project_dir_name, subagent_tokens, SessionUsageData,
     SessionUsageScan, SubagentTokens, TitleScan, user_prompt_ms, TranscriptTitle,
 };
-use crate::protocol::{ConversationItem, SessionEvent, SessionLink};
+use crate::protocol::{ConversationItem, SessionEvent, SessionImage, SessionLink};
+use crate::session_images::{image_in_line, index_session_images, LineImage, LineSpan, SessionImageIndex};
 use crate::session_links::session_links;
 use crate::session_stats::session_events;
 use crate::status_poller::Slices;
@@ -141,6 +142,7 @@ pub struct ClaudeProjectsAdapter {
     usage_scans: LineScans<SessionUsageScan>,
     task_id_scans: LineScans<HashSet<String>>,
     link_cache: TranscriptCache<Vec<SessionLink>>,
+    image_cache: TranscriptCache<Arc<SessionImageIndex>>,
     stats_cache: TranscriptCache<Vec<SessionEvent>>,
     conversation_cache: TranscriptCache<Arc<Vec<ConversationItem>>>,
 }
@@ -176,6 +178,7 @@ impl ClaudeProjectsAdapter {
             usage_scans: LineScans::default(),
             task_id_scans: LineScans::default(),
             link_cache: TranscriptCache::default(),
+            image_cache: TranscriptCache::default(),
             stats_cache: TranscriptCache::default(),
             conversation_cache: Arc::new(Mutex::new(TranscriptCacheEntries::holding(CONVERSATION_CACHE_CAPACITY))),
             max_slice_bytes: DEFAULT_MAX_SLICE_BYTES,
@@ -266,6 +269,28 @@ impl ClaudeProjectsAdapter {
         tokio::task::spawn_blocking(move || read_cached_sync(&path, &cache, session_links))
             .await
             .unwrap_or_default()
+    }
+
+    /// The images in the session transcript, without their bytes (empty when it is missing or
+    /// unreadable), cached like `session_links`.
+    pub async fn session_images(&self, cwd: &str, sid: &str) -> Vec<SessionImage> {
+        let path = self.transcript_path(cwd, sid);
+        let cache = Arc::clone(&self.image_cache);
+        tokio::task::spawn_blocking(move || read_cached_with_sync(&path, &cache, read_image_index).images.clone())
+            .await
+            .unwrap_or_default()
+    }
+
+    /// The media type and bytes of one image listed by `session_images`, read from its transcript line
+    /// alone rather than holding every image's bytes.
+    pub async fn session_image(&self, cwd: &str, sid: &str, key: &str) -> Option<(String, Vec<u8>)> {
+        let path = self.transcript_path(cwd, sid);
+        let cache = Arc::clone(&self.image_cache);
+        let key = key.to_string();
+        tokio::task::spawn_blocking(move || session_image_sync(&path, &cache, &key))
+            .await
+            .ok()
+            .flatten()
     }
 
     /// Every background task launched in the transcript, with its end once noticed. Reads only what was
@@ -473,6 +498,42 @@ fn read_cached_with_sync<T: Clone + Default>(
         cache.insert(path, len, mtime, value.clone());
     }
     value
+}
+
+fn read_image_index(path: &Path) -> Option<Arc<SessionImageIndex>> {
+    let file = fs::File::open(path).ok()?;
+    index_session_images(BufReader::new(file)).ok().map(Arc::new)
+}
+
+/// Reads the image's line at the offset the cached index holds. A line that turns out not to be the
+/// image's entry means the transcript was rewritten, so the index is rebuilt once and asked again.
+fn session_image_sync(
+    path: &Path,
+    cache: &Mutex<TranscriptCacheEntries<Arc<SessionImageIndex>>>,
+    key: &str,
+) -> Option<(String, Vec<u8>)> {
+    for _ in 0..2 {
+        let span = read_cached_with_sync(path, cache, read_image_index).line_of(key)?;
+        let found = read_span(path, span).map_or(LineImage::Stale, |line| image_in_line(&line, key));
+        match found {
+            LineImage::Image(media_type, bytes) => return Some((media_type, bytes)),
+            LineImage::Missing => return None,
+            LineImage::Stale => {
+                if let Ok(mut cache) = cache.lock() {
+                    cache.entries.remove(path);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn read_span(path: &Path, span: LineSpan) -> Option<Vec<u8>> {
+    let mut file = fs::File::open(path).ok()?;
+    file.seek(SeekFrom::Start(span.offset)).ok()?;
+    let mut line = vec![0; span.len];
+    file.read_exact(&mut line).ok()?;
+    Some(line)
 }
 
 /// Core of slice reading (std::fs, synchronous). When size <= max*2, read the whole
@@ -1087,6 +1148,68 @@ mod tests {
         assert_eq!(link_urls(&links), vec!["https://example.com/ok"]);
     }
 
+    fn pasted_image_line(uuid: &str) -> String {
+        format!(
+            "{{\"type\":\"user\",\"uuid\":\"{uuid}\",\"imagePasteIds\":[1],\"message\":{{\"content\":[{{\"type\":\"image\",\"source\":{{\"type\":\"base64\",\"media_type\":\"image/png\",\"data\":\"iVBORw0KGgo=\"}}}}]}}}}\n"
+        )
+    }
+
+    #[tokio::test]
+    async fn session_images_read_the_main_transcript_only_and_serve_its_bytes() {
+        let tmp = tempfile::tempdir().unwrap();
+        write_jsonl(tmp.path(), SID, &pasted_image_line("u-main"), BASE_SEC);
+        write_subagent_content(tmp.path(), SID, "agent-a1.jsonl", &pasted_image_line("u-agent"));
+        let adapter = ClaudeProjectsAdapter::new(tmp.path().to_path_buf());
+        let keys: Vec<String> = adapter.session_images(CWD, SID).await.into_iter().map(|i| i.key).collect();
+        assert_eq!(keys, vec!["u-main:0"]);
+        assert_eq!(
+            adapter.session_image(CWD, SID, "u-main:0").await,
+            Some(("image/png".to_string(), b"\x89PNG\r\n\x1a\n".to_vec()))
+        );
+        assert_eq!(adapter.session_image(CWD, SID, "u-agent:0").await, None);
+    }
+
+    const PNG_BYTES: &[u8] = b"\x89PNG\r\n\x1a\n";
+
+    fn png(bytes: Option<(String, Vec<u8>)>) -> Option<Vec<u8>> {
+        bytes.filter(|(media_type, _)| media_type == "image/png").map(|(_, b)| b)
+    }
+
+    #[tokio::test]
+    async fn a_listed_image_is_served_after_more_lines_are_appended() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = write_jsonl(tmp.path(), SID, &pasted_image_line("u1"), BASE_SEC);
+        let adapter = ClaudeProjectsAdapter::new(tmp.path().to_path_buf());
+        assert_eq!(adapter.session_images(CWD, SID).await.len(), 1);
+        append(&path, &pasted_image_line("u2"));
+        append(&path, &link_line("https://example.com/later"));
+        assert_eq!(png(adapter.session_image(CWD, SID, "u1:0").await).as_deref(), Some(PNG_BYTES));
+        assert_eq!(png(adapter.session_image(CWD, SID, "u2:0").await).as_deref(), Some(PNG_BYTES));
+    }
+
+    #[tokio::test]
+    async fn a_rewritten_transcript_is_indexed_again_instead_of_read_at_an_old_offset() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (first, second) = (pasted_image_line("u1"), pasted_image_line("u2"));
+        write_jsonl(tmp.path(), SID, &format!("{first}{second}"), BASE_SEC);
+        let adapter = ClaudeProjectsAdapter::new(tmp.path().to_path_buf());
+        assert_eq!(adapter.session_images(CWD, SID).await.len(), 2);
+        write_jsonl(tmp.path(), SID, &format!("{second}{first}"), BASE_SEC);
+        assert_eq!(png(adapter.session_image(CWD, SID, "u1:0").await).as_deref(), Some(PNG_BYTES));
+        assert_eq!(png(adapter.session_image(CWD, SID, "u2:0").await).as_deref(), Some(PNG_BYTES));
+        write_jsonl(tmp.path(), SID, &second, BASE_SEC + 1);
+        assert_eq!(adapter.session_image(CWD, SID, "u1:0").await, None);
+        assert_eq!(png(adapter.session_image(CWD, SID, "u2:0").await).as_deref(), Some(PNG_BYTES));
+    }
+
+    #[tokio::test]
+    async fn session_images_of_a_missing_transcript_are_empty() {
+        let tmp = tempfile::tempdir().unwrap();
+        let adapter = ClaudeProjectsAdapter::new(tmp.path().to_path_buf());
+        assert!(adapter.session_images(CWD, SID).await.is_empty());
+        assert_eq!(adapter.session_image(CWD, SID, "u:0").await, None);
+    }
+
     fn read_line(path: &str) -> String {
         format!(
             "{{\"type\":\"assistant\",\"message\":{{\"content\":[{{\"type\":\"tool_use\",\"id\":\"t\",\"name\":\"Read\",\"input\":{{\"file_path\":\"{path}\"}}}}]}}}}\n"
@@ -1563,6 +1686,7 @@ mod tests {
             usage_scans: LineScans::default(),
             task_id_scans: LineScans::default(),
             link_cache: TranscriptCache::default(),
+            image_cache: TranscriptCache::default(),
             stats_cache: TranscriptCache::default(),
             conversation_cache: TranscriptCache::default(),
             max_slice_bytes: 64 * 1024,

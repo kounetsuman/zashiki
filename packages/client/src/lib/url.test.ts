@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   controlWsUrl,
   mediaUrl,
+  sessionImageUrl,
   sessionLinkFaviconUrl,
   termWsUrl,
   wsUrl,
@@ -57,6 +58,14 @@ describe("sessionLinkFaviconUrl", () => {
       ),
     ).toBe(
       "http://127.0.0.1:8790/api/session-links/favicon?origin=https%3A%2F%2Fwww.example.com&token=tok",
+    );
+  });
+});
+
+describe("sessionImageUrl", () => {
+  it("builds an image URL with the terminal, key and token query", () => {
+    expect(sessionImageUrl("http://127.0.0.1:8790", "@1", "u1:0", "tok")).toBe(
+      "http://127.0.0.1:8790/api/cockpit-terminals/image?id=%401&key=u1%3A0&token=tok",
     );
   });
 });

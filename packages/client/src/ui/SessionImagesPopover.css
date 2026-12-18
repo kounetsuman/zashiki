@@ -1,0 +1,65 @@
+.si-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px 8px;
+  max-height: 340px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 12px 14px;
+  list-style: none;
+}
+
+.si-tile {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.si-thumb {
+  display: block;
+  width: 100%;
+  aspect-ratio: 122 / 80;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: 4px;
+  background: var(--ui-inset);
+  cursor: pointer;
+}
+
+.si-thumb:hover,
+.si-thumb:focus-visible {
+  border-color: var(--ui-focus);
+  outline: none;
+}
+
+.si-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.si-caption {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  font-size: 11px;
+}
+
+.si-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ui-text-body);
+}
+
+.si-time {
+  flex: none;
+  color: var(--ui-text-muted);
+  font-variant-numeric: tabular-nums;
+}

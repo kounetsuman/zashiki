@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import type { SessionUsage } from "@zashiki/shared";
+import type { SessionImage, SessionUsage } from "@zashiki/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { SessionStatusFooter } from "./SessionStatusFooter.js";
@@ -134,8 +134,68 @@ describe("SessionStatusFooter", () => {
     const { container, rerender } = render(
       <SessionStatusFooter usage={null} openLinksNonce={3} />,
     );
-    expect(container.querySelector(".session-links")).toBeNull();
+    expect(container.querySelector(".footer-popover")).toBeNull();
     rerender(<SessionStatusFooter usage={null} openLinksNonce={4} />);
-    expect(container.querySelector(".session-links")).not.toBeNull();
+    expect(container.querySelector(".footer-popover")).not.toBeNull();
+  });
+});
+
+describe("SessionStatusFooter popovers", () => {
+  const image: SessionImage = {
+    key: "u1:0",
+    tab: "pasted",
+    pasteNumber: 1,
+    source: "user",
+    mediaType: "image/png",
+    byteLength: 8,
+  };
+
+  const linksPopover = () =>
+    screen.queryByRole("dialog", { name: "このセッションのリンク" });
+  const imagesPopover = () => screen.queryByRole("dialog", { name: "画像" });
+
+  it("keeps only one popover open at a time", () => {
+    const onLinksOpenChange = vi.fn();
+    const onLinksClosed = vi.fn();
+    const onImagesClosed = vi.fn();
+    render(
+      <SessionStatusFooter
+        usage={null}
+        images={[image]}
+        imageUrl={(key) => key}
+        onLinksOpenChange={onLinksOpenChange}
+        onLinksClosed={onLinksClosed}
+        onImagesClosed={onImagesClosed}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "このセッションのリンク" }),
+    );
+    expect(linksPopover()).not.toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "画像" }));
+    expect(linksPopover()).toBeNull();
+    expect(imagesPopover()).not.toBeNull();
+    expect(onLinksOpenChange).toHaveBeenLastCalledWith(false);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "このセッションのリンク" }),
+    );
+    expect(imagesPopover()).toBeNull();
+    expect(linksPopover()).not.toBeNull();
+    expect(onLinksOpenChange).toHaveBeenLastCalledWith(true);
+    expect(onLinksClosed).not.toHaveBeenCalled();
+    expect(onImagesClosed).not.toHaveBeenCalled();
+  });
+
+  it("swaps the images popover for the links one when the links nonce changes", () => {
+    const props = { usage: null, images: [image], imageUrl: (k: string) => k };
+    const { rerender } = render(
+      <SessionStatusFooter {...props} openLinksNonce={1} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "画像" }));
+    rerender(<SessionStatusFooter {...props} openLinksNonce={2} />);
+    expect(imagesPopover()).toBeNull();
+    expect(linksPopover()).not.toBeNull();
   });
 });
