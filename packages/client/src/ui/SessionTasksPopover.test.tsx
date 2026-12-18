@@ -119,6 +119,45 @@ describe("tasks button", () => {
     expect(onTasksClosed).toHaveBeenCalledOnce();
   });
 
+  it("keeps the button and the open popover while another terminal's list loads, then closes on a loaded empty list", () => {
+    const onTasksClosed = vi.fn();
+    const footer = (tasks: readonly SessionTask[] | undefined) => (
+      <SessionStatusFooter
+        usage={null}
+        tasks={tasks}
+        onTasksClosed={onTasksClosed}
+      />
+    );
+    const { rerender } = render(footer(TASKS));
+    fireEvent.click(tasksButton());
+    rerender(footer(undefined));
+    expect(popover()).not.toBeNull();
+    expect(tasksButton().getAttribute("aria-expanded")).toBe("true");
+    expect(within(tasksButton()).getByText("–")).toBeTruthy();
+    expect(rows()).toEqual([]);
+    expect(onTasksClosed).not.toHaveBeenCalled();
+
+    rerender(footer([]));
+    expect(popover()).toBeNull();
+    expect(screen.queryByRole("button", { name: "タスク" })).toBeNull();
+    expect(onTasksClosed).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the closed button shown while another terminal's list loads", () => {
+    const { rerender } = render(
+      <SessionStatusFooter usage={null} tasks={TASKS} />,
+    );
+    rerender(<SessionStatusFooter usage={null} tasks={undefined} />);
+    expect(tasksButton().getAttribute("aria-expanded")).toBe("false");
+    rerender(<SessionStatusFooter usage={null} tasks={TASKS.slice(0, 1)} />);
+    expect(within(tasksButton()).getByText("1/1")).toBeTruthy();
+  });
+
+  it("offers no button before the first list has loaded", () => {
+    render(<SessionStatusFooter usage={null} tasks={undefined} />);
+    expect(screen.queryByRole("button", { name: "タスク" })).toBeNull();
+  });
+
   it("does not hand focus away when the task list empties while the popover is closed", () => {
     const onTasksClosed = vi.fn();
     const { rerender } = render(

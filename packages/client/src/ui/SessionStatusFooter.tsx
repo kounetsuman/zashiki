@@ -67,7 +67,8 @@ export interface SessionStatusFooterProps {
   /** Called once the pasted texts popover closes, to hand focus back to the terminal. */
   onPastedTextsClosed?: () => void;
   /** Claude's task list for the active Claude Session, in creation order; the tasks button shows only
-   * while it has a task. */
+   * while it has a task. `undefined` while the list is loading, which keeps the button and its popover
+   * as they were. */
   tasks?: readonly SessionTask[];
   /** Called once the tasks popover closes, to hand focus back to the terminal. */
   onTasksClosed?: () => void;
@@ -106,7 +107,7 @@ export function SessionStatusFooter({
   onCopyPastedText = () => undefined,
   onOpenPastedText,
   onPastedTextsClosed = () => undefined,
-  tasks = [],
+  tasks,
   onTasksClosed = () => undefined,
   onOpenStats,
 }: SessionStatusFooterProps) {
@@ -117,7 +118,11 @@ export function SessionStatusFooter({
   const imagesOpen = openPopover === "images" && imageUrl !== undefined;
   const pastedTextsOpen =
     openPopover === "pastedTexts" && onOpenPastedText !== undefined;
-  const hasTasks = tasks.length > 0;
+  const [hasTasks, setHasTasks] = useState(
+    tasks !== undefined && tasks.length > 0,
+  );
+  const loadedHasTasks = tasks === undefined ? hasTasks : tasks.length > 0;
+  if (loadedHasTasks !== hasTasks) setHasTasks(loadedHasTasks);
   const tasksOpen = openPopover === "tasks" && hasTasks;
   useEffect(() => {
     if (hasTasks || openPopover !== "tasks") return;
@@ -178,7 +183,9 @@ export function SessionStatusFooter({
           onClose={closePastedTexts}
         />
       )}
-      {tasksOpen && <SessionTasksPopover tasks={tasks} onClose={closeTasks} />}
+      {tasksOpen && (
+        <SessionTasksPopover tasks={tasks ?? []} onClose={closeTasks} />
+      )}
       <footer
         className="session-status"
         style={accentColor ? { borderTopColor: accentColor } : undefined}
@@ -357,7 +364,9 @@ export function SessionStatusFooter({
                 checklist
               </span>
               <span className="ss-val">
-                {fmtTaskProgress(taskProgress(tasks))}
+                {tasks === undefined
+                  ? DASH
+                  : fmtTaskProgress(taskProgress(tasks))}
               </span>
             </button>
           </Tooltip>
