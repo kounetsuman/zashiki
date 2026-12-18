@@ -7,7 +7,11 @@ import {
   PHOTO_SHELF_HANDLED_KEY,
   PHOTO_SHELF_HANDLED_NAMES_KEY,
 } from "../lib/photo-shelf-handled.js";
-import { isPhotoPasteShortcut, usePhotoShelf } from "./usePhotoShelf.js";
+import {
+  isPhotoPasteShortcut,
+  photoShortcutAllowedFrom,
+  usePhotoShelf,
+} from "./usePhotoShelf.js";
 
 afterEach(cleanup);
 
@@ -278,6 +282,69 @@ describe("usePhotoShelf", () => {
     expect(hook.result.current.shown).toBe(false);
   });
 
+  it("a terminal switch clears what was clicked in a hand-opened bar, so the next arrival bar selects only the new image", () => {
+    const { control, hook } = setup({ "~/Downloads": 300 });
+    const a: PhotoEntry = { name: "a.png", arrivedMs: 50, arrived: false };
+    control.photos([second, first, old, a]);
+    pressPasteKey();
+    act(() => hook.result.current.toggle("old.png"));
+    act(() => hook.result.current.toggle("a.png"));
+    hook.rerender({ target: "t2" });
+    expect(hook.result.current.shown).toBe(false);
+    const fresh: PhotoEntry = {
+      name: "new.png",
+      arrivedMs: 400,
+      arrived: true,
+    };
+    control.photos([fresh, second, first, old, a]);
+    expect(hook.result.current.shown).toBe(true);
+    expect(hook.result.current.selection.selected).toEqual(["new.png"]);
+  });
+
+  it("a paste still pending when a terminal switch closes a hand-opened bar does not mark the next bar failed", async () => {
+    const { control, hook, api, write } = setup({ "~/Downloads": 300 });
+    let release: (paths: string[]) => void = () => undefined;
+    vi.mocked(api.prepare).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    control.photos([second, first, old]);
+    pressPasteKey();
+    act(() => hook.result.current.toggle("old.png"));
+    act(() => hook.result.current.paste());
+    hook.rerender({ target: "t2" });
+    await act(async () => release(["/tmp/old.png"]));
+    await waitFor(() => expect(hook.result.current.pasting).toBe(false));
+    expect(write).not.toHaveBeenCalled();
+    const fresh: PhotoEntry = {
+      name: "new.png",
+      arrivedMs: 400,
+      arrived: true,
+    };
+    control.photos([fresh, second, first, old]);
+    expect(hook.result.current.shown).toBe(true);
+    expect(hook.result.current.failed).toBe(false);
+  });
+
+  it("a hand-opened bar closes for good when the listing empties or the folder changes", () => {
+    const { control, hook } = setup({ "~/Downloads": 300, "~/Pictures": 300 });
+    control.photos([second, first, old]);
+    pressPasteKey();
+    control.photos([]);
+    expect(hook.result.current.opened).toBe(false);
+    control.photos([second, first, old]);
+    expect(hook.result.current.shown).toBe(false);
+
+    pressPasteKey();
+    expect(hook.result.current.shown).toBe(true);
+    control.photos([second, first, old], "~/Pictures");
+    expect(hook.result.current.opened).toBe(false);
+    control.photos([second, first, old]);
+    expect(hook.result.current.shown).toBe(false);
+  });
+
   it("a bar opened by hand closes when another terminal is shown", () => {
     const { control, hook } = setup({ "~/Downloads": 300 });
     control.photos([second, first, old]);
@@ -293,6 +360,59 @@ describe("usePhotoShelf", () => {
     control.photos([first, old]);
     expect(hook.result.current.shown).toBe(false);
     expect(pressPasteKey().defaultPrevented).toBe(false);
+  });
+});
+
+describe("photoShortcutAllowedFrom", () => {
+  function focusable(html: string): Element {
+    document.body.innerHTML = html;
+    const el = document.querySelector("[data-focus]");
+    if (el === null) throw new Error("no focus target");
+    return el;
+  }
+
+  it("takes the key from the terminal, the bar, or no focus, but not from a field or a dialog", () => {
+    expect(photoShortcutAllowedFrom(null)).toBe(true);
+    expect(photoShortcutAllowedFrom(document.body)).toBe(true);
+    expect(
+      photoShortcutAllowedFrom(
+        focusable('<div class="xterm"><textarea data-focus></textarea></div>'),
+      ),
+    ).toBe(true);
+    expect(
+      photoShortcutAllowedFrom(focusable("<button data-focus></button>")),
+    ).toBe(true);
+    for (const html of [
+      "<input data-focus />",
+      "<textarea data-focus></textarea>",
+      "<select data-focus></select>",
+      '<div contenteditable="true" data-focus></div>',
+      '<div role="dialog"><button data-focus></button></div>',
+      "<dialog open><button data-focus></button></dialog>",
+    ])
+      expect(photoShortcutAllowedFrom(focusable(html)), html).toBe(false);
+    document.body.innerHTML = "";
+  });
+
+  it("leaves Cmd+Shift+V to a focused text field instead of opening the bar", () => {
+    const { control, hook } = setup({ "~/Downloads": 300 });
+    control.photos([second, first, old]);
+    const input = document.createElement("input");
+    document.body.append(input);
+    input.focus();
+    const e = new KeyboardEvent("keydown", {
+      key: "V",
+      metaKey: true,
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      input.dispatchEvent(e);
+    });
+    expect(e.defaultPrevented).toBe(false);
+    expect(hook.result.current.shown).toBe(false);
+    input.remove();
   });
 });
 

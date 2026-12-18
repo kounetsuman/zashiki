@@ -69,6 +69,20 @@ export function isPhotoPasteShortcut(
 }
 
 /**
+ * Whether Cmd+Shift+V may open or paste the bar with keyboard focus on `focused`: not while typing in
+ * a field (other than the terminal's own input) or working in a dialog.
+ */
+export function photoShortcutAllowedFrom(focused: Element | null): boolean {
+  if (focused === null || focused === focused.ownerDocument.body) return true;
+  if (focused.closest('dialog, [role="dialog"], [aria-modal="true"]') !== null)
+    return false;
+  if (focused.closest(".xterm") !== null) return true;
+  return !focused.matches(
+    'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [contenteditable]:not([contenteditable="false"]) *',
+  );
+}
+
+/**
  * The bar above the prompt that offers the images that arrived last in the watched folder. It shows
  * while an image arrived after the latest one handled (pasted or ignored); that mark is kept per
  * folder in localStorage, and a folder seen for the first time takes its latest arrival as handled.
@@ -171,14 +185,28 @@ export function usePhotoShelf({
   const targetRef = useRef(target);
   targetRef.current = target;
 
+  /** Counts closes, so a paste that finishes after its bar closed does not mark the next bar failed. */
+  const closes = useRef(0);
+  const closeOpened = useCallback((): void => {
+    closes.current += 1;
+    setOpened(false);
+    setSelection(clearPhotoSelection);
+    setFailed(false);
+  }, []);
+
+  const shownFor = useRef({ target, folder });
   useEffect(() => {
-    if (target !== null) setOpened(false);
-  }, [target]);
+    const before = shownFor.current;
+    shownFor.current = { target, folder };
+    const moved = before.target !== target || before.folder !== folder;
+    if (opened && (moved || photos.length === 0)) closeOpened();
+  }, [target, folder, photos, opened, closeOpened]);
 
   const markHandled = useCallback(
     (forFolder: string, arrivedMs: number, names: string[]): void => {
       setHandled(forFolder, arrivedMs);
       setNames(forFolder, names);
+      closes.current += 1;
       setSelection(EMPTY_PHOTO_SHELF_SELECTION);
       setFailed(false);
       setOpened(false);
@@ -200,6 +228,7 @@ export function usePhotoShelf({
     const names = handledPhotoNames(photos, handledNames);
     const forFolder = folder;
     const pasteInto = target;
+    const closesAtStart = closes.current;
     setPasting(true);
     setFailed(false);
     api
@@ -212,7 +241,9 @@ export function usePhotoShelf({
         markHandled(forFolder, mark, names);
         onPasted?.();
       })
-      .catch(() => setFailed(true))
+      .catch(() => {
+        if (closes.current === closesAtStart) setFailed(true);
+      })
       .finally(() => setPasting(false));
   }, [
     api,
@@ -242,7 +273,12 @@ export function usePhotoShelf({
   useEffect(() => {
     if (!canShow) return;
     const onKeyDown = (e: KeyboardEvent): void => {
-      if (e.type !== "keydown" || !isPhotoPasteShortcut(e)) return;
+      if (
+        e.type !== "keydown" ||
+        !isPhotoPasteShortcut(e) ||
+        !photoShortcutAllowedFrom(document.activeElement)
+      )
+        return;
       const key = keyRef.current;
       if (!key.shown && (e.repeat || !key.open())) return;
       e.preventDefault();
