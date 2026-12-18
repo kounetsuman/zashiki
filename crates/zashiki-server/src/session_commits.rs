@@ -247,7 +247,7 @@ fn created_pull_request(operation: &Value) -> Option<RecordedPullRequest> {
         return None;
     }
     Some(RecordedPullRequest {
-        number: pr.get("number").and_then(Value::as_u64)?,
+        number: pr.get("number").and_then(Value::as_u64).filter(|&number| number > 0)?,
         url: pr.get("url").and_then(Value::as_str).filter(|url| url.starts_with("https://"))?.to_string(),
     })
 }
@@ -874,6 +874,7 @@ mod tests {
             &pr("p2", 2, "created", Some("https://github.com/o/r/pull/2")),
             &pr("p3", 3, "merged", Some("https://github.com/o/r/pull/3")),
             &pr("p4", 4, "created", None),
+            &pr("p6", 0, "created", Some("https://github.com/o/r/pull/0")),
             &pr("p5", 5, "created", Some("javascript:alert(1)")),
         ]
         .concat());
