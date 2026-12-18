@@ -22,9 +22,9 @@ pub struct DiffPayload {
 }
 
 /// Upper bound on either side's blob size (bytes) before a diff is refused as too large.
-const DIFF_MAX_BYTES: u64 = 5 * 1024 * 1024;
+pub(crate) const DIFF_MAX_BYTES: u64 = 5 * 1024 * 1024;
 /// Upper bound on added+removed lines before a diff is refused as too large.
-const DIFF_MAX_LINES: u32 = 20_000;
+pub(crate) const DIFF_MAX_LINES: u32 = 20_000;
 
 // ---- git execution ----
 //
@@ -137,7 +137,7 @@ fn os_string(bytes: Vec<u8>) -> std::ffi::OsString {
 /// repo's own config names, including a fetch from a promisor remote a repo can declare for
 /// itself. Config overrides go through `GIT_CONFIG_KEY_n` rather than `-c`
 /// because a driver or hook name may contain `=`, which `-c` would split on.
-struct ReadOnlyGit<'a> {
+pub(crate) struct ReadOnlyGit<'a> {
     path: &'a Path,
     config_overrides: Vec<(std::ffi::OsString, &'static str)>,
 }
@@ -154,7 +154,7 @@ fn overrides_from_listing(
 impl<'a> ReadOnlyGit<'a> {
     /// `None` when the repo's config cannot be listed (not a repo, unreadable config, a git
     /// without `--show-scope`); such a repo is treated as a git failure.
-    async fn open(path: &'a Path) -> Option<Self> {
+    pub(crate) async fn open(path: &'a Path) -> Option<Self> {
         let listing = git_command(path, &["config", "--list", "--show-scope", "-z"])
             .output()
             .await;
@@ -193,12 +193,40 @@ impl<'a> ReadOnlyGit<'a> {
 
     /// stdout even on a non-zero exit (`git diff --no-index` exits non-zero when the files
     /// differ); empty on spawn failure.
-    async fn stdout(&self, args: &[&str]) -> String {
+    pub(crate) async fn stdout(&self, args: &[&str]) -> String {
         self.command(args)
             .output()
             .await
             .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
             .unwrap_or_default()
+    }
+
+    /// stdout of a command that exited cleanly; `None` when it failed or could not start.
+    pub(crate) async fn stdout_if_ok(&self, args: &[&str]) -> Option<String> {
+        let output = self.command(args).output().await.ok()?;
+        output
+            .status
+            .success()
+            .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+    }
+
+    /// The first `max_bytes` of a command's stdout and whether it wrote more, in which case it is
+    /// stopped there; `None` when it failed or could not start.
+    pub(crate) async fn stdout_up_to(&self, args: &[&str], max_bytes: u64) -> Option<(Vec<u8>, bool)> {
+        use tokio::io::AsyncReadExt;
+        let mut cmd = self.command(args);
+        cmd.stderr(Stdio::null()).kill_on_drop(true);
+        let mut child = cmd.spawn().ok()?;
+        let stdout = child.stdout.take()?;
+        let mut bytes = Vec::new();
+        stdout.take(max_bytes + 1).read_to_end(&mut bytes).await.ok()?;
+        if bytes.len() as u64 > max_bytes {
+            let _ = child.start_kill();
+            let _ = child.wait().await;
+            bytes.truncate(max_bytes as usize);
+            return Some((bytes, true));
+        }
+        child.wait().await.ok()?.success().then_some((bytes, false))
     }
 }
 
@@ -373,10 +401,10 @@ pub fn reject_open_target(repo_path: &str, file: &str) -> Option<(axum::http::St
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    fn git(dir: &Path, args: &[&str]) {
+    pub(crate) fn git(dir: &Path, args: &[&str]) {
         let status = std::process::Command::new("git")
             .arg("-C")
             .arg(dir)
@@ -397,7 +425,7 @@ mod tests {
     }
 
     /// A throwaway repo that is init'd with an initial commit (identity and disabled signing fixed repo-locally).
-    fn init_repo(p: &Path) {
+    pub(crate) fn init_repo(p: &Path) {
         git(p, &["init", "-q", "-b", "main"]);
         git(p, &["config", "user.email", "test@example.com"]);
         git(p, &["config", "user.name", "zashiki test"]);

@@ -156,6 +156,8 @@
     "updateAdvice": "Try again later. If it keeps failing, download the latest version from the releases page.",
     "sessionImageTitle": "Couldn't open the image",
     "sessionImageAdvice": "It may no longer be in the conversation. Try again.",
+    "commitPatchTitle": "Couldn't read the commit",
+    "commitPatchAdvice": "It may no longer be in its repository. Try again.",
     "pastedTextTitle": "Couldn't read the pasted text",
     "pastedTextAdvice": "It may no longer be in Claude Code's prompt history. Try again.",
     "pastedTextCopyTitle": "Couldn't copy the pasted text",
@@ -411,6 +413,17 @@
       "title": "Tasks",
       "close": "Close",
       "progress": "Tasks done"
+    },
+    "commits": {
+      "title": "Commits",
+      "close": "Close",
+      "empty": "No commit has been made in this conversation yet",
+      "branch": "The branch of the latest commit",
+      "notPushed": "Not pushed",
+      "pushed": "Pushed",
+      "open": "Open in the Viewer",
+      "copy": "Copy the hash",
+      "merge": "merge"
     }
   },
   "update": {

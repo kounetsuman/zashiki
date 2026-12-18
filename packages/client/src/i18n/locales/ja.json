@@ -156,6 +156,8 @@
     "updateAdvice": "時間をおいて再試行してください。失敗が続く場合は、リリースページから最新版をダウンロードしてください。",
     "sessionImageTitle": "画像を開けません",
     "sessionImageAdvice": "会話から消えている可能性があります。もう一度試してください。",
+    "commitPatchTitle": "コミットを読めません",
+    "commitPatchAdvice": "リポジトリから消えている可能性があります。もう一度試してください。",
     "pastedTextTitle": "貼り付けたテキストを読めません",
     "pastedTextAdvice": "Claude Codeの入力履歴から消えている可能性があります。もう一度試してください。",
     "pastedTextCopyTitle": "貼り付けたテキストをコピーできません",
@@ -411,6 +413,17 @@
       "title": "タスク",
       "close": "閉じる",
       "progress": "終わったタスク"
+    },
+    "commits": {
+      "title": "コミット",
+      "close": "閉じる",
+      "empty": "この会話ではまだコミットしていません",
+      "branch": "最新のコミットのブランチ",
+      "notPushed": "pushしていない",
+      "pushed": "push済み",
+      "open": "Viewerで開く",
+      "copy": "ハッシュをコピー",
+      "merge": "マージ"
     }
   },
   "update": {

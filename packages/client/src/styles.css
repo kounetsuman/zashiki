@@ -922,6 +922,10 @@ textarea {
   color: var(--severity-crit);
 }
 
+.ss-val.ss-val-attention {
+  color: var(--status-attention);
+}
+
 .ss-before-compaction {
   flex: none;
   margin-left: auto;

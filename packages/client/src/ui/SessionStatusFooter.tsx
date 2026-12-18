@@ -2,6 +2,8 @@ import {
   DEFAULT_FOOTER_THRESHOLDS,
   type FooterThresholds,
   type PastedText,
+  type SessionCommit,
+  type SessionCommitsResponse,
   type SessionImage,
   type SessionLink,
   type SessionTask,
@@ -11,6 +13,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { hasUnpushedCommit } from "../session/session-commits.js";
 import { distinctLinkCount } from "../session/session-links.js";
 import { fmtTaskProgress, taskProgress } from "../session/session-tasks.js";
 import {
@@ -20,6 +23,7 @@ import {
   fmtTokens,
   tokenSeverity,
 } from "../session/status-footer.js";
+import { SessionCommitsPopover } from "./SessionCommitsPopover.js";
 import { SessionImagesPopover } from "./SessionImagesPopover.js";
 import { SessionLinksPopover } from "./SessionLinksPopover.js";
 import { SessionPastedTextsPopover } from "./SessionPastedTextsPopover.js";
@@ -72,18 +76,29 @@ export interface SessionStatusFooterProps {
   tasks?: readonly SessionTask[];
   /** Called once the tasks popover closes, to hand focus back to the terminal. */
   onTasksClosed?: () => void;
+  /** The commits the active Claude Session made and the pull request it created. */
+  commits?: SessionCommitsResponse;
+  onCopyCommit?: (commit: SessionCommit) => void;
+  /** Opens a commit's patch in the Viewer; without it the footer offers no commits button. */
+  onOpenCommit?: (commit: SessionCommit) => void;
+  /** Told whether the commits popover is open, so the pull request's title is asked for only then. */
+  onCommitsOpenChange?: (open: boolean) => void;
+  /** Called once the commits popover closes, to hand focus back to the terminal. */
+  onCommitsClosed?: () => void;
   /** Opens the Session Stats View; without it the footer offers no stats button. */
   onOpenStats?: () => void;
 }
 
 const DASH = "–";
 
-type OpenPopover = "links" | "images" | "pastedTexts" | "tasks";
+const NO_COMMITS: SessionCommitsResponse = { commits: [] };
+
+type OpenPopover = "links" | "images" | "pastedTexts" | "tasks" | "commits";
 
 /**
  * Status area docked under the terminal for the active session: tokens (this turn / this session /
  * its subagents), elapsed time (this turn / this session), and the buttons that open its links and
- * its images, its pasted texts, its task list and its Session Stats View. At most one of its popovers is open at a time.
+ * its images, its pasted texts, its task list, its commits and its Session Stats View. At most one of its popovers is open at a time.
  * Elapsed re-ticks each second off the server-provided epoch anchors.
  */
 export function SessionStatusFooter({
@@ -109,6 +124,11 @@ export function SessionStatusFooter({
   onPastedTextsClosed = () => undefined,
   tasks,
   onTasksClosed = () => undefined,
+  commits = NO_COMMITS,
+  onCopyCommit = () => undefined,
+  onOpenCommit,
+  onCommitsOpenChange,
+  onCommitsClosed = () => undefined,
   onOpenStats,
 }: SessionStatusFooterProps) {
   const { t } = useTranslation();
@@ -129,6 +149,12 @@ export function SessionStatusFooter({
     setOpenPopover(null);
     onTasksClosed();
   }, [hasTasks, openPopover, onTasksClosed]);
+  const commitsOpen = openPopover === "commits" && onOpenCommit !== undefined;
+  useEffect(() => {
+    if (!commitsOpen || onCommitsOpenChange === undefined) return;
+    onCommitsOpenChange(true);
+    return () => onCommitsOpenChange(false);
+  }, [commitsOpen, onCommitsOpenChange]);
   useEffect(() => {
     if (!linksOpen || onLinksOpenChange === undefined) return;
     onLinksOpenChange(true);
@@ -155,6 +181,10 @@ export function SessionStatusFooter({
   const closeTasks = () => {
     setOpenPopover(null);
     onTasksClosed();
+  };
+  const closeCommits = () => {
+    setOpenPopover(null);
+    onCommitsClosed();
   };
 
   return (
@@ -185,6 +215,15 @@ export function SessionStatusFooter({
       )}
       {tasksOpen && (
         <SessionTasksPopover tasks={tasks ?? []} onClose={closeTasks} />
+      )}
+      {commitsOpen && (
+        <SessionCommitsPopover
+          commits={commits.commits}
+          pullRequest={commits.pullRequest}
+          onCopy={onCopyCommit}
+          onOpen={onOpenCommit}
+          onClose={closeCommits}
+        />
       )}
       <footer
         className="session-status"
@@ -367,6 +406,36 @@ export function SessionStatusFooter({
                 {tasks === undefined
                   ? DASH
                   : fmtTaskProgress(taskProgress(tasks))}
+              </span>
+            </button>
+          </Tooltip>
+        )}
+
+        {onOpenCommit !== undefined && (
+          <Tooltip className="ss-group" label={t("footer.commits.title")}>
+            <button
+              type="button"
+              className="ss-links-button"
+              aria-expanded={commitsOpen}
+              aria-label={t("footer.commits.title")}
+              onClick={() =>
+                commitsOpen ? closeCommits() : setOpenPopover("commits")
+              }
+            >
+              <span
+                className="material-symbols-outlined ss-icon"
+                aria-hidden="true"
+              >
+                commit
+              </span>
+              <span
+                className={
+                  hasUnpushedCommit(commits.commits)
+                    ? "ss-val ss-val-attention"
+                    : "ss-val"
+                }
+              >
+                {commits.commits.length}
               </span>
             </button>
           </Tooltip>

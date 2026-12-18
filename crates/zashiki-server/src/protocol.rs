@@ -944,6 +944,44 @@ pub struct SessionTasksResponse {
     pub tasks: Vec<SessionTask>,
 }
 
+/// One commit a Claude Session made, as its repository has it now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionCommit {
+    pub sha: String,
+    pub short_sha: String,
+    pub subject: String,
+    /// The branch the commit was made on, when it is known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// Epoch ms of the commit's author time.
+    pub timestamp: u64,
+    pub added: u32,
+    pub removed: u32,
+    /// Whether a remote-tracking branch already contains the commit.
+    pub pushed: bool,
+    /// Whether the commit has more than one parent.
+    pub merge: bool,
+}
+
+/// A pull request the Claude Session created.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SessionPullRequest {
+    pub number: u64,
+    pub url: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+}
+
+/// Response for `GET /api/cockpit-terminals/commits?id=`: in the order the commits were made.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionCommitsResponse {
+    pub commits: Vec<SessionCommit>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pull_request: Option<SessionPullRequest>,
+}
+
 /// Where a background task stands, from what can be observed: its completion notice and its process.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]

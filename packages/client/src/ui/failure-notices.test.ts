@@ -2,6 +2,7 @@ import { FILE_SIZE_LIMIT_CEILING_BYTES } from "@zashiki/shared";
 import { describe, expect, it } from "vitest";
 
 import {
+  commitPatchFailureNotice,
   fsFailureNotice,
   InvalidFileNameError,
   openedFilesListenFailureNotice,
@@ -234,6 +235,21 @@ describe("pastedTextCopyFailureNotice", () => {
         title: "failureNotice.pastedTextCopyTitle",
         body: `failureNotice.pastedTextCopyAdvice ${t("failureNotice.detail", {
           detail: "denied",
+        })}`,
+      },
+    });
+  });
+});
+
+describe("commitPatchFailureNotice", () => {
+  it("says the commit could not be read, with the error as detail", () => {
+    expect(commitPatchFailureNotice(new Error("HTTP 404"), t)).toEqual({
+      key: "commit-patch",
+      notice: {
+        level: "error",
+        title: "failureNotice.commitPatchTitle",
+        body: `failureNotice.commitPatchAdvice ${t("failureNotice.detail", {
+          detail: "HTTP 404",
         })}`,
       },
     });

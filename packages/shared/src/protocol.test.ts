@@ -26,6 +26,7 @@ import {
   hookEventRequestSchema,
   isClaudeRunning,
   serverMessageSchema,
+  sessionCommitsResponseSchema,
   sessionImagesResponseSchema,
   sessionLinksResponseSchema,
   sessionPastedTextsResponseSchema,
@@ -947,6 +948,66 @@ describe("cockpit terminal REST responses", () => {
         tasks: [{ id: "1", status: "pending" }],
       }),
     ).toThrow();
+  });
+
+  it("parses the commits body the server sends", () => {
+    const body = {
+      commits: [
+        {
+          sha: "1a2b3c4d5e6f",
+          shortSha: "1a2b3c4",
+          subject: "Add the commits button",
+          branch: "feature/commits",
+          timestamp: 1_766_000_000_000,
+          added: 12,
+          removed: 3,
+          pushed: true,
+          merge: false,
+        },
+        {
+          sha: "5d6e7f8a9b0c",
+          shortSha: "5d6e7f8",
+          subject: "Fix a typo",
+          timestamp: 1_766_000_060_000,
+          added: 1,
+          removed: 1,
+          pushed: false,
+          merge: true,
+        },
+      ],
+      pullRequest: {
+        number: 7,
+        url: "https://github.com/o/r/pull/7",
+        title: "Add commits",
+      },
+    };
+    expect(sessionCommitsResponseSchema.parse(body)).toEqual(body);
+    expect(sessionCommitsResponseSchema.parse({ commits: [] })).toEqual({
+      commits: [],
+    });
+  });
+
+  it("rejects a commit without whether it was pushed or is a merge", () => {
+    const commit = {
+      sha: "1a2b3c4",
+      shortSha: "1a2b3c4",
+      subject: "s",
+      timestamp: 0,
+      added: 0,
+      removed: 0,
+      pushed: false,
+      merge: false,
+    };
+    expect(sessionCommitsResponseSchema.parse({ commits: [commit] })).toEqual({
+      commits: [commit],
+    });
+    const { pushed: _pushed, ...withoutPushed } = commit;
+    const { merge: _merge, ...withoutMerge } = commit;
+    for (const incomplete of [withoutPushed, withoutMerge]) {
+      expect(() =>
+        sessionCommitsResponseSchema.parse({ commits: [incomplete] }),
+      ).toThrow();
+    }
   });
 
   it("keeps a link whose fields a newer server added", () => {

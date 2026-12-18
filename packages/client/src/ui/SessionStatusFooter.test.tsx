@@ -255,6 +255,34 @@ describe("SessionStatusFooter popovers", () => {
     expect(onTasksClosed).not.toHaveBeenCalled();
   });
 
+  it("swaps the commits popover for the tasks one and back", () => {
+    const task: SessionTask = { id: "1", subject: "Read", status: "pending" };
+    const onCommitsClosed = vi.fn();
+    render(
+      <SessionStatusFooter
+        usage={null}
+        tasks={[task]}
+        commits={{ commits: [] }}
+        onOpenCommit={vi.fn()}
+        onCommitsClosed={onCommitsClosed}
+      />,
+    );
+    const tasksPopover = () => screen.queryByRole("dialog", { name: "タスク" });
+    const commitsPopover = () =>
+      screen.queryByRole("dialog", { name: "コミット" });
+    fireEvent.click(screen.getByRole("button", { name: "コミット" }));
+    expect(commitsPopover()).not.toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "タスク" }));
+    expect(commitsPopover()).toBeNull();
+    expect(tasksPopover()).not.toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "コミット" }));
+    expect(tasksPopover()).toBeNull();
+    expect(commitsPopover()).not.toBeNull();
+    expect(onCommitsClosed).not.toHaveBeenCalled();
+  });
+
   it("swaps the images popover for the links one when the links nonce changes", () => {
     const props = { usage: null, images: [image], imageUrl: (k: string) => k };
     const { rerender } = render(

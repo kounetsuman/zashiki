@@ -18,6 +18,7 @@ import {
   type RuntimeUpdateStatusMessage,
   resolveOrgColor,
   type ServerMessage,
+  type SessionCommit,
   type SessionImage,
   type TerminalSize,
   type TextEncoding,
@@ -91,6 +92,7 @@ import {
   backgroundTasksBadge,
   stalledCockpitTerminalIds,
 } from "./session/background-task-rows.js";
+import { commitPatchFileName } from "./session/session-commits.js";
 import { sessionImageFile } from "./session/session-images.js";
 import { pastedTextFileName } from "./session/session-pasted-texts.js";
 import {
@@ -118,6 +120,7 @@ import { ErrorBoundary } from "./ui/ErrorBoundary.js";
 import { ErrorDialog } from "./ui/ErrorDialog.js";
 import { FirstRunSetupWizard } from "./ui/FirstRunSetupWizard.js";
 import {
+  commitPatchFailureNotice,
   type FailureNotice,
   type FsOperation,
   fsFailureNotice,
@@ -174,6 +177,7 @@ import { usePoppedOut } from "./ui/usePoppedOut.js";
 import { useQuitGuard } from "./ui/useQuitGuard.js";
 import { useSeenNotifications } from "./ui/useSeenNotifications.js";
 import { useSelfUpdate } from "./ui/useSelfUpdate.js";
+import { useSessionCommits } from "./ui/useSessionCommits.js";
 import { useSessionImages } from "./ui/useSessionImages.js";
 import { useSessionLinks } from "./ui/useSessionLinks.js";
 import { useSessionStats } from "./ui/useSessionStats.js";
@@ -587,6 +591,12 @@ export function App({
     activeSess,
   );
   const activeSessionTasks = useSessionTasks(cockpitTerminalsApi, activeSess);
+  const [sessionCommitsOpen, setSessionCommitsOpen] = useState(false);
+  const activeSessionCommits = useSessionCommits(
+    cockpitTerminalsApi,
+    activeSess,
+    sessionCommitsOpen,
+  );
   const activeSessionImageUrl = useMemo(
     () =>
       cockpitTerminalsApi === undefined || activeSess === null
@@ -968,6 +978,22 @@ export function App({
       cockpitTerminalsApi.pastedText(activeSess, pastedText.key).then(
         (text) => openExternalFile(pastedTextFileName(pastedText), text),
         (error: unknown) => showFailure(pastedTextFailureNotice(error, t)),
+      );
+    },
+    [cockpitTerminalsApi, activeSess, openExternalFile, showFailure, t],
+  );
+
+  const copyCommitHash = useCallback(
+    (commit: SessionCommit): void => copyWithToast(commit.sha, "toast.copied"),
+    [copyWithToast],
+  );
+
+  const openCommit = useCallback(
+    (commit: SessionCommit): void => {
+      if (cockpitTerminalsApi === undefined || activeSess === null) return;
+      cockpitTerminalsApi.commitPatch(activeSess, commit.sha).then(
+        (patch) => openExternalFile(commitPatchFileName(commit), patch),
+        (error: unknown) => showFailure(commitPatchFailureNotice(error, t)),
       );
     },
     [cockpitTerminalsApi, activeSess, openExternalFile, showFailure, t],
@@ -1772,6 +1798,13 @@ export function App({
                 onPastedTextsClosed={store.focusTerminal}
                 tasks={activeSessionTasks}
                 onTasksClosed={store.focusTerminal}
+                commits={activeSessionCommits}
+                onCopyCommit={copyCommitHash}
+                onOpenCommit={
+                  cockpitTerminalsApi !== undefined ? openCommit : undefined
+                }
+                onCommitsOpenChange={setSessionCommitsOpen}
+                onCommitsClosed={store.focusTerminal}
                 onOpenStats={
                   cockpitTerminalsApi !== undefined
                     ? sessionStats.show

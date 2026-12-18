@@ -23,6 +23,7 @@ use crate::session_pasted_texts::{
     paste_cache_file, pasted_text, PastedTextRecord, PastedTextScan, PastedTextSource, PastedTextSummary,
 };
 use crate::session_stats::session_events;
+use crate::session_commits::{recorded_git_work, subagent_work_dirs, RecordedGitWork};
 use crate::session_tasks::session_tasks;
 use crate::status_poller::Slices;
 use crate::transcript_history::{conversation, READ_CHUNK_BYTES};
@@ -87,6 +88,8 @@ type PasteSummaries = Arc<Mutex<HashMap<String, PastedTextSummary>>>;
 
 /// How many transcripts' parses are held at once per cache; the least recently read is dropped first.
 const TRANSCRIPT_CACHE_CAPACITY: usize = 32;
+/// Subagent transcripts are many per session but each is remembered as a few directories.
+const SUBAGENT_DIRS_CACHE_CAPACITY: usize = 512;
 /// A conversation is read only for a terminal scrolled back past its top, so few are held.
 const CONVERSATION_CACHE_CAPACITY: usize = 4;
 
@@ -164,6 +167,8 @@ pub struct ClaudeProjectsAdapter {
     link_cache: TranscriptCache<Vec<SessionLink>>,
     image_cache: TranscriptCache<Arc<SessionImageIndex>>,
     task_cache: TranscriptCache<Vec<SessionTask>>,
+    git_work_cache: TranscriptCache<RecordedGitWork>,
+    subagent_dirs_cache: TranscriptCache<Vec<PathBuf>>,
     stats_cache: TranscriptCache<Vec<SessionEvent>>,
     conversation_cache: TranscriptCache<Arc<Vec<ConversationItem>>>,
 }
@@ -203,6 +208,8 @@ impl ClaudeProjectsAdapter {
             link_cache: TranscriptCache::default(),
             image_cache: TranscriptCache::default(),
             task_cache: TranscriptCache::default(),
+            git_work_cache: TranscriptCache::default(),
+            subagent_dirs_cache: Arc::new(Mutex::new(TranscriptCacheEntries::holding(SUBAGENT_DIRS_CACHE_CAPACITY))),
             stats_cache: TranscriptCache::default(),
             conversation_cache: Arc::new(Mutex::new(TranscriptCacheEntries::holding(CONVERSATION_CACHE_CAPACITY))),
             max_slice_bytes: DEFAULT_MAX_SLICE_BYTES,
@@ -325,6 +332,27 @@ impl ClaudeProjectsAdapter {
         tokio::task::spawn_blocking(move || read_cached_sync(&path, &cache, session_tasks))
             .await
             .unwrap_or_default()
+    }
+
+    /// The commits and pull request the session transcript recorded (empty when it is missing or
+    /// unreadable), with the directories its subagents worked in too, each transcript cached like
+    /// `session_links`.
+    pub async fn session_git_work(&self, cwd: &str, sid: &str) -> RecordedGitWork {
+        let path = self.transcript_path(cwd, sid);
+        let subagents_dir = self.root_dir.join(claude_project_dir_name(cwd)).join(sid).join("subagents");
+        let cache = Arc::clone(&self.git_work_cache);
+        let subagent_cache = Arc::clone(&self.subagent_dirs_cache);
+        tokio::task::spawn_blocking(move || {
+            let mut work = read_cached_sync(&path, &cache, recorded_git_work);
+            let subagent_dirs: Vec<Vec<PathBuf>> = subagent_transcript_files(&subagents_dir)
+                .into_iter()
+                .map(|(file, _, _)| read_cached_sync(&file, &subagent_cache, subagent_work_dirs))
+                .collect();
+            work.add_subagent_work_dirs(&subagent_dirs);
+            work
+        })
+        .await
+        .unwrap_or_default()
     }
 
     /// The texts pasted into the Claude Session `sid`, oldest first, without their full text. A paste
@@ -1935,6 +1963,19 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn session_git_work_includes_the_directories_its_subagents_worked_in() {
+        let tmp = tempfile::tempdir().unwrap();
+        let line = |cwd: &str| format!("{{\"type\":\"user\",\"cwd\":\"{cwd}\",\"timestamp\":\"2026-01-02T03:04:05Z\"}}\n");
+        write_jsonl(tmp.path(), SID, &line("/work/acme"), BASE_SEC);
+        write_subagent_content(tmp.path(), SID, "agent-a1.jsonl", &line("/work/acme-wt"));
+        write_subagent_at(tmp.path(), SID, Path::new("workflows/run-1/agent-a2.jsonl"), &line("/work/acme-wt2"));
+        let adapter = ClaudeProjectsAdapter::new(tmp.path().to_path_buf());
+        let mut dirs = adapter.session_git_work(CWD, SID).await.work_dirs;
+        dirs[1..].sort();
+        assert_eq!(dirs, ["/work/acme", "/work/acme-wt", "/work/acme-wt2"].map(PathBuf::from));
+    }
+
+    #[tokio::test]
     async fn adapter_reads_slices_through_async_wrapper() {
         let tmp = tempfile::tempdir().unwrap();
         write_jsonl(tmp.path(), SID, "{\"type\":\"user\"}\n", BASE_SEC);
@@ -1951,6 +1992,8 @@ mod tests {
             link_cache: TranscriptCache::default(),
             image_cache: TranscriptCache::default(),
             task_cache: TranscriptCache::default(),
+            git_work_cache: TranscriptCache::default(),
+            subagent_dirs_cache: TranscriptCache::default(),
             stats_cache: TranscriptCache::default(),
             conversation_cache: TranscriptCache::default(),
             max_slice_bytes: 64 * 1024,
