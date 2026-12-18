@@ -65,11 +65,22 @@ impl PastedTextScan {
                 source: text_source(paste)?,
             })
         });
-        self.by_session.entry(sid.to_string()).or_default().extend(records);
+        let listed = self.by_session.entry(sid.to_string()).or_default();
+        for record in records {
+            listed.retain(|older| !record.resends(older));
+            listed.push(record);
+        }
     }
 
     pub fn of_session(&self, sid: &str) -> Vec<PastedTextRecord> {
         self.by_session.get(sid).cloned().unwrap_or_default()
+    }
+}
+
+impl PastedTextRecord {
+    /// Whether this is `older` sent again: recalling a prompt copies its pastes into the new entry.
+    fn resends(&self, older: &PastedTextRecord) -> bool {
+        self.paste_number == older.paste_number && self.source == older.source
     }
 }
 
@@ -194,6 +205,23 @@ mod tests {
         )]);
         let numbers: Vec<u32> = scan.of_session(SID).iter().map(|r| r.paste_number).collect();
         assert_eq!(numbers, vec![2, 3]);
+    }
+
+    #[test]
+    fn a_prompt_sent_again_lists_its_pastes_once_at_the_newest_time() {
+        let inline = json!({"1": {"id": 1, "type": "text", "content": "same"}});
+        let cached = json!({"2": {"id": 2, "type": "text", "contentHash": "ab12"}});
+        let scan = scan(&[
+            entry(SID, 100, "[Pasted text #1]", inline.clone()),
+            entry(SID, 200, "[Pasted text #2 +3 lines]", cached.clone()),
+            entry(SID, 300, "again [Pasted text #1]", inline),
+            entry(SID, 400, "again [Pasted text #2 +3 lines]", cached),
+            entry(SID, 500, "[Pasted text #1]", json!({"1": {"id": 1, "type": "text", "content": "other"}})),
+            entry("s-2", 600, "[Pasted text #1]", json!({"1": {"id": 1, "type": "text", "content": "same"}})),
+        ]);
+        let keys: Vec<String> = scan.of_session(SID).into_iter().map(|r| r.key).collect();
+        assert_eq!(keys, vec!["300:1", "400:2", "500:1"]);
+        assert_eq!(scan.of_session("s-2").len(), 1);
     }
 
     #[test]
