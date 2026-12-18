@@ -159,6 +159,24 @@ export {
 } from "./org-style.js";
 export { stripTrailingSlashes } from "./path-slash.js";
 export {
+  DEFAULT_PHOTO_FOLDER,
+  EMPTY_PHOTO_SHELF_SELECTION,
+  escapePastedPath,
+  handledPhotoNames,
+  newestPhotoArrival,
+  newPhotos,
+  PHOTO_SHELF_SIZE,
+  type PhotoEntry,
+  type PhotoShelfSelection,
+  photoEntrySchema,
+  photoPasteInput,
+  photoPasteNumber,
+  photoShelfShown,
+  photosPrepareResponseSchema,
+  reconcilePhotoSelection,
+  togglePhotoSelection,
+} from "./photo-shelf.js";
+export {
   type BackgroundTask,
   type BackgroundTasksResponse,
   backgroundTaskPhaseSchema,
@@ -190,6 +208,7 @@ export {
   configSetLogFileMaxMbSchema,
   configSetNotificationsSchema,
   configSetOperationsLogEnabledSchema,
+  configSetPhotoFolderSchema,
   configSetServerLogEnabledSchema,
   configSyncSchema,
   conversationItemKindSchema,
@@ -228,7 +247,9 @@ export {
   notifyKindSchema,
   notifySchema,
   type PastedText,
+  type PhotosSyncMessage,
   pastedTextSchema,
+  photosSyncSchema,
   type RuntimeInfoMessage,
   type RuntimeUpdateState,
   type RuntimeUpdateStatusMessage,

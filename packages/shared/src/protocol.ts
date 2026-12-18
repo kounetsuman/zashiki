@@ -7,6 +7,7 @@ import {
   notificationSettingsSchema,
 } from "./config.js";
 import { notificationSchema, notifyKindSchema } from "./notifications.js";
+import { DEFAULT_PHOTO_FOLDER, photoEntrySchema } from "./photo-shelf.js";
 import { isUuidSid } from "./save-file.js";
 
 /** Response returned by the server's /healthz endpoint. */
@@ -385,6 +386,15 @@ export const configSetEditorSchema = z.object({
 });
 
 /**
+ * Photo shelf folder change from SETTINGS. The server persists it to config.json and distributes
+ * config.sync. A blank value goes back to the default folder.
+ */
+export const configSetPhotoFolderSchema = z.object({
+  t: z.literal("config.setPhotoFolder"),
+  photoFolder: z.string(),
+});
+
+/**
  * Status-footer severity threshold change from SETTINGS. The server persists it to config.json and
  * distributes config.sync, like the language change.
  */
@@ -617,6 +627,7 @@ export const clientMessageSchema = z.discriminatedUnion("t", [
   configSetAccountUsageSchema,
   configSetMemoEnabledSchema,
   configSetEditorSchema,
+  configSetPhotoFolderSchema,
   configSetFooterThresholdsSchema,
   configSetNotificationsSchema,
   configSetDashboardSchema,
@@ -736,6 +747,11 @@ export const configSyncSchema = z.object({
   serverLogEnabled: z.boolean().catch(true).default(true),
   /** Whether operations.log takes new lines (defaults on; omitted by old servers). */
   operationsLogEnabled: z.boolean().catch(true).default(true),
+  /** The folder the photo shelf watches, as configured (defaults to ~/Downloads; omitted by old servers). */
+  photoFolder: z
+    .string()
+    .catch(DEFAULT_PHOTO_FOLDER)
+    .default(DEFAULT_PHOTO_FOLDER),
 });
 
 /**
@@ -757,6 +773,16 @@ export const notificationsSyncSchema = z.object({
 export const memoSyncSchema = z.object({
   t: z.literal("memo.sync"),
   text: z.string().default(""),
+});
+
+/**
+ * The newest images in the photo shelf's folder, newest first. Sent right after connecting and
+ * whenever the folder or its listing changes. `folder` is as configured.
+ */
+export const photosSyncSchema = z.object({
+  t: z.literal("photos.sync"),
+  folder: z.string().default(DEFAULT_PHOTO_FOLDER),
+  photos: z.array(photoEntrySchema).default([]),
 });
 
 /**
@@ -857,6 +883,7 @@ export const serverMessageSchema = z.discriminatedUnion("t", [
   configSyncSchema,
   notificationsSyncSchema,
   memoSyncSchema,
+  photosSyncSchema,
   hooksStatusSchema,
   updateCheckResultSchema,
   updateStatusSchema,
@@ -875,6 +902,7 @@ export type NotifyMessage = z.infer<typeof notifySchema>;
 export type ConfigSyncMessage = z.infer<typeof configSyncSchema>;
 export type NotificationsSyncMessage = z.infer<typeof notificationsSyncSchema>;
 export type MemoSyncMessage = z.infer<typeof memoSyncSchema>;
+export type PhotosSyncMessage = z.infer<typeof photosSyncSchema>;
 export type UpdateCheckResultMessage = z.infer<typeof updateCheckResultSchema>;
 export type UpdateStatusMessage = z.infer<typeof updateStatusSchema>;
 export type UpdateStatusState = UpdateStatusMessage["state"];

@@ -1,13 +1,14 @@
-import type {
-  ClaudeInstall,
-  DashboardSettings,
-  FileSizeLimits,
-  FooterThresholds,
-  HooksStatusMessage,
-  NotificationSettings,
-  RuntimeUpdateStatusMessage,
-  StallRules,
-  UpdateCheckResultMessage,
+import {
+  type ClaudeInstall,
+  type DashboardSettings,
+  DEFAULT_PHOTO_FOLDER,
+  type FileSizeLimits,
+  type FooterThresholds,
+  type HooksStatusMessage,
+  type NotificationSettings,
+  type RuntimeUpdateStatusMessage,
+  type StallRules,
+  type UpdateCheckResultMessage,
 } from "@zashiki/shared";
 import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -107,6 +108,10 @@ export interface SettingsModalProps {
   editor?: string;
   /** Persist the editor command. A blank value clears it back to the ZK_EDITOR / cursor -g fallback. */
   onSaveEditor?(command: string): void;
+  /** The photo shelf's watched folder as configured. Omit (with the handler) to hide the field. */
+  photoFolder?: string;
+  /** Persist the watched folder. A blank value goes back to ~/Downloads. */
+  onSavePhotoFolder?(folder: string): void;
   /** How large a file the Viewer opens. Omit (with the handler) to hide the section. */
   fileSizeLimits?: FileSizeLimits;
   /** Persist the Viewer file-size limits. */
@@ -199,6 +204,8 @@ export function SettingsModal({
   onSetMemoEnabled,
   editor,
   onSaveEditor,
+  photoFolder,
+  onSavePhotoFolder,
   fileSizeLimits,
   onSaveFileSizeLimits,
   logFileMaxMb,
@@ -238,6 +245,13 @@ export function SettingsModal({
   const [editorDraft, setEditorDraft] = useState(currentEditor);
   // Follow the persisted value when it changes externally (config.sync echoes the trimmed/cleared value).
   useEffect(() => setEditorDraft(currentEditor), [currentEditor]);
+
+  const currentPhotoFolder = photoFolder ?? DEFAULT_PHOTO_FOLDER;
+  const [photoFolderDraft, setPhotoFolderDraft] = useState(currentPhotoFolder);
+  useEffect(
+    () => setPhotoFolderDraft(currentPhotoFolder),
+    [currentPhotoFolder],
+  );
 
   const [updateCheck, setUpdateCheck] = useState<UpdateCheckState>({
     phase: "idle",
@@ -437,6 +451,39 @@ export function SettingsModal({
                       dirty={editorDraft.trim() !== currentEditor}
                       save={() => onSaveEditor(editorDraft.trim())}
                       discard={() => setEditorDraft(currentEditor)}
+                    />
+                  </SettingsSection>
+                )}
+                {onSavePhotoFolder !== undefined && (
+                  <SettingsSection
+                    heading={t("settings.section.photos")}
+                    description={t("settings.section.photosDesc")}
+                  >
+                    <SettingsRow
+                      nameFor="control"
+                      name={t("settings.photoFolder")}
+                      hint={t("settings.photoFolderHint")}
+                    >
+                      {({ controlId, hintId }) => (
+                        <input
+                          id={controlId}
+                          aria-describedby={hintId}
+                          type="text"
+                          className="settings-input"
+                          value={photoFolderDraft}
+                          placeholder={DEFAULT_PHOTO_FOLDER}
+                          spellCheck={false}
+                          autoCapitalize="off"
+                          autoCorrect="off"
+                          onChange={(e) => setPhotoFolderDraft(e.target.value)}
+                        />
+                      )}
+                    </SettingsRow>
+                    <UnsavedField
+                      id="photoFolder"
+                      dirty={photoFolderDraft.trim() !== currentPhotoFolder}
+                      save={() => onSavePhotoFolder(photoFolderDraft.trim())}
+                      discard={() => setPhotoFolderDraft(currentPhotoFolder)}
                     />
                   </SettingsSection>
                 )}

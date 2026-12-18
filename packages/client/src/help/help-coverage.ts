@@ -16,6 +16,7 @@ export const HELP_TOPIC_SOURCES: Readonly<Record<string, readonly string[]>> = {
     "ui/useAppKeyboardShortcuts.ts",
     "ui/views.ts",
     "ui/terminal-key-handler.ts",
+    "ui/usePhotoShelf.ts",
   ],
   navigation: [
     "ui/NavigationBar.tsx",
@@ -75,6 +76,10 @@ export const HELP_TOPIC_SOURCES: Readonly<Record<string, readonly string[]>> = {
     "ui/SessionCommitsPopover.tsx",
     "ui/useSessionCommits.ts",
     "session/session-commits.ts",
+    "ui/PhotoShelf.tsx",
+    "ui/usePhotoShelf.ts",
+    "lib/photo-shelf-handled.ts",
+    "api/photos.ts",
   ],
   viewer: [
     "viewer/",

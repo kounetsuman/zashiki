@@ -43,6 +43,7 @@ import type { FilesApi } from "./api/files.js";
 import type { FilesListApi } from "./api/files-list.js";
 import type { FsApi } from "./api/fs.js";
 import type { GitApi } from "./api/git.js";
+import type { PhotosApi } from "./api/photos.js";
 import type { ReposApi } from "./api/repos.js";
 import { DebugView } from "./debug/DebugView.js";
 import {
@@ -141,6 +142,7 @@ import { MemoEditor } from "./ui/MemoEditor.js";
 import { MOTION_STYLE, motionAttr } from "./ui/motion.js";
 import { NavigationBar } from "./ui/NavigationBar.js";
 import { NotificationView } from "./ui/NotificationView.js";
+import { PhotoShelf } from "./ui/PhotoShelf.js";
 import { PoppedOutNotice } from "./ui/PoppedOutNotice.js";
 import { QuickOpen } from "./ui/QuickOpen.js";
 import { QuitSaveOverlay } from "./ui/QuitSaveOverlay.js";
@@ -173,6 +175,7 @@ import { useIdleCockpitTerminals } from "./ui/useIdleCockpitTerminals.js";
 import { useLocalNotices } from "./ui/useLocalNotices.js";
 import { useOpenedFiles } from "./ui/useOpenedFiles.js";
 import { usePastedTexts } from "./ui/usePastedTexts.js";
+import { usePhotoShelf } from "./ui/usePhotoShelf.js";
 import { usePoppedOut } from "./ui/usePoppedOut.js";
 import { useQuitGuard } from "./ui/useQuitGuard.js";
 import { useSeenNotifications } from "./ui/useSeenNotifications.js";
@@ -266,6 +269,8 @@ export interface AppProps {
   clipboardApi?: ClipboardApi;
   /** Reads terminal activity and screens for the idle terminals (omitted in tests that don't exercise it). */
   cockpitTerminalsApi?: CockpitTerminalsApi;
+  /** Thumbnails and paste paths for the photo shelf (omitted: the shelf never shows). */
+  photosApi?: PhotosApi;
   /** Notification service (defaults to the real Web Notification + synthesized sound). */
   notifier?: Notifier;
   /** Persistence target for view selection state (defaults to localStorage). */
@@ -286,6 +291,7 @@ export function App({
   dashboardApi,
   clipboardApi,
   cockpitTerminalsApi,
+  photosApi,
   notifier: notifierProp,
   viewStorage: viewStorageProp,
   popOut,
@@ -301,6 +307,7 @@ export function App({
   const [accountUsage, setAccountUsage] = useState(false);
   const [memoEnabled, setMemoEnabled] = useState(false);
   const [editor, setEditor] = useState<string | null>(null);
+  const [photoFolder, setPhotoFolder] = useState<string | undefined>(undefined);
   const [footerThresholds, setFooterThresholds] = useState<FooterThresholds>(
     DEFAULT_FOOTER_THRESHOLDS,
   );
@@ -597,6 +604,23 @@ export function App({
     activeSess,
     sessionCommitsOpen,
   );
+  const writeToShownTerminal = useCallback(
+    (data: string): boolean => {
+      if (session.getStatus() !== "attached") return false;
+      session.input(data);
+      return true;
+    },
+    [session],
+  );
+  const photoShelf = usePhotoShelf({
+    control,
+    api: photosApi,
+    storage: viewStorage,
+    target:
+      activeSess !== null && !poppedOut.ids.has(activeSess) ? activeSess : null,
+    write: writeToShownTerminal,
+    onPasted: focusSelectedTerminal,
+  });
   const activeSessionImageUrl = useMemo(
     () =>
       cockpitTerminalsApi === undefined || activeSess === null
@@ -1219,6 +1243,7 @@ export function App({
       setAccountUsage(m.accountUsage);
       setMemoEnabled(m.memoEnabled);
       setEditor(m.editor);
+      setPhotoFolder(m.photoFolder);
       setFooterThresholds(m.footerThresholds);
       setDashboardSettings(m.dashboard);
       setFileSizeLimits(m.fileSizeLimits);
@@ -1267,6 +1292,13 @@ export function App({
   const saveEditor = useCallback(
     (command: string): void => {
       control.send({ t: "config.setEditor", editor: command });
+    },
+    [control],
+  );
+
+  const savePhotoFolder = useCallback(
+    (folder: string): void => {
+      control.send({ t: "config.setPhotoFolder", photoFolder: folder });
     },
     [control],
   );
@@ -1682,6 +1714,12 @@ export function App({
                     historyApi={cockpitTerminalsApi}
                   />
                 </ErrorBoundary>
+                {photoShelf.shown && photosApi !== undefined && (
+                  <PhotoShelf
+                    shelf={photoShelf}
+                    thumbnailUrl={photosApi.thumbnailUrl}
+                  />
+                )}
               </div>
               {shownTerminal !== undefined &&
                 !poppedOut.ids.has(shownTerminal.cockpitTerminalId) && (
@@ -1882,6 +1920,8 @@ export function App({
             onSetMemoEnabled={setMemoEnabledPref}
             editor={editor ?? ""}
             onSaveEditor={saveEditor}
+            photoFolder={photoFolder}
+            onSavePhotoFolder={savePhotoFolder}
             footerThresholds={footerThresholds}
             dashboard={dashboardSettings ?? undefined}
             onSaveDashboard={saveDashboard}

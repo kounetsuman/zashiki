@@ -113,6 +113,23 @@ pub(crate) async fn handle_client_message(
             }
             true
         }
+        // Persist the photo shelf folder and broadcast config.sync. A blank goes back to the default;
+        // the watch picks up the new folder on its next tick.
+        ClientMessage::ConfigSetPhotoFolder { photo_folder } => {
+            if let Some(path) = &services.config_path {
+                if let Err(e) = crate::config::write_config_photo_folder(path, photo_folder.trim()) {
+                    return report_error(
+                        socket,
+                        &services.hub,
+                        "config_write_failed",
+                        &format!("config の書き込みに失敗しました: {e}"),
+                    )
+                    .await;
+                }
+                services.hub.publish_config(crate::config::read_config(path));
+            }
+            true
+        }
         // Persist the status-footer severity thresholds and broadcast config.sync (like the language
         // change). The written value is re-read, so read_config's clamp is the authoritative sanitizer.
         ClientMessage::ConfigSetFooterThresholds { footer_thresholds } => {

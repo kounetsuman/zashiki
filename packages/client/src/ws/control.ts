@@ -28,6 +28,7 @@ const RETAINED_SYNC_TYPES: ReadonlySet<ServerMessage["t"]> = new Set([
   "hooks.status",
   "memo.sync",
   "account.status",
+  "photos.sync",
 ] satisfies ServerMessage["t"][]);
 
 /** Minimal control-plane interface that TerminalSession and others depend on. */

@@ -5,6 +5,7 @@
 - `Cmd+N`: Create a new session in the org of the highlighted session (works even while the terminal is focused).
 - `Ctrl-N`: While the session list view is focused, create a new session in the selected session's org (or the first org if none is selected).
 - `Ctrl-X`: Close the selected session (with an inline confirmation).
+- `Cmd+Shift+V`: While the photo bar is shown, paste the selected photos into the prompt (see **SESSION**). It does nothing extra while the bar is hidden.
 
 You can also use right-click. Right-click an org heading → New session; right-click a row → Delete.
 

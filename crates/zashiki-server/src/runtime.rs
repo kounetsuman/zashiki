@@ -161,6 +161,7 @@ pub fn spawn_control_runtime(config: ControlRuntimeConfig) -> ControlServices {
         session_models.clone(),
     );
     spawn_poller(ports, poll_config, repos.clone(), hub.clone(), refresh_rx);
+    crate::photo_shelf::spawn_photos_watch(hub.clone(), crate::photo_shelf::PHOTOS_POLL);
     if let Some(path) = config.repos_conf {
         let memo_path = crate::memo::memo_path_for_conf(&path);
         hub.publish_memo(crate::memo::read_memo(&memo_path));

@@ -348,6 +348,7 @@ describe("App", () => {
         logFileMaxMb: 10,
         serverLogEnabled: true,
         operationsLogEnabled: true,
+        photoFolder: "~/Downloads",
       }),
     );
     expect(i18n.language).toBe("en");
@@ -1408,6 +1409,7 @@ describe("App", () => {
       logFileMaxMb: 10,
       serverLogEnabled: true,
       operationsLogEnabled: true,
+      photoFolder: "~/Downloads",
     });
     act(() => control.emit(configSync(false)));
     expect(notifier.isEnabled()).toBe(false);
@@ -2201,6 +2203,7 @@ describe("App dashboard on launch", () => {
     logFileMaxMb: 10,
     serverLogEnabled: true,
     operationsLogEnabled: true,
+    photoFolder: "~/Downloads",
   });
 
   it("puts the configured page in front of the cockpit once the settings arrive, and Escape dismisses it", async () => {

@@ -163,12 +163,12 @@ mod ws_control_tests {
         }
     }
 
-    /// Skips the 7 stages sent on connect (config/notifications/state/hooks.status/memo/account.status/runtime.info).
+    /// Skips the 8 stages sent on connect (config/notifications/state/hooks.status/memo/account.status/runtime.info/photos).
     async fn drain_handshake<S>(ws: &mut S)
     where
         S: StreamExt<Item = Result<TMsg, tokio_tungstenite::tungstenite::Error>> + Unpin,
     {
-        for _ in 0..7 {
+        for _ in 0..8 {
             next_text(ws).await;
         }
     }
@@ -255,6 +255,7 @@ mod ws_control_tests {
                 log_file_max_mb: Default::default(),
                 server_log_enabled: true,
                 operations_log_enabled: true,
+                photo_folder: crate::photo_shelf::DEFAULT_PHOTO_FOLDER.into(),
             },
             vec![],
             snapshot("@1"),
@@ -272,6 +273,7 @@ mod ws_control_tests {
         assert!(next_text(&mut ws).await.contains(r#""t":"memo.sync""#));
         assert!(next_text(&mut ws).await.contains(r#""t":"account.status""#));
         assert!(next_text(&mut ws).await.contains(r#""t":"runtime.info""#));
+        assert!(next_text(&mut ws).await.contains(r#""t":"photos.sync""#));
 
         // An invalid message -> error response. The error also accumulates into NOTIFICATION.
         ws.send(TMsg::Text("not json".to_string())).await.unwrap();

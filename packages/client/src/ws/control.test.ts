@@ -187,6 +187,7 @@ describe("ControlClient", () => {
         logFileMaxMb: 10,
         serverLogEnabled: true,
         operationsLogEnabled: true,
+        photoFolder: "~/Downloads",
       },
     ]);
   });
@@ -221,6 +222,7 @@ describe("ControlClient", () => {
         logFileMaxMb: 10,
         serverLogEnabled: true,
         operationsLogEnabled: true,
+        photoFolder: "~/Downloads",
       },
     ]);
   });

@@ -44,6 +44,8 @@ pub mod saved_output;
 pub mod media_type;
 pub mod memo;
 pub mod memo_watch;
+pub mod photo_shelf;
+mod routes_photos;
 pub mod page_details;
 pub mod page_fetch;
 pub mod page_meta;
@@ -116,6 +118,7 @@ use crate::routes_repos::{
     repos_add, repos_list,
 };
 use crate::routes_files::files_route;
+use crate::routes_photos::{photo_thumbnail, photos_prepare};
 use crate::routes_hooks::{focus_session, hooks_event, hooks_statusline};
 use crate::routes_sessions::{
     background_tasks, cockpit_terminal_history, cockpit_terminal_image, cockpit_terminal_images, cockpit_terminal_links, cockpit_terminal_pasted_text, cockpit_terminal_pasted_texts, cockpit_terminal_stats, cockpit_terminal_tail, cockpit_terminal_tasks, cockpit_terminal_commits, cockpit_terminal_commit_patch, cockpit_terminals_last_activity, session_link_favicon,
@@ -203,6 +206,8 @@ pub fn build_router(config: ServerConfig) -> Router {
         )
         .route("/api/media", get(media_read))
         .route("/api/clipboard/image", get(clipboard_image_read))
+        .route("/api/photos/thumbnail", get(photo_thumbnail))
+        .route("/api/photos/prepare", post(photos_prepare))
         .route("/api/dashboard", get(dashboard_read))
         .route("/api/files", get(files_route))
         .route("/api/sessions/save", post(sessions_save))
