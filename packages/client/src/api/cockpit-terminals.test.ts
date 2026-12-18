@@ -163,6 +163,57 @@ describe("createCockpitTerminalsApi.images", () => {
   });
 });
 
+describe("createCockpitTerminalsApi.pastedTexts", () => {
+  it("GETs the terminal's pasted texts with the token header", async () => {
+    const pasted = {
+      key: "1797570675021:2",
+      pasteNumber: 2,
+      lineCount: 33,
+      preview: ["first", "second"],
+      timestamp: 1797570675021,
+    };
+    const fetchFn = vi.fn(
+      async () => new Response(JSON.stringify({ pastedTexts: [pasted] })),
+    );
+    const api = createCockpitTerminalsApi(
+      "http://host",
+      "tok",
+      fetchFn as never,
+    );
+    expect(await api.pastedTexts("@1")).toEqual([pasted]);
+    const [url, init] = fetchFn.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ];
+    expect(url).toBe("http://host/api/cockpit-terminals/pasted-texts?id=%401");
+    expect(init.headers).toEqual({ "x-zashiki-token": "tok" });
+  });
+
+  it("GETs one paste's full text with the token header", async () => {
+    const fetchFn = vi.fn(async () => new Response("first\nsecond"));
+    const api = createCockpitTerminalsApi(
+      "http://host",
+      "tok",
+      fetchFn as never,
+    );
+    expect(await api.pastedText("@1", "1797570675021:2")).toBe("first\nsecond");
+    const [url, init] = fetchFn.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ];
+    expect(url).toBe(
+      "http://host/api/cockpit-terminals/pasted-text?id=%401&key=1797570675021%3A2",
+    );
+    expect(init.headers).toEqual({ "x-zashiki-token": "tok" });
+  });
+
+  it("rejects a paste the server no longer has", async () => {
+    const fetchFn = vi.fn(async () => new Response("{}", { status: 404 }));
+    const api = createCockpitTerminalsApi("http://host", "t", fetchFn as never);
+    await expect(api.pastedText("@1", "1:1")).rejects.toThrow("HTTP 404");
+  });
+});
+
 describe("createCockpitTerminalsApi.backgroundTasks", () => {
   it("GETs every terminal's background tasks with the token header", async () => {
     const task = {
