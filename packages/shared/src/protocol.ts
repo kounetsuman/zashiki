@@ -1047,6 +1047,36 @@ export const sessionLinksResponseSchema = z.object({
 
 export type SessionLinksResponse = z.infer<typeof sessionLinksResponseSchema>;
 
+/** Which popover tab a session image belongs to: pasted by the user, or returned by a tool. */
+export const sessionImageTabSchema = z.enum(["pasted", "ai_referenced"]);
+
+export type SessionImageTab = z.infer<typeof sessionImageTabSchema>;
+
+/** One image in a Claude Session's transcript; its bytes are at `/api/cockpit-terminals/image` under `key`. */
+export const sessionImageSchema = z.object({
+  key: z.string(),
+  tab: sessionImageTabSchema,
+  /** The `#N` Claude Code gave a pasted image. */
+  pasteNumber: z.number().int().optional(),
+  /** `user` for a pasted image; the tool name otherwise. */
+  source: z.string(),
+  /** The base name of the file the tool read or saved. */
+  fileName: z.string().optional(),
+  mediaType: z.string(),
+  byteLength: z.number().int(),
+  /** Epoch ms of the transcript entry. */
+  timestamp: z.number().optional(),
+});
+
+export type SessionImage = z.infer<typeof sessionImageSchema>;
+
+/** `GET /api/cockpit-terminals/images?id=`: oldest first. */
+export const sessionImagesResponseSchema = z.object({
+  images: z.array(sessionImageSchema),
+});
+
+export type SessionImagesResponse = z.infer<typeof sessionImagesResponseSchema>;
+
 /** Where a background task stands: running, ended (with its notice once written), or cut off with its
  * Claude Session. */
 export const backgroundTaskPhaseSchema = z.enum([

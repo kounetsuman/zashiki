@@ -26,6 +26,7 @@ import {
   hookEventRequestSchema,
   isClaudeRunning,
   serverMessageSchema,
+  sessionImagesResponseSchema,
   sessionLinksResponseSchema,
   sessionStatsResponseSchema,
   sessionUsageSchema,
@@ -856,6 +857,31 @@ describe("cockpit terminal REST responses", () => {
       ],
     };
     expect(sessionLinksResponseSchema.parse(body)).toEqual(body);
+  });
+
+  it("parses the images body the server sends", () => {
+    const body = {
+      images: [
+        {
+          key: "u1:0",
+          tab: "pasted",
+          pasteNumber: 1,
+          source: "user",
+          mediaType: "image/png",
+          byteLength: 8,
+          timestamp: 1797570675021,
+        },
+        {
+          key: "u2:0",
+          tab: "ai_referenced",
+          source: "Read",
+          fileName: "before.png",
+          mediaType: "image/jpeg",
+          byteLength: 6,
+        },
+      ],
+    };
+    expect(sessionImagesResponseSchema.parse(body)).toEqual(body);
   });
 
   it("keeps a link whose fields a newer server added", () => {
