@@ -20,7 +20,7 @@ use crate::protocol::{ConversationItem, PastedText, SessionEvent, SessionImage, 
 use crate::session_images::{image_in_line, index_session_images, LineImage, LineSpan, SessionImageIndex};
 use crate::session_links::session_links;
 use crate::session_pasted_texts::{
-    paste_cache_file, pasted_text, PastedTextRecord, PastedTextScan, PastedTextSource,
+    paste_cache_file, pasted_text, PastedTextRecord, PastedTextScan, PastedTextSource, PastedTextSummary,
 };
 use crate::session_stats::session_events;
 use crate::status_poller::Slices;
@@ -79,6 +79,10 @@ const SCAN_TAIL_BYTES: usize = 64;
 type ScanSlots<S> = Mutex<HashMap<PathBuf, Arc<Mutex<ScanProgress<S>>>>>;
 
 type LineScans<S> = Arc<ScanSlots<S>>;
+
+/// The summaries of cached pastes by hash. A paste cache file is named after the hash of its text,
+/// so a summary stays right for as long as the file is there.
+type PasteSummaries = Arc<Mutex<HashMap<String, PastedTextSummary>>>;
 
 /// How many transcripts' parses are held at once per cache; the least recently read is dropped first.
 const TRANSCRIPT_CACHE_CAPACITY: usize = 32;
@@ -155,6 +159,7 @@ pub struct ClaudeProjectsAdapter {
     usage_scans: LineScans<SessionUsageScan>,
     task_id_scans: LineScans<HashSet<String>>,
     prompt_history_scans: LineScans<PastedTextScan>,
+    paste_summaries: PasteSummaries,
     link_cache: TranscriptCache<Vec<SessionLink>>,
     image_cache: TranscriptCache<Arc<SessionImageIndex>>,
     stats_cache: TranscriptCache<Vec<SessionEvent>>,
@@ -192,6 +197,7 @@ impl ClaudeProjectsAdapter {
             usage_scans: LineScans::default(),
             task_id_scans: LineScans::default(),
             prompt_history_scans: LineScans::default(),
+            paste_summaries: PasteSummaries::default(),
             link_cache: TranscriptCache::default(),
             image_cache: TranscriptCache::default(),
             stats_cache: TranscriptCache::default(),
@@ -310,19 +316,20 @@ impl ClaudeProjectsAdapter {
 
     /// The texts pasted into the Claude Session `sid`, oldest first, without their full text. A paste
     /// whose text can no longer be read is left out. Reads only what was appended to the prompt history
-    /// since the previous call.
+    /// since the previous call, and only the paste cache files not summarized before.
     pub async fn session_pasted_texts(&self, sid: &str) -> Vec<PastedText> {
         let Some(config_dir) = self.claude_config_dir() else {
             return Vec::new();
         };
         let sid = sid.to_string();
         let scans = Arc::clone(&self.prompt_history_scans);
+        let summaries = Arc::clone(&self.paste_summaries);
         tokio::task::spawn_blocking(move || {
             pasted_text_records_sync(&config_dir, &sid, &scans)
                 .iter()
                 .filter_map(|record| {
-                    let text = pasted_text_content_sync(&config_dir, record)?;
-                    Some(pasted_text(record, &text))
+                    let summary = pasted_text_summary_sync(&config_dir, record, &summaries)?;
+                    Some(pasted_text(record, &summary))
                 })
                 .collect()
         })
@@ -537,6 +544,27 @@ fn pasted_text_content_sync(config_dir: &Path, record: &PastedTextRecord) -> Opt
             Some(String::from_utf8_lossy(&bytes).into_owned())
         }
     }
+}
+
+fn pasted_text_summary_sync(
+    config_dir: &Path,
+    record: &PastedTextRecord,
+    summaries: &Mutex<HashMap<String, PastedTextSummary>>,
+) -> Option<PastedTextSummary> {
+    let PastedTextSource::Cached(hash) = &record.source else {
+        return pasted_text_content_sync(config_dir, record).map(|text| PastedTextSummary::of(&text));
+    };
+    let known = summaries.lock().ok().and_then(|known| known.get(hash).cloned());
+    if let Some(summary) = known {
+        return paste_cache_file(&config_dir.join(PASTE_CACHE_DIR), hash)
+            .is_file()
+            .then_some(summary);
+    }
+    let summary = PastedTextSummary::of(&pasted_text_content_sync(config_dir, record)?);
+    if let Ok(mut known) = summaries.lock() {
+        known.insert(hash.clone(), summary.clone());
+    }
+    Some(summary)
 }
 
 /// Whether the bytes of `file` just before `offset` are `tail`.
@@ -1348,6 +1376,22 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_cached_paste_is_read_for_the_list_only_the_first_time() {
+        let history = prompt_history_line(SID, 100, 1, "\"contentHash\":\"ab12\"");
+        let (tmp, adapter) = claude_config_dir(&history);
+        let cached = tmp.path().join("paste-cache/ab12.txt");
+        fs::write(&cached, "first\nread").unwrap();
+        assert_eq!(adapter.session_pasted_texts(SID).await[0].preview, vec!["first", "read"]);
+
+        fs::write(&cached, "not\nread").unwrap();
+        assert_eq!(adapter.session_pasted_texts(SID).await[0].preview, vec!["first", "read"]);
+        assert_eq!(adapter.session_pasted_text(SID, "100:1").await.as_deref(), Some("not\nread"));
+
+        fs::remove_file(&cached).unwrap();
+        assert!(adapter.session_pasted_texts(SID).await.is_empty());
+    }
+
+    #[tokio::test]
     async fn pasted_texts_without_a_prompt_history_are_empty() {
         let tmp = tempfile::tempdir().unwrap();
         let adapter = ClaudeProjectsAdapter::new(tmp.path().join("projects"));
@@ -1864,6 +1908,7 @@ mod tests {
             usage_scans: LineScans::default(),
             task_id_scans: LineScans::default(),
             prompt_history_scans: LineScans::default(),
+            paste_summaries: PasteSummaries::default(),
             link_cache: TranscriptCache::default(),
             image_cache: TranscriptCache::default(),
             stats_cache: TranscriptCache::default(),

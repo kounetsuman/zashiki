@@ -132,20 +132,37 @@ pub fn paste_cache_file(paste_cache_dir: &Path, hash: &str) -> PathBuf {
     paste_cache_dir.join(format!("{hash}.txt"))
 }
 
-/// The list item for a paste whose text is `text`. The line count follows Claude Code's placeholder,
-/// which counts line breaks; without one, a text that has no line break still counts as one line.
-pub fn pasted_text(record: &PastedTextRecord, text: &str) -> PastedText {
-    let line_breaks = u32::try_from(text.matches('\n').count()).unwrap_or(u32::MAX);
-    let counted = if text.is_empty() { 0 } else { line_breaks.max(1) };
+/// What the list shows of a text, so a text already seen need not be read again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PastedTextSummary {
+    preview: Vec<String>,
+    /// Line breaks, but at least one line for a text that is not empty.
+    line_count: u32,
+}
+
+impl PastedTextSummary {
+    pub fn of(text: &str) -> Self {
+        let line_breaks = u32::try_from(text.matches('\n').count()).unwrap_or(u32::MAX);
+        Self {
+            preview: text
+                .lines()
+                .take(PREVIEW_LINES)
+                .map(|line| line.chars().take(PREVIEW_LINE_CHARS).collect())
+                .collect(),
+            line_count: if text.is_empty() { 0 } else { line_breaks.max(1) },
+        }
+    }
+}
+
+/// The list item for a paste whose text is summarized by `summary`. The line count follows Claude
+/// Code's placeholder, which counts line breaks; without one, a text that has no line break still
+/// counts as one line.
+pub fn pasted_text(record: &PastedTextRecord, summary: &PastedTextSummary) -> PastedText {
     PastedText {
         key: record.key.clone(),
         paste_number: record.paste_number,
-        line_count: record.shown_line_count.unwrap_or(counted),
-        preview: text
-            .lines()
-            .take(PREVIEW_LINES)
-            .map(|line| line.chars().take(PREVIEW_LINE_CHARS).collect())
-            .collect(),
+        line_count: record.shown_line_count.unwrap_or(summary.line_count),
+        preview: summary.preview.clone(),
         timestamp: record.timestamp,
     }
 }
@@ -161,6 +178,10 @@ mod tests {
         json!({"display": display, "pastedContents": pastes, "timestamp": timestamp,
             "project": "/work/repo", "sessionId": sid})
         .to_string()
+    }
+
+    fn item(record: &PastedTextRecord, text: &str) -> PastedText {
+        pasted_text(record, &PastedTextSummary::of(text))
     }
 
     fn scan(lines: &[String]) -> PastedTextScan {
@@ -292,16 +313,16 @@ mod tests {
 
     #[test]
     fn the_list_item_counts_line_breaks_when_no_placeholder_says_otherwise() {
-        let counted = pasted_text(&record("1:1", 1, None, 1, PastedTextSource::Inline(String::new())), "a\nb\nc\n");
+        let counted = item(&record("1:1", 1, None, 1, PastedTextSource::Inline(String::new())), "a\nb\nc\n");
         assert_eq!(counted.line_count, 3);
-        let shown = pasted_text(&record("1:1", 1, Some(9), 1, PastedTextSource::Inline(String::new())), "a\nb");
+        let shown = item(&record("1:1", 1, Some(9), 1, PastedTextSource::Inline(String::new())), "a\nb");
         assert_eq!(shown.line_count, 9);
     }
 
     #[test]
     fn a_text_without_a_line_break_counts_as_one_line_when_no_placeholder_says_otherwise() {
         let unshown = |text: &str| {
-            pasted_text(&record("1:1", 1, None, 1, PastedTextSource::Inline(String::new())), text).line_count
+            item(&record("1:1", 1, None, 1, PastedTextSource::Inline(String::new())), text).line_count
         };
         assert_eq!(unshown("one line"), 1);
         assert_eq!(unshown("a\nb"), 1);
@@ -312,12 +333,12 @@ mod tests {
     #[test]
     fn the_preview_is_the_first_two_lines_capped_in_length() {
         let long = "あ".repeat(250);
-        let item = pasted_text(
+        let capped = item(
             &record("7:2", 2, None, 7, PastedTextSource::Inline(String::new())),
             &format!("{long}\r\nsecond\nthird"),
         );
         assert_eq!(
-            item,
+            capped,
             PastedText {
                 key: "7:2".into(),
                 paste_number: 2,
@@ -326,7 +347,7 @@ mod tests {
                 timestamp: 7,
             }
         );
-        let single = pasted_text(&record("7:3", 3, None, 7, PastedTextSource::Inline(String::new())), "one");
+        let single = item(&record("7:3", 3, None, 7, PastedTextSource::Inline(String::new())), "one");
         assert_eq!(single.preview, vec!["one".to_string()]);
     }
 
