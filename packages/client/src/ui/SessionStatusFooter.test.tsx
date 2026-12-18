@@ -134,8 +134,8 @@ describe("SessionStatusFooter", () => {
     const { container, rerender } = render(
       <SessionStatusFooter usage={null} openLinksNonce={3} />,
     );
-    expect(container.querySelector(".session-links")).toBeNull();
+    expect(container.querySelector(".footer-popover")).toBeNull();
     rerender(<SessionStatusFooter usage={null} openLinksNonce={4} />);
-    expect(container.querySelector(".session-links")).not.toBeNull();
+    expect(container.querySelector(".footer-popover")).not.toBeNull();
   });
 });

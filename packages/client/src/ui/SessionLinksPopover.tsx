@@ -1,5 +1,5 @@
 import type { GithubState, SessionLink, SessionLinkTab } from "@zashiki/shared";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -11,6 +11,8 @@ import {
   selectableFilter,
   tabCounts,
 } from "../session/session-links.js";
+
+import { FooterPopover } from "./FooterPopover.js";
 
 import "./SessionLinksPopover.css";
 
@@ -60,11 +62,7 @@ export interface SessionLinksPopoverProps {
   onCopy(url: string): void;
 }
 
-/**
- * The active Claude Session's links, laid over the terminal without taking it over: no backdrop, no
- * focus trap, and Escape closes it only while focus is inside. It takes focus when it opens and when
- * clicked, because the macOS WebView does not focus a button that is clicked.
- */
+/** The active Claude Session's links, by tab, kind filter, and kind group. */
 export function SessionLinksPopover({
   links,
   faviconUrl,
@@ -74,11 +72,6 @@ export function SessionLinksPopover({
   const { t } = useTranslation();
   const [tab, setTab] = useState<SessionLinkTab>("conversation");
   const [chosenFilter, setChosenFilter] = useState<LinkFilter>("all");
-  const root = useRef<HTMLElement>(null);
-
-  useEffect(() => {
-    root.current?.focus();
-  }, []);
 
   const counts = tabCounts(links);
   const tabLinks = linksInTab(links, tab);
@@ -87,64 +80,24 @@ export function SessionLinksPopover({
   const groups = groupLinks(tabLinks, filter);
 
   return (
-    <section
-      className="session-links"
-      role="dialog"
-      aria-label={t("footer.links.title")}
-      ref={root}
-      tabIndex={-1}
-      onMouseDown={(e) => {
-        if (e.currentTarget.contains(document.activeElement)) return;
-        e.preventDefault();
-        e.currentTarget.focus();
+    <FooterPopover
+      icon="link"
+      title={t("footer.links.title")}
+      closeLabel={t("footer.links.close")}
+      tabs={TABS.map((each) => ({
+        id: each,
+        label: t(TAB_LABEL_KEYS[each]),
+        count: counts[each],
+      }))}
+      tab={tab}
+      onTab={(each) => {
+        setTab(each);
+        setChosenFilter("all");
       }}
-      onKeyDown={(e) => {
-        if (e.key !== "Escape") return;
-        e.stopPropagation();
-        onClose();
-      }}
+      onClose={onClose}
     >
-      <header className="sl-header">
-        <span
-          className="material-symbols-outlined sl-header-icon"
-          aria-hidden="true"
-        >
-          link
-        </span>
-        <h2 className="sl-title">{t("footer.links.title")}</h2>
-        <button
-          type="button"
-          className="sl-icon-button"
-          aria-label={t("footer.links.close")}
-          onClick={onClose}
-        >
-          <span className="material-symbols-outlined" aria-hidden="true">
-            close
-          </span>
-        </button>
-      </header>
-
-      <div className="sl-tabs" role="tablist">
-        {TABS.map((each) => (
-          <button
-            key={each}
-            type="button"
-            role="tab"
-            className="sl-tab"
-            aria-selected={each === tab}
-            onClick={() => {
-              setTab(each);
-              setChosenFilter("all");
-            }}
-          >
-            {t(TAB_LABEL_KEYS[each])}
-            <span className="sl-count">{counts[each]}</span>
-          </button>
-        ))}
-      </div>
-
       {tabLinks.length === 0 ? (
-        <p className="sl-empty">
+        <p className="fp-empty">
           {t(
             tab === "failed"
               ? "footer.links.emptyFailed"
@@ -163,7 +116,7 @@ export function SessionLinksPopover({
                 onClick={() => setChosenFilter(chip.filter)}
               >
                 {t(FILTER_LABEL_KEYS[chip.filter])}
-                <span className="sl-count">{chip.count}</span>
+                <span className="fp-count">{chip.count}</span>
               </button>
             ))}
           </div>
@@ -192,7 +145,7 @@ export function SessionLinksPopover({
           </div>
         </>
       )}
-    </section>
+    </FooterPopover>
   );
 }
 
@@ -225,7 +178,7 @@ function LinkRow({
       <span className="sl-row-actions">
         <button
           type="button"
-          className="sl-icon-button"
+          className="fp-icon-button"
           aria-label={t("footer.links.copy")}
           onClick={() => onCopy(link.url)}
         >
@@ -234,7 +187,7 @@ function LinkRow({
           </span>
         </button>
         <a
-          className="sl-icon-button"
+          className="fp-icon-button"
           href={link.url}
           target="_blank"
           rel="noreferrer"
