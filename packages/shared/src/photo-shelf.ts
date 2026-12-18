@@ -39,22 +39,39 @@ export function newestPhotoArrival(photos: readonly PhotoEntry[]): number {
 
 /**
  * Images that arrived after the latest one already handled (pasted or ignored), earliest first. Only
- * a name new to the folder counts: opening an old photo also moves its arrival time.
+ * a name new to the folder and not handled before counts: opening a photo also moves its arrival time.
  */
 export function newPhotos(
   photos: readonly PhotoEntry[],
   handledArrivedMs: number,
+  handledNames: readonly string[] = [],
 ): PhotoEntry[] {
   return photos
-    .filter((p) => p.arrived && p.arrivedMs > handledArrivedMs)
+    .filter(
+      (p) =>
+        p.arrived &&
+        p.arrivedMs > handledArrivedMs &&
+        !handledNames.includes(p.name),
+    )
     .sort((a, b) => a.arrivedMs - b.arrivedMs || a.name.localeCompare(b.name));
 }
 
 export function photoShelfShown(
   photos: readonly PhotoEntry[],
   handledArrivedMs: number,
+  handledNames: readonly string[] = [],
 ): boolean {
-  return newPhotos(photos, handledArrivedMs).length > 0;
+  return newPhotos(photos, handledArrivedMs, handledNames).length > 0;
+}
+
+/** The names to remember as handled: the arrived photos listed now, plus earlier ones still listed. */
+export function handledPhotoNames(
+  photos: readonly PhotoEntry[],
+  previous: readonly string[],
+): string[] {
+  const listed = new Set(photos.map((p) => p.name));
+  const now = photos.filter((p) => p.arrived).map((p) => p.name);
+  return [...new Set([...previous.filter((n) => listed.has(n)), ...now])];
 }
 
 /**
@@ -65,9 +82,10 @@ export function reconcilePhotoSelection(
   prev: PhotoShelfSelection,
   photos: readonly PhotoEntry[],
   handledArrivedMs: number,
+  handledNames: readonly string[] = [],
 ): PhotoShelfSelection {
   const listed = new Set(photos.map((p) => p.name));
-  const arrived = newPhotos(photos, handledArrivedMs)
+  const arrived = newPhotos(photos, handledArrivedMs, handledNames)
     .map((p) => p.name)
     .filter((name) => !prev.offered.includes(name));
   return {

@@ -1,5 +1,6 @@
 import {
   EMPTY_PHOTO_SHELF_SELECTION,
+  handledPhotoNames,
   newestPhotoArrival,
   newPhotos,
   type PhotoEntry,
@@ -13,8 +14,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { PhotosApi } from "../api/photos.js";
 import {
   type HandledMarks,
+  type HandledNames,
   loadHandledMarks,
+  loadHandledNames,
   saveHandledMarks,
+  saveHandledNames,
 } from "../lib/photo-shelf-handled.js";
 
 type StoragePart = Pick<Storage, "getItem" | "setItem">;
@@ -81,6 +85,9 @@ export function usePhotoShelf({
   const [marks, setMarks] = useState<HandledMarks>(() =>
     loadHandledMarks(storage),
   );
+  const [namesByFolder, setNamesByFolder] = useState<HandledNames>(() =>
+    loadHandledNames(storage),
+  );
   const [selection, setSelection] = useState<PhotoShelfSelection>(
     EMPTY_PHOTO_SHELF_SELECTION,
   );
@@ -99,6 +106,30 @@ export function usePhotoShelf({
   const folder = listing?.folder ?? "";
   const photos = listing?.photos ?? [];
   const handled = listing === null ? undefined : marks[listing.folder];
+  const handledNames = useMemo(
+    () => (listing === null ? [] : (namesByFolder[listing.folder] ?? [])),
+    [listing, namesByFolder],
+  );
+
+  const setNames = useCallback(
+    (forFolder: string, names: string[]): void => {
+      setNamesByFolder((prev) => {
+        const next = { ...prev, [forFolder]: names };
+        saveHandledNames(storage, next);
+        return next;
+      });
+    },
+    [storage],
+  );
+
+  useEffect(() => {
+    if (listing === null) return;
+    const kept = handledPhotoNames(
+      listing.photos.map((p) => ({ ...p, arrived: false })),
+      handledNames,
+    );
+    if (kept.length !== handledNames.length) setNames(listing.folder, kept);
+  }, [listing, handledNames, setNames]);
 
   const setHandled = useCallback(
     (forFolder: string, arrivedMs: number): void => {
@@ -118,33 +149,44 @@ export function usePhotoShelf({
 
   useEffect(() => {
     if (handled === undefined) return;
-    setSelection((prev) => reconcilePhotoSelection(prev, photos, handled));
-  }, [photos, handled]);
+    setSelection((prev) =>
+      reconcilePhotoSelection(prev, photos, handled, handledNames),
+    );
+  }, [photos, handled, handledNames]);
 
   const arrivedCount = useMemo(
-    () => (handled === undefined ? 0 : newPhotos(photos, handled).length),
-    [photos, handled],
+    () =>
+      handled === undefined
+        ? 0
+        : newPhotos(photos, handled, handledNames).length,
+    [photos, handled, handledNames],
   );
   const shown = target !== null && api !== undefined && arrivedCount > 0;
   const targetRef = useRef(target);
   targetRef.current = target;
 
   const markHandled = useCallback(
-    (forFolder: string, arrivedMs: number): void => {
+    (forFolder: string, arrivedMs: number, names: string[]): void => {
       setHandled(forFolder, arrivedMs);
+      setNames(forFolder, names);
       setSelection(EMPTY_PHOTO_SHELF_SELECTION);
       setFailed(false);
     },
-    [setHandled],
+    [setHandled, setNames],
   );
 
   const ignore = useCallback((): void => {
-    markHandled(folder, Math.max(handled ?? 0, newestPhotoArrival(photos)));
-  }, [markHandled, folder, handled, photos]);
+    markHandled(
+      folder,
+      Math.max(handled ?? 0, newestPhotoArrival(photos)),
+      handledPhotoNames(photos, handledNames),
+    );
+  }, [markHandled, folder, handled, photos, handledNames]);
 
   const paste = useCallback((): void => {
     if (api === undefined || pasting || selection.selected.length === 0) return;
     const mark = Math.max(handled ?? 0, newestPhotoArrival(photos));
+    const names = handledPhotoNames(photos, handledNames);
     const forFolder = folder;
     const pasteInto = target;
     setPasting(true);
@@ -156,7 +198,7 @@ export function usePhotoShelf({
         if (input === null) throw new Error("unsafe photo path");
         if (targetRef.current !== pasteInto || !write(input))
           throw new Error("the terminal changed or is not attached");
-        markHandled(forFolder, mark);
+        markHandled(forFolder, mark, names);
         onPasted?.();
       })
       .catch(() => setFailed(true))
@@ -167,6 +209,7 @@ export function usePhotoShelf({
     target,
     selection,
     handled,
+    handledNames,
     photos,
     folder,
     write,

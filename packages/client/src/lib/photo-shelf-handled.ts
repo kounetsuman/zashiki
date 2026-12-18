@@ -33,3 +33,40 @@ export function saveHandledMarks(
     // A full or blocked storage only costs the mark across a restart.
   }
 }
+
+/** The arrived photos already pasted or ignored, per watched folder, so a later ctime change alone
+ * never offers them again. */
+export const PHOTO_SHELF_HANDLED_NAMES_KEY = "zk.photoShelf.handledNames";
+
+export type HandledNames = Record<string, string[]>;
+
+export function loadHandledNames(storage: StoragePart | null): HandledNames {
+  if (storage === null) return {};
+  try {
+    const raw = storage.getItem(PHOTO_SHELF_HANDLED_NAMES_KEY);
+    const parsed: unknown = raw === null ? {} : JSON.parse(raw);
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed))
+      return {};
+    return Object.fromEntries(
+      Object.entries(parsed)
+        .filter((e): e is [string, unknown[]] => Array.isArray(e[1]))
+        .map(([folder, names]) => [
+          folder,
+          names.filter((n): n is string => typeof n === "string"),
+        ]),
+    );
+  } catch {
+    return {};
+  }
+}
+
+export function saveHandledNames(
+  storage: StoragePart | null,
+  names: HandledNames,
+): void {
+  try {
+    storage?.setItem(PHOTO_SHELF_HANDLED_NAMES_KEY, JSON.stringify(names));
+  } catch {
+    // A full or blocked storage only costs the names across a restart.
+  }
+}

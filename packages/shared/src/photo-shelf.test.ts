@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   EMPTY_PHOTO_SHELF_SELECTION,
   escapePastedPath,
+  handledPhotoNames,
   newestPhotoArrival,
   newPhotos,
   type PhotoEntry,
@@ -32,6 +33,29 @@ describe("photo shelf visibility", () => {
         100,
       ),
     ).toBe(false);
+  });
+
+  it("never counts a handled photo again when only its arrival time moves", () => {
+    const handled = handledPhotoNames(
+      [{ name: "a.HEIC", arrivedMs: 200, arrived: true }],
+      [],
+    );
+    const later = [
+      { name: "a.HEIC", arrivedMs: 900, arrived: true },
+      { name: "b.jpg", arrivedMs: 800, arrived: true },
+    ];
+    expect(newPhotos(later, 200, handled).map((p) => p.name)).toEqual([
+      "b.jpg",
+    ]);
+  });
+
+  it("forgets handled names no longer listed", () => {
+    expect(
+      handledPhotoNames(
+        [{ name: "b.jpg", arrivedMs: 1, arrived: false }],
+        ["a.HEIC", "b.jpg"],
+      ),
+    ).toEqual(["b.jpg"]);
   });
 
   it("lists the new images oldest first", () => {

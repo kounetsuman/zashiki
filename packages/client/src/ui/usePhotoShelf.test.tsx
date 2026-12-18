@@ -3,7 +3,10 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { PhotoEntry, ServerMessage } from "@zashiki/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PhotosApi } from "../api/photos.js";
-import { PHOTO_SHELF_HANDLED_KEY } from "../lib/photo-shelf-handled.js";
+import {
+  PHOTO_SHELF_HANDLED_KEY,
+  PHOTO_SHELF_HANDLED_NAMES_KEY,
+} from "../lib/photo-shelf-handled.js";
 import { isPhotoPasteShortcut, usePhotoShelf } from "./usePhotoShelf.js";
 
 afterEach(cleanup);
@@ -114,6 +117,25 @@ describe("usePhotoShelf", () => {
     ).toEqual({
       "~/Downloads": 300,
     });
+  });
+
+  it("does not bring a handled photo back when opening it moves its arrival time", () => {
+    const { control, hook, storage } = setup();
+    control.photos([first, old]);
+    act(() => hook.result.current.ignore());
+    control.photos([{ ...first, arrivedMs: 900 }, old]);
+    expect(hook.result.current.shown).toBe(false);
+
+    const third: PhotoEntry = {
+      name: "IMG_3.jpg",
+      arrivedMs: 950,
+      arrived: true,
+    };
+    control.photos([third, { ...first, arrivedMs: 900 }, old]);
+    expect(hook.result.current.selection.selected).toEqual(["IMG_3.jpg"]);
+    expect(
+      JSON.parse(storage.getItem(PHOTO_SHELF_HANDLED_NAMES_KEY) ?? "{}"),
+    ).toEqual({ "~/Downloads": ["IMG_1.HEIC"] });
   });
 
   it("ignore hides the bar until a later image arrives", () => {
