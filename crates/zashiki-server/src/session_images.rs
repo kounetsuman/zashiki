@@ -3,6 +3,7 @@
 //! the transcript is `claude_projects`' job.
 
 use std::collections::HashMap;
+use std::io::{self, BufRead};
 
 use serde_json::Value;
 
@@ -28,78 +29,139 @@ struct ToolCall {
     file_name: Option<String>,
 }
 
-/// Every viewable image in the transcript, oldest first, without its bytes.
-pub fn session_images(jsonl: &str) -> Vec<SessionImage> {
-    let mut images = Vec::new();
-    let mut tool_calls: HashMap<String, ToolCall> = HashMap::new();
-    for entry in main_entries(jsonl) {
-        match entry.get("type").and_then(Value::as_str) {
-            Some("assistant") => remember_tool_calls(&entry, &mut tool_calls),
-            Some("user") => {
-                let Some(uuid) = entry.get("uuid").and_then(Value::as_str) else {
-                    continue;
-                };
-                let timestamp = entry
-                    .get("timestamp")
-                    .and_then(Value::as_str)
-                    .and_then(parse_iso8601_ms);
-                for (index, block) in image_blocks(&entry).into_iter().enumerate() {
-                    let call = block.tool_use_id.and_then(|id| tool_calls.get(id));
-                    let (source, file_name) = match (block.tab, call) {
-                        (SessionImageTab::Pasted, _) => (USER_SOURCE.to_string(), None),
-                        (SessionImageTab::AiReferenced, Some(call)) => {
-                            (call.name.clone(), call.file_name.clone())
-                        }
-                        (SessionImageTab::AiReferenced, None) => (String::new(), None),
-                    };
-                    images.push(SessionImage {
-                        key: image_key(uuid, index),
-                        tab: block.tab,
-                        paste_number: block.paste_number,
-                        source,
-                        file_name,
-                        media_type: block.media_type.to_string(),
-                        byte_length: decoded_len(block.data),
-                        timestamp,
-                    });
-                }
-            }
-            _ => {}
-        }
-    }
-    images
+/// Every viewable image in a transcript, oldest first, without its bytes, plus where each image's
+/// transcript line sits so its bytes can later be read from that line alone.
+#[derive(Debug, Default)]
+pub struct SessionImageIndex {
+    pub images: Vec<SessionImage>,
+    lines: HashMap<String, LineSpan>,
 }
 
-/// The media type and decoded bytes of the image listed under `key`, or None when the transcript no
-/// longer holds it.
-pub fn session_image_bytes(jsonl: &str, key: &str) -> Option<(String, Vec<u8>)> {
-    let (uuid, index) = key.rsplit_once(':')?;
-    let index: usize = index.parse().ok()?;
-    let entry = jsonl
-        .lines()
-        .filter(|line| line.contains(uuid))
-        .filter_map(main_entry)
-        .find(|entry| {
-            entry.get("type").and_then(Value::as_str) == Some("user")
-                && entry.get("uuid").and_then(Value::as_str) == Some(uuid)
-        })?;
+/// A transcript line's byte range, without its newline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LineSpan {
+    pub offset: u64,
+    pub len: usize,
+}
+
+impl SessionImageIndex {
+    /// Where the transcript line holding the image listed under `key` sits.
+    pub fn line_of(&self, key: &str) -> Option<LineSpan> {
+        let (uuid, _) = key.rsplit_once(':')?;
+        self.lines.get(uuid).copied()
+    }
+}
+
+/// What the line `SessionImageIndex::line_of` pointed at holds for a key.
+#[derive(Debug, PartialEq, Eq)]
+pub enum LineImage {
+    /// The media type and decoded bytes.
+    Image(String, Vec<u8>),
+    /// The line is the key's entry, but it has no viewable image at that position.
+    Missing,
+    /// The line is not the key's entry: the transcript changed since it was indexed.
+    Stale,
+}
+
+/// Indexes the transcript read line by line from `reader`, so it is never held whole.
+pub fn index_session_images(mut reader: impl BufRead) -> io::Result<SessionImageIndex> {
+    let mut index = SessionImageIndex::default();
+    let mut tool_calls: HashMap<String, ToolCall> = HashMap::new();
+    let mut line = Vec::new();
+    let mut offset: u64 = 0;
+    loop {
+        line.clear();
+        let read = reader.read_until(b'\n', &mut line)?;
+        if read == 0 {
+            break;
+        }
+        let span = LineSpan { offset, len: line.strip_suffix(b"\n").unwrap_or(&line).len() };
+        offset += read as u64;
+        if let Some(entry) = main_entry(&line) {
+            index_entry(&entry, span, &mut tool_calls, &mut index);
+        }
+    }
+    Ok(index)
+}
+
+/// Every viewable image in the transcript, oldest first, without its bytes.
+pub fn session_images(jsonl: &str) -> Vec<SessionImage> {
+    index_session_images(jsonl.as_bytes()).map(|index| index.images).unwrap_or_default()
+}
+
+fn index_entry(
+    entry: &Value,
+    span: LineSpan,
+    tool_calls: &mut HashMap<String, ToolCall>,
+    index: &mut SessionImageIndex,
+) {
+    match entry.get("type").and_then(Value::as_str) {
+        Some("assistant") => remember_tool_calls(entry, tool_calls),
+        Some("user") => {
+            let Some(uuid) = entry.get("uuid").and_then(Value::as_str) else {
+                return;
+            };
+            let timestamp = entry
+                .get("timestamp")
+                .and_then(Value::as_str)
+                .and_then(parse_iso8601_ms);
+            let blocks = image_blocks(entry);
+            if !blocks.is_empty() {
+                index.lines.entry(uuid.to_string()).or_insert(span);
+            }
+            for (position, block) in blocks.into_iter().enumerate() {
+                let call = block.tool_use_id.and_then(|id| tool_calls.get(id));
+                let (source, file_name) = match (block.tab, call) {
+                    (SessionImageTab::Pasted, _) => (USER_SOURCE.to_string(), None),
+                    (SessionImageTab::AiReferenced, Some(call)) => {
+                        (call.name.clone(), call.file_name.clone())
+                    }
+                    (SessionImageTab::AiReferenced, None) => (String::new(), None),
+                };
+                index.images.push(SessionImage {
+                    key: image_key(uuid, position),
+                    tab: block.tab,
+                    paste_number: block.paste_number,
+                    source,
+                    file_name,
+                    media_type: block.media_type.to_string(),
+                    byte_length: decoded_len(block.data),
+                    timestamp,
+                });
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The image listed under `key`, read from the transcript line `SessionImageIndex::line_of` gave.
+pub fn image_in_line(line: &[u8], key: &str) -> LineImage {
+    let Some((uuid, position)) = key.rsplit_once(':') else {
+        return LineImage::Missing;
+    };
+    let Some(entry) = main_entry(line).filter(|entry| {
+        entry.get("type").and_then(Value::as_str) == Some("user")
+            && entry.get("uuid").and_then(Value::as_str) == Some(uuid)
+    }) else {
+        return LineImage::Stale;
+    };
     let blocks = image_blocks(&entry);
-    let block = blocks.get(index)?;
-    Some((block.media_type.to_string(), decode_base64(block.data)?))
+    position
+        .parse::<usize>()
+        .ok()
+        .and_then(|position| blocks.get(position))
+        .and_then(|block| Some(LineImage::Image(block.media_type.to_string(), decode_base64(block.data)?)))
+        .unwrap_or(LineImage::Missing)
 }
 
 fn image_key(uuid: &str, index: usize) -> String {
     format!("{uuid}:{index}")
 }
 
-fn main_entries(jsonl: &str) -> impl Iterator<Item = Value> + '_ {
-    jsonl.lines().filter_map(main_entry)
-}
-
-fn main_entry(line: &str) -> Option<Value> {
-    let entry = serde_json::from_str::<Value>(line).ok()?;
+fn main_entry(line: &[u8]) -> Option<Value> {
+    let entry = serde_json::from_str::<Value>(&String::from_utf8_lossy(line)).ok()?;
     let flagged = |flag: &str| entry.get(flag).and_then(Value::as_bool) == Some(true);
-    if flagged("isSidechain") || flagged("isMeta") || flagged("isCompactSummary") {
+    if flagged("isSidechain") || flagged("isCompactSummary") {
         return None;
     }
     Some(entry)
@@ -140,8 +202,10 @@ fn base_name(path: &str) -> Option<String> {
 }
 
 /// The images of a user entry in the order they are keyed: pasted ones paired with `imagePasteIds` by
-/// position, and those inside tool results.
+/// position, and those inside tool results. A meta entry contributes only its pasted images: Claude
+/// Code records an image sent with a slash command there, not in the visible prompt.
 fn image_blocks(entry: &Value) -> Vec<ImageBlock<'_>> {
+    let is_meta = entry.get("isMeta").and_then(Value::as_bool) == Some(true);
     let paste_ids: Vec<Option<u32>> = entry
         .get("imagePasteIds")
         .and_then(Value::as_array)
@@ -162,7 +226,7 @@ fn image_blocks(entry: &Value) -> Vec<ImageBlock<'_>> {
                     blocks.push(block);
                 }
             }
-            Some("tool_result") => {
+            Some("tool_result") if !is_meta => {
                 let tool_use_id = item.get("tool_use_id").and_then(Value::as_str);
                 let Some(results) = item.get("content").and_then(Value::as_array) else {
                     continue;
@@ -193,7 +257,7 @@ fn image_block<'a>(
     if !VIEWABLE_IMAGE_TYPES.contains(&media_type) {
         return None;
     }
-    let data = source.get("data").and_then(Value::as_str)?;
+    let data = source.get("data").and_then(Value::as_str).filter(|d| is_base64(d))?;
     Some(ImageBlock { tab, paste_number, tool_use_id, media_type, data })
 }
 
@@ -212,6 +276,30 @@ fn base64_digits(data: &str) -> impl Iterator<Item = u8> + '_ {
     data.bytes()
         .filter(|b| !b.is_ascii_whitespace())
         .take_while(|b| *b != b'=')
+}
+
+/// Whether `data` is standard base64: alphabet digits, then at most two `=`, whitespace anywhere.
+fn is_base64(data: &str) -> bool {
+    let mut bytes = data.bytes().filter(|b| !b.is_ascii_whitespace());
+    let mut digits = 0usize;
+    let mut padding = 0usize;
+    for byte in bytes.by_ref() {
+        if byte == b'=' {
+            padding = 1;
+            break;
+        }
+        if base64_value(byte).is_none() {
+            return false;
+        }
+        digits += 1;
+    }
+    for byte in bytes {
+        if byte != b'=' {
+            return false;
+        }
+        padding += 1;
+    }
+    digits % 4 != 1 && padding <= 2 && (padding == 0 || (digits + padding).is_multiple_of(4))
 }
 
 fn decoded_len(data: &str) -> u64 {
@@ -263,6 +351,16 @@ mod tests {
     fn tool_result(uuid: &str, id: &str, content: Value) -> Value {
         json!({"type": "user", "uuid": uuid, "timestamp": "2026-12-18T05:12:00.000Z",
             "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": id, "content": content}]}})
+    }
+
+    fn session_image_bytes(transcript: &str, key: &str) -> Option<(String, Vec<u8>)> {
+        let index = index_session_images(transcript.as_bytes()).unwrap();
+        let span = index.line_of(key)?;
+        let start = usize::try_from(span.offset).unwrap();
+        match image_in_line(&transcript.as_bytes()[start..start + span.len], key) {
+            LineImage::Image(media_type, bytes) => Some((media_type, bytes)),
+            LineImage::Missing | LineImage::Stale => None,
+        }
     }
 
     type Summary<'a> = (&'a str, SessionImageTab, Option<u32>, &'a str, Option<&'a str>);
@@ -354,14 +452,48 @@ mod tests {
     }
 
     #[test]
-    fn subagent_meta_and_summary_entries_are_skipped() {
+    fn subagent_and_summary_entries_are_skipped() {
         let mut sidechain = pasted("u1", json!([1]), json!([image("image/png", PNG_SIGNATURE)]));
         sidechain["isSidechain"] = json!(true);
-        let mut meta = pasted("u2", json!([1]), json!([image("image/png", PNG_SIGNATURE)]));
-        meta["isMeta"] = json!(true);
         let mut compact = pasted("u3", json!([1]), json!([image("image/png", PNG_SIGNATURE)]));
         compact["isCompactSummary"] = json!(true);
-        assert!(session_images(&jsonl(&[sidechain, meta, compact])).is_empty());
+        assert!(session_images(&jsonl(&[sidechain, compact])).is_empty());
+    }
+
+    fn skill_invocation(uuid: &str, content: Value) -> Value {
+        json!({"type": "user", "isMeta": true, "uuid": uuid, "timestamp": "2026-12-18T05:11:15.021Z",
+            "message": {"role": "user", "content": content}})
+    }
+
+    #[test]
+    fn an_image_pasted_with_a_slash_command_is_listed_from_its_meta_entry() {
+        let transcript = jsonl(&[
+            json!({"type": "user", "uuid": "u1", "message": {"role": "user", "content": "/review look at this"}}),
+            skill_invocation(
+                "u2",
+                json!([
+                    image("image/png", PNG_SIGNATURE),
+                    {"type": "text", "text": "Base directory for this skill: somewhere"},
+                ]),
+            ),
+        ]);
+        let images = session_images(&transcript);
+        assert_eq!(summary(&images), vec![("u2:0", SessionImageTab::Pasted, None, "user", None)]);
+        assert_eq!(images[0].timestamp, Some(1_797_570_675_021));
+        assert_eq!(
+            session_image_bytes(&transcript, "u2:0"),
+            Some(("image/png".into(), b"\x89PNG\r\n\x1a\n".to_vec()))
+        );
+    }
+
+    #[test]
+    fn a_meta_entry_keeps_its_paste_number_when_it_has_one() {
+        let mut meta = skill_invocation("u1", json!([image("image/png", PNG_SIGNATURE)]));
+        meta["imagePasteIds"] = json!([5]);
+        assert_eq!(
+            summary(&session_images(&jsonl(&[meta]))),
+            vec![("u1:0", SessionImageTab::Pasted, Some(5), "user", None)]
+        );
     }
 
     #[test]
@@ -408,6 +540,48 @@ mod tests {
     }
 
     #[test]
+    fn an_image_whose_data_is_not_base64_is_left_out() {
+        let images = session_images(&jsonl(&[pasted(
+            "u1",
+            json!([1, 2, 3, 4]),
+            json!([
+                image("image/png", "iVBO*w0KGgo="),
+                image("image/png", "iVBORw0KGgo=x"),
+                image("image/png", "iVBORw0KG"),
+                image("image/png", PNG_SIGNATURE),
+            ]),
+        )]));
+        assert_eq!(summary(&images), vec![("u1:0", SessionImageTab::Pasted, Some(4), "user", None)]);
+        assert_eq!(images[0].byte_length, 8);
+    }
+
+    #[test]
+    fn the_index_points_each_image_key_at_its_own_line() {
+        let first = pasted("u1", json!([1]), json!([image("image/png", PNG_SIGNATURE)])).to_string();
+        let text = json!({"type": "assistant", "uuid": "a1", "message": {"content": "no images"}}).to_string();
+        let second = pasted("u2", json!([2]), json!([image("image/jpeg", JPEG_HEADER)])).to_string();
+        let transcript = format!("{first}\n{text}\r\n{second}");
+        let index = index_session_images(transcript.as_bytes()).unwrap();
+        let second_offset = (first.len() + 1 + text.len() + 2) as u64;
+        assert_eq!(index.line_of("u1:0"), Some(LineSpan { offset: 0, len: first.len() }));
+        assert_eq!(index.line_of("u2:0"), Some(LineSpan { offset: second_offset, len: second.len() }));
+        assert_eq!(index.line_of("a1:0"), None);
+        assert_eq!(index.line_of("u9:0"), None);
+    }
+
+    #[test]
+    fn a_line_that_is_not_the_keys_entry_is_stale() {
+        let line = pasted("u1", json!([1]), json!([image("image/png", PNG_SIGNATURE)])).to_string();
+        assert_eq!(image_in_line(line.as_bytes(), "u2:0"), LineImage::Stale);
+        assert_eq!(image_in_line(&line.as_bytes()[1..], "u1:0"), LineImage::Stale);
+        assert_eq!(image_in_line(line.as_bytes(), "u1:1"), LineImage::Missing);
+        assert_eq!(
+            image_in_line(line.as_bytes(), "u1:0"),
+            LineImage::Image("image/png".into(), b"\x89PNG\r\n\x1a\n".to_vec())
+        );
+    }
+
+    #[test]
     fn base64_decodes_with_and_without_padding() {
         assert_eq!(decode_base64(""), Some(vec![]));
         assert_eq!(decode_base64("YQ=="), Some(b"a".to_vec()));
@@ -416,5 +590,7 @@ mod tests {
         assert_eq!(decode_base64("YWJj\nZA"), Some(b"abcd".to_vec()));
         assert_eq!(decode_base64("Y*=="), None);
         assert_eq!(decoded_len("YWI="), 2);
+        assert!(is_base64("YQ==") && is_base64("YWJj\nZA") && is_base64(""));
+        assert!(!is_base64("Y*==") && !is_base64("YQ===") && !is_base64("YQ=a") && !is_base64("YWJjZ"));
     }
 }

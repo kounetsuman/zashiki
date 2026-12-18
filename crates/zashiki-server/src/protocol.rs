@@ -856,7 +856,6 @@ pub struct SessionLink {
     pub denied_by: Option<SessionEventDeniedBy>,
 }
 
-/// Where a background task stands, from what can be observed: its completion notice and its process.
 /// Which popover tab a session image belongs to: pasted by the user, or returned by a tool.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -918,6 +917,7 @@ pub struct SessionPastedTextsResponse {
     pub pasted_texts: Vec<PastedText>,
 }
 
+/// Where a background task stands, from what can be observed: its completion notice and its process.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BackgroundTaskPhase {

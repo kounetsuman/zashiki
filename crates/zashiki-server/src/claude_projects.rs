@@ -17,7 +17,7 @@ use crate::jsonl::{
     SessionUsageScan, SubagentTokens, TitleScan, user_prompt_ms, TranscriptTitle,
 };
 use crate::protocol::{ConversationItem, PastedText, SessionEvent, SessionImage, SessionLink};
-use crate::session_images::{session_image_bytes, session_images};
+use crate::session_images::{image_in_line, index_session_images, LineImage, LineSpan, SessionImageIndex};
 use crate::session_links::session_links;
 use crate::session_pasted_texts::{
     paste_cache_file, pasted_text, PastedTextRecord, PastedTextScan, PastedTextSource,
@@ -151,7 +151,7 @@ pub struct ClaudeProjectsAdapter {
     task_id_scans: LineScans<HashSet<String>>,
     prompt_history_scans: LineScans<PastedTextScan>,
     link_cache: TranscriptCache<Vec<SessionLink>>,
-    image_cache: TranscriptCache<Vec<SessionImage>>,
+    image_cache: TranscriptCache<Arc<SessionImageIndex>>,
     stats_cache: TranscriptCache<Vec<SessionEvent>>,
     conversation_cache: TranscriptCache<Arc<Vec<ConversationItem>>>,
 }
@@ -286,23 +286,21 @@ impl ClaudeProjectsAdapter {
     pub async fn session_images(&self, cwd: &str, sid: &str) -> Vec<SessionImage> {
         let path = self.transcript_path(cwd, sid);
         let cache = Arc::clone(&self.image_cache);
-        tokio::task::spawn_blocking(move || read_cached_sync(&path, &cache, session_images))
+        tokio::task::spawn_blocking(move || read_cached_with_sync(&path, &cache, read_image_index).images.clone())
             .await
             .unwrap_or_default()
     }
 
-    /// The media type and bytes of one image listed by `session_images`. The transcript is read again
-    /// for each image rather than holding every image's bytes.
+    /// The media type and bytes of one image listed by `session_images`, read from its transcript line
+    /// alone rather than holding every image's bytes.
     pub async fn session_image(&self, cwd: &str, sid: &str, key: &str) -> Option<(String, Vec<u8>)> {
         let path = self.transcript_path(cwd, sid);
+        let cache = Arc::clone(&self.image_cache);
         let key = key.to_string();
-        tokio::task::spawn_blocking(move || {
-            let bytes = fs::read(path).ok()?;
-            session_image_bytes(&String::from_utf8_lossy(&bytes), &key)
-        })
-        .await
-        .ok()
-        .flatten()
+        tokio::task::spawn_blocking(move || session_image_sync(&path, &cache, &key))
+            .await
+            .ok()
+            .flatten()
     }
 
     /// The texts pasted into the Claude Session `sid`, oldest first, without their full text. A paste
@@ -571,6 +569,42 @@ fn read_cached_with_sync<T: Clone + Default>(
         cache.insert(path, len, mtime, value.clone());
     }
     value
+}
+
+fn read_image_index(path: &Path) -> Option<Arc<SessionImageIndex>> {
+    let file = fs::File::open(path).ok()?;
+    index_session_images(BufReader::new(file)).ok().map(Arc::new)
+}
+
+/// Reads the image's line at the offset the cached index holds. A line that turns out not to be the
+/// image's entry means the transcript was rewritten, so the index is rebuilt once and asked again.
+fn session_image_sync(
+    path: &Path,
+    cache: &Mutex<TranscriptCacheEntries<Arc<SessionImageIndex>>>,
+    key: &str,
+) -> Option<(String, Vec<u8>)> {
+    for _ in 0..2 {
+        let span = read_cached_with_sync(path, cache, read_image_index).line_of(key)?;
+        let found = read_span(path, span).map_or(LineImage::Stale, |line| image_in_line(&line, key));
+        match found {
+            LineImage::Image(media_type, bytes) => return Some((media_type, bytes)),
+            LineImage::Missing => return None,
+            LineImage::Stale => {
+                if let Ok(mut cache) = cache.lock() {
+                    cache.entries.remove(path);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn read_span(path: &Path, span: LineSpan) -> Option<Vec<u8>> {
+    let mut file = fs::File::open(path).ok()?;
+    file.seek(SeekFrom::Start(span.offset)).ok()?;
+    let mut line = vec![0; span.len];
+    file.read_exact(&mut line).ok()?;
+    Some(line)
 }
 
 /// Core of slice reading (std::fs, synchronous). When size <= max*2, read the whole
@@ -1204,6 +1238,39 @@ mod tests {
             Some(("image/png".to_string(), b"\x89PNG\r\n\x1a\n".to_vec()))
         );
         assert_eq!(adapter.session_image(CWD, SID, "u-agent:0").await, None);
+    }
+
+    const PNG_BYTES: &[u8] = b"\x89PNG\r\n\x1a\n";
+
+    fn png(bytes: Option<(String, Vec<u8>)>) -> Option<Vec<u8>> {
+        bytes.filter(|(media_type, _)| media_type == "image/png").map(|(_, b)| b)
+    }
+
+    #[tokio::test]
+    async fn a_listed_image_is_served_after_more_lines_are_appended() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = write_jsonl(tmp.path(), SID, &pasted_image_line("u1"), BASE_SEC);
+        let adapter = ClaudeProjectsAdapter::new(tmp.path().to_path_buf());
+        assert_eq!(adapter.session_images(CWD, SID).await.len(), 1);
+        append(&path, &pasted_image_line("u2"));
+        append(&path, &link_line("https://example.com/later"));
+        assert_eq!(png(adapter.session_image(CWD, SID, "u1:0").await).as_deref(), Some(PNG_BYTES));
+        assert_eq!(png(adapter.session_image(CWD, SID, "u2:0").await).as_deref(), Some(PNG_BYTES));
+    }
+
+    #[tokio::test]
+    async fn a_rewritten_transcript_is_indexed_again_instead_of_read_at_an_old_offset() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (first, second) = (pasted_image_line("u1"), pasted_image_line("u2"));
+        write_jsonl(tmp.path(), SID, &format!("{first}{second}"), BASE_SEC);
+        let adapter = ClaudeProjectsAdapter::new(tmp.path().to_path_buf());
+        assert_eq!(adapter.session_images(CWD, SID).await.len(), 2);
+        write_jsonl(tmp.path(), SID, &format!("{second}{first}"), BASE_SEC);
+        assert_eq!(png(adapter.session_image(CWD, SID, "u1:0").await).as_deref(), Some(PNG_BYTES));
+        assert_eq!(png(adapter.session_image(CWD, SID, "u2:0").await).as_deref(), Some(PNG_BYTES));
+        write_jsonl(tmp.path(), SID, &second, BASE_SEC + 1);
+        assert_eq!(adapter.session_image(CWD, SID, "u1:0").await, None);
+        assert_eq!(png(adapter.session_image(CWD, SID, "u2:0").await).as_deref(), Some(PNG_BYTES));
     }
 
     #[tokio::test]
