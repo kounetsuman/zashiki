@@ -65,7 +65,8 @@ describe("useSessionTasks", () => {
           resolve = r;
         }),
     );
-    const { result } = renderHook(() => useSessionTasks({ tasks }, "t1"));
+    const api = { tasks };
+    const { result } = renderHook(() => useSessionTasks(api, "t1"));
     expect(result.current).toBeUndefined();
     await act(async () => resolve([]));
     expect(result.current).toEqual([]);
@@ -76,7 +77,8 @@ describe("useSessionTasks", () => {
       .fn<(id: string) => Promise<SessionTask[]>>()
       .mockRejectedValueOnce(new Error("HTTP 500"))
       .mockResolvedValueOnce([]);
-    const { result } = renderHook(() => useSessionTasks({ tasks }, "t1"));
+    const api = { tasks };
+    const { result } = renderHook(() => useSessionTasks(api, "t1"));
     await act(async () => {});
     expect(result.current).toBeUndefined();
     await act(async () => {
