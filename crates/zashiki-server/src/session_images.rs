@@ -99,7 +99,7 @@ fn main_entries(jsonl: &str) -> impl Iterator<Item = Value> + '_ {
 fn main_entry(line: &str) -> Option<Value> {
     let entry = serde_json::from_str::<Value>(line).ok()?;
     let flagged = |flag: &str| entry.get(flag).and_then(Value::as_bool) == Some(true);
-    if flagged("isSidechain") || flagged("isMeta") || flagged("isCompactSummary") {
+    if flagged("isSidechain") || flagged("isCompactSummary") {
         return None;
     }
     Some(entry)
@@ -140,8 +140,10 @@ fn base_name(path: &str) -> Option<String> {
 }
 
 /// The images of a user entry in the order they are keyed: pasted ones paired with `imagePasteIds` by
-/// position, and those inside tool results.
+/// position, and those inside tool results. A meta entry contributes only its pasted images: Claude
+/// Code records an image sent with a slash command there, not in the visible prompt.
 fn image_blocks(entry: &Value) -> Vec<ImageBlock<'_>> {
+    let is_meta = entry.get("isMeta").and_then(Value::as_bool) == Some(true);
     let paste_ids: Vec<Option<u32>> = entry
         .get("imagePasteIds")
         .and_then(Value::as_array)
@@ -162,7 +164,7 @@ fn image_blocks(entry: &Value) -> Vec<ImageBlock<'_>> {
                     blocks.push(block);
                 }
             }
-            Some("tool_result") => {
+            Some("tool_result") if !is_meta => {
                 let tool_use_id = item.get("tool_use_id").and_then(Value::as_str);
                 let Some(results) = item.get("content").and_then(Value::as_array) else {
                     continue;
@@ -378,14 +380,48 @@ mod tests {
     }
 
     #[test]
-    fn subagent_meta_and_summary_entries_are_skipped() {
+    fn subagent_and_summary_entries_are_skipped() {
         let mut sidechain = pasted("u1", json!([1]), json!([image("image/png", PNG_SIGNATURE)]));
         sidechain["isSidechain"] = json!(true);
-        let mut meta = pasted("u2", json!([1]), json!([image("image/png", PNG_SIGNATURE)]));
-        meta["isMeta"] = json!(true);
         let mut compact = pasted("u3", json!([1]), json!([image("image/png", PNG_SIGNATURE)]));
         compact["isCompactSummary"] = json!(true);
-        assert!(session_images(&jsonl(&[sidechain, meta, compact])).is_empty());
+        assert!(session_images(&jsonl(&[sidechain, compact])).is_empty());
+    }
+
+    fn skill_invocation(uuid: &str, content: Value) -> Value {
+        json!({"type": "user", "isMeta": true, "uuid": uuid, "timestamp": "2026-12-18T05:11:15.021Z",
+            "message": {"role": "user", "content": content}})
+    }
+
+    #[test]
+    fn an_image_pasted_with_a_slash_command_is_listed_from_its_meta_entry() {
+        let transcript = jsonl(&[
+            json!({"type": "user", "uuid": "u1", "message": {"role": "user", "content": "/review look at this"}}),
+            skill_invocation(
+                "u2",
+                json!([
+                    image("image/png", PNG_SIGNATURE),
+                    {"type": "text", "text": "Base directory for this skill: somewhere"},
+                ]),
+            ),
+        ]);
+        let images = session_images(&transcript);
+        assert_eq!(summary(&images), vec![("u2:0", SessionImageTab::Pasted, None, "user", None)]);
+        assert_eq!(images[0].timestamp, Some(1_797_570_675_021));
+        assert_eq!(
+            session_image_bytes(&transcript, "u2:0"),
+            Some(("image/png".into(), b"\x89PNG\r\n\x1a\n".to_vec()))
+        );
+    }
+
+    #[test]
+    fn a_meta_entry_keeps_its_paste_number_when_it_has_one() {
+        let mut meta = skill_invocation("u1", json!([image("image/png", PNG_SIGNATURE)]));
+        meta["imagePasteIds"] = json!([5]);
+        assert_eq!(
+            summary(&session_images(&jsonl(&[meta]))),
+            vec![("u1:0", SessionImageTab::Pasted, Some(5), "user", None)]
+        );
     }
 
     #[test]
