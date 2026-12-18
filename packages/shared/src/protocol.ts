@@ -1129,6 +1129,42 @@ export const sessionTasksResponseSchema = z.object({
 
 export type SessionTasksResponse = z.infer<typeof sessionTasksResponseSchema>;
 
+/** One commit a Claude Session made, as its repository has it now. */
+export const sessionCommitSchema = z.object({
+  sha: z.string(),
+  shortSha: z.string(),
+  subject: z.string(),
+  /** The branch the commit was made on, when the transcript recorded it. */
+  branch: z.string().optional(),
+  /** Epoch ms of the commit's author time. */
+  timestamp: z.number(),
+  added: z.number().int().nonnegative(),
+  removed: z.number().int().nonnegative(),
+  /** Whether a remote-tracking branch already contains the commit. */
+  pushed: z.boolean(),
+});
+
+export type SessionCommit = z.infer<typeof sessionCommitSchema>;
+
+/** A pull request a Claude Session created. */
+export const sessionPullRequestSchema = z.object({
+  number: z.number().int().positive(),
+  url: z.string(),
+  title: z.string().optional(),
+});
+
+export type SessionPullRequest = z.infer<typeof sessionPullRequestSchema>;
+
+/** `GET /api/cockpit-terminals/commits?id=`: in the order the commits were made. */
+export const sessionCommitsResponseSchema = z.object({
+  commits: z.array(sessionCommitSchema),
+  pullRequest: sessionPullRequestSchema.optional(),
+});
+
+export type SessionCommitsResponse = z.infer<
+  typeof sessionCommitsResponseSchema
+>;
+
 /** Where a background task stands: running, ended (with its notice once written), or cut off with its
  * Claude Session. */
 export const backgroundTaskPhaseSchema = z.enum([
