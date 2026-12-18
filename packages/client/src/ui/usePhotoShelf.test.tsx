@@ -7,7 +7,11 @@ import {
   PHOTO_SHELF_HANDLED_KEY,
   PHOTO_SHELF_HANDLED_NAMES_KEY,
 } from "../lib/photo-shelf-handled.js";
-import { isPhotoPasteShortcut, usePhotoShelf } from "./usePhotoShelf.js";
+import {
+  isPhotoPasteShortcut,
+  photoShortcutAllowedFrom,
+  usePhotoShelf,
+} from "./usePhotoShelf.js";
 
 afterEach(cleanup);
 
@@ -355,6 +359,59 @@ describe("usePhotoShelf", () => {
     control.photos([first, old]);
     expect(hook.result.current.shown).toBe(false);
     expect(pressPasteKey().defaultPrevented).toBe(false);
+  });
+});
+
+describe("photoShortcutAllowedFrom", () => {
+  function focusable(html: string): Element {
+    document.body.innerHTML = html;
+    const el = document.querySelector("[data-focus]");
+    if (el === null) throw new Error("no focus target");
+    return el;
+  }
+
+  it("takes the key from the terminal, the bar, or no focus, but not from a field or a dialog", () => {
+    expect(photoShortcutAllowedFrom(null)).toBe(true);
+    expect(photoShortcutAllowedFrom(document.body)).toBe(true);
+    expect(
+      photoShortcutAllowedFrom(
+        focusable('<div class="xterm"><textarea data-focus></textarea></div>'),
+      ),
+    ).toBe(true);
+    expect(
+      photoShortcutAllowedFrom(focusable("<button data-focus></button>")),
+    ).toBe(true);
+    for (const html of [
+      "<input data-focus />",
+      "<textarea data-focus></textarea>",
+      "<select data-focus></select>",
+      '<div contenteditable="true" data-focus></div>',
+      '<div role="dialog"><button data-focus></button></div>',
+      "<dialog open><button data-focus></button></dialog>",
+    ])
+      expect(photoShortcutAllowedFrom(focusable(html)), html).toBe(false);
+    document.body.innerHTML = "";
+  });
+
+  it("leaves Cmd+Shift+V to a focused text field instead of opening the bar", () => {
+    const { control, hook } = setup({ "~/Downloads": 300 });
+    control.photos([second, first, old]);
+    const input = document.createElement("input");
+    document.body.append(input);
+    input.focus();
+    const e = new KeyboardEvent("keydown", {
+      key: "V",
+      metaKey: true,
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      input.dispatchEvent(e);
+    });
+    expect(e.defaultPrevented).toBe(false);
+    expect(hook.result.current.shown).toBe(false);
+    input.remove();
   });
 });
 

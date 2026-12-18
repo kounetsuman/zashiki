@@ -69,6 +69,20 @@ export function isPhotoPasteShortcut(
 }
 
 /**
+ * Whether Cmd+Shift+V may open or paste the bar with keyboard focus on `focused`: not while typing in
+ * a field (other than the terminal's own input) or working in a dialog.
+ */
+export function photoShortcutAllowedFrom(focused: Element | null): boolean {
+  if (focused === null || focused === focused.ownerDocument.body) return true;
+  if (focused.closest('dialog, [role="dialog"], [aria-modal="true"]') !== null)
+    return false;
+  if (focused.closest(".xterm") !== null) return true;
+  return !focused.matches(
+    'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [contenteditable]:not([contenteditable="false"]) *',
+  );
+}
+
+/**
  * The bar above the prompt that offers the images that arrived last in the watched folder. It shows
  * while an image arrived after the latest one handled (pasted or ignored); that mark is kept per
  * folder in localStorage, and a folder seen for the first time takes its latest arrival as handled.
@@ -259,7 +273,12 @@ export function usePhotoShelf({
   useEffect(() => {
     if (!canShow) return;
     const onKeyDown = (e: KeyboardEvent): void => {
-      if (e.type !== "keydown" || !isPhotoPasteShortcut(e)) return;
+      if (
+        e.type !== "keydown" ||
+        !isPhotoPasteShortcut(e) ||
+        !photoShortcutAllowedFrom(document.activeElement)
+      )
+        return;
       const key = keyRef.current;
       if (!key.shown && (e.repeat || !key.open())) return;
       e.preventDefault();
