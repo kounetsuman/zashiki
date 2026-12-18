@@ -13,15 +13,16 @@ export interface FooterPopoverProps<T extends string> {
   icon: string;
   title: string;
   closeLabel: string;
-  tabs: readonly FooterPopoverTab<T>[];
-  tab: T;
-  onTab(tab: T): void;
+  /** Without tabs the popover shows only its title and contents. */
+  tabs?: readonly FooterPopoverTab<T>[];
+  tab?: T;
+  onTab?(tab: T): void;
   onClose(): void;
   children: ReactNode;
 }
 
 /**
- * A tabbed popover over the session footer, laid over the terminal without taking it over: no
+ * A popover over the session footer, tabbed or not, laid over the terminal without taking it over: no
  * backdrop, no focus trap, and Escape closes it only while focus is inside. It takes focus when it
  * opens and when clicked, because the macOS WebView does not focus a button that is clicked.
  */
@@ -79,21 +80,25 @@ export function FooterPopover<T extends string>({
         </button>
       </header>
 
-      <div className="fp-tabs" role="tablist">
-        {tabs.map((each) => (
-          <button
-            key={each.id}
-            type="button"
-            role="tab"
-            className="fp-tab"
-            aria-selected={each.id === tab}
-            onClick={() => onTab(each.id)}
-          >
-            {each.label}
-            <span className="fp-count">{each.count}</span>
-          </button>
-        ))}
-      </div>
+      {tabs === undefined ? (
+        <div className="fp-divider" />
+      ) : (
+        <div className="fp-tabs" role="tablist">
+          {tabs.map((each) => (
+            <button
+              key={each.id}
+              type="button"
+              role="tab"
+              className="fp-tab"
+              aria-selected={each.id === tab}
+              onClick={() => onTab?.(each.id)}
+            >
+              {each.label}
+              <span className="fp-count">{each.count}</span>
+            </button>
+          ))}
+        </div>
+      )}
 
       {children}
     </section>
