@@ -18,6 +18,7 @@
     "allow-close-popout",
     "allow-list-popouts",
     "allow-take-opened-files",
-    "allow-read-picked-media"
+    "allow-read-picked-media",
+    "allow-dropped-file-paths"
   ]
 }

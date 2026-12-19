@@ -53,6 +53,7 @@ function setup(
   );
   const api: PhotosApi = {
     thumbnailUrl: (name) => `thumb:${name}`,
+    prepareDropped: vi.fn(async () => ({ paths: [], skipped: 0 })),
     prepare: vi.fn(async (names: readonly string[]) =>
       names.map((n) =>
         n.endsWith(".HEIC") ? "/tmp/zk/IMG_1.jpg" : `/Users/me/Downloads/${n}`,

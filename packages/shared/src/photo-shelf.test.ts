@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   clearPhotoSelection,
+  droppedFilePaths,
   EMPTY_PHOTO_SHELF_SELECTION,
   escapePastedPath,
   handledPhotoNames,
@@ -173,5 +174,39 @@ describe("photo paste input", () => {
     expect(photoPasteInput(["/a b/c.jpg"])).toBe(
       "\x1b[200~/a\\ b/c.jpg\x1b[201~",
     );
+  });
+});
+
+describe("droppedFilePaths", () => {
+  const dragged = ["/in/IMG 2.HEIC", "/in/IMG_1.heic", "/docs/spec.pdf"];
+
+  it("keeps the dragged order when the names match the drop in any order", () => {
+    expect(
+      droppedFilePaths(["spec.pdf", "IMG_1.heic", "IMG 2.HEIC"], dragged),
+    ).toEqual(dragged);
+  });
+
+  it("builds one paste of every dropped file, spaces escaped, without Enter", () => {
+    const paths = droppedFilePaths(
+      ["IMG 2.HEIC", "IMG_1.heic", "spec.pdf"],
+      dragged,
+    );
+    expect(
+      photoPasteInput((paths ?? []).map((p) => p.replace(/\.heic$/i, ".jpg"))),
+    ).toBe("\x1b[200~/in/IMG\\ 2.jpg /in/IMG_1.jpg /docs/spec.pdf\x1b[201~");
+  });
+
+  it("matches names however their accents are composed", () => {
+    const decomposed = "ファイル".normalize("NFD");
+    expect(
+      droppedFilePaths(["ファイル.pdf"], [`/in/${decomposed}.pdf`]),
+    ).toEqual([`/in/${decomposed}.pdf`]);
+  });
+
+  it("refuses paths that belong to another drag", () => {
+    expect(droppedFilePaths(["a.pdf"], [])).toBeNull();
+    expect(droppedFilePaths(["a.pdf"], ["/in/b.pdf"])).toBeNull();
+    expect(droppedFilePaths(["a.pdf"], ["/in/a.pdf", "/in/b.pdf"])).toBeNull();
+    expect(droppedFilePaths([], [])).toBeNull();
   });
 });

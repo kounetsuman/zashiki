@@ -18,6 +18,11 @@ The main area shows the terminal (Claude's output) and conversation header for t
 - **Ignore** hides the bar. It comes back when another image arrives. The bar appears only in the main window, not in a popped-out one.
 - To paste images that were already there, press `Cmd+Shift+V` while the bar is hidden. It opens with the same 10 images and none selected; click them in the order to paste, then press **Paste** or `Cmd+Shift+V`. When the folder has no images, nothing opens.
 
+## Dropping files on the terminal
+
+- Drop files from Finder on the terminal to put all of them into the prompt in the order you dragged them, the way other terminals type a dropped file's path. Claude Code shows an image as `[Image #1]`. A HEIC photo is converted to a JPEG copy in a temporary folder first; any other file (a PDF, for example) is put in by its own path. Folders and packages (such as an `.app`) are left out, with a notice saying how many. Nothing is sent: press Enter yourself.
+- This works in the desktop app, for the terminal shown in the main window. Files dropped anywhere else open in the Viewer, as do items that have no file of their own on the Mac yet (a photo dragged from Photos or a Mail attachment, for example).
+
 ## Session footer
 
 - The footer under the terminal shows the model, tokens, and elapsed time of the session.

@@ -19,6 +19,14 @@ export const photosPrepareResponseSchema = z.object({
   paths: z.array(z.string()),
 });
 
+/** The paths to paste for a drop on a terminal, and how many dropped items were not files. */
+export const photosPrepareDroppedResponseSchema = z.object({
+  paths: z.array(z.string()),
+  skipped: z.number(),
+});
+
+export type PreparedDrop = z.infer<typeof photosPrepareDroppedResponseSchema>;
+
 /**
  * What the bar shows: `selected` holds names in paste order; `offered` holds the new names already
  * put into the selection once, so one the user deselected stays deselected as the listing refreshes.
@@ -146,4 +154,26 @@ function hasControlChar(path: string): boolean {
 export function photoPasteInput(paths: readonly string[]): string | null {
   if (paths.some(hasControlChar)) return null;
   return `\x1b[200~${paths.map(escapePastedPath).join(" ")}\x1b[201~`;
+}
+
+function baseName(path: string): string {
+  return (path.split("/").pop() ?? "").normalize("NFC");
+}
+
+/**
+ * The paths of a drop, in the order they were dragged: the paths last dragged on the Mac, when their
+ * file names are exactly the dropped files' names. Null when they differ, since then the paths belong
+ * to another drag.
+ */
+export function droppedFilePaths(
+  droppedNames: readonly string[],
+  draggedPaths: readonly string[],
+): string[] | null {
+  if (droppedNames.length === 0) return null;
+  const dropped = droppedNames.map((n) => n.normalize("NFC")).sort();
+  const dragged = draggedPaths.map(baseName).sort();
+  const same =
+    dropped.length === dragged.length &&
+    dropped.every((name, i) => name === dragged[i]);
+  return same ? [...draggedPaths] : null;
 }

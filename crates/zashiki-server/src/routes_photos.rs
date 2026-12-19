@@ -1,5 +1,6 @@
-//! `/api/photos/*`: thumbnails of the photo shelf's images and the paths to paste for the chosen ones.
-//! Both take only a plain file name that is in the watched folder's current listing.
+//! `/api/photos/*`: thumbnails of the photo shelf's images and the paths to paste for the chosen ones,
+//! which take only a plain file name in the watched folder's current listing, and the paths to paste
+//! for files dropped on a terminal, which take only absolute paths to existing regular files.
 
 use std::path::{Path, PathBuf};
 
@@ -23,6 +24,17 @@ pub(crate) struct ThumbnailQuery {
 #[derive(Deserialize)]
 pub(crate) struct PrepareBody {
     names: Vec<String>,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct PrepareDroppedBody {
+    paths: Vec<String>,
+}
+
+#[derive(Serialize)]
+struct PrepareDroppedResponse {
+    paths: Vec<String>,
+    skipped: usize,
 }
 
 #[derive(Serialize)]
@@ -87,23 +99,62 @@ pub(crate) async fn photos_prepare(
     }
 }
 
-async fn prepare_response(dir: &Path, body: &[u8], temp: &Path) -> Response {
-    let Ok(req) = serde_json::from_slice::<PrepareBody>(body) else {
-        return json_error_with_code(StatusCode::BAD_REQUEST, "invalid request body", "invalid_body");
-    };
-    match photo_shelf::prepare(dir, &req.names, temp).await {
-        Ok(paths) => Json(PrepareResponse {
-            paths: paths.iter().map(|p| p.to_string_lossy().into_owned()).collect(),
-        })
-        .into_response(),
-        Err(PrepareError::NotListed(_)) => {
+fn invalid_body() -> Response {
+    json_error_with_code(StatusCode::BAD_REQUEST, "invalid request body", "invalid_body")
+}
+
+fn path_strings(paths: &[PathBuf]) -> Vec<String> {
+    paths.iter().map(|p| p.to_string_lossy().into_owned()).collect()
+}
+
+fn paths_response(prepared: Result<Vec<PathBuf>, PrepareError>) -> Response {
+    match prepared {
+        Ok(paths) => Json(PrepareResponse { paths: path_strings(&paths) }).into_response(),
+        Err(e) => prepare_error_response(e),
+    }
+}
+
+fn prepare_error_response(error: PrepareError) -> Response {
+    match error {
+        PrepareError::NotListed(_) => {
             json_error_with_code(StatusCode::NOT_FOUND, "no such photo", "not_listed")
         }
-        Err(PrepareError::ConversionFailed(_)) => json_error_with_code(
+        PrepareError::InvalidPath(_) => {
+            json_error_with_code(StatusCode::BAD_REQUEST, "invalid path", "invalid_path")
+        }
+        PrepareError::ConversionFailed(_) => json_error_with_code(
             StatusCode::INTERNAL_SERVER_ERROR,
             "could not convert the photo",
             "conversion_failed",
         ),
+    }
+}
+
+async fn prepare_response(dir: &Path, body: &[u8], temp: &Path) -> Response {
+    let Ok(req) = serde_json::from_slice::<PrepareBody>(body) else {
+        return invalid_body();
+    };
+    paths_response(photo_shelf::prepare(dir, &req.names, temp).await)
+}
+
+/// `POST /api/photos/prepare-dropped` `{paths}`: `{paths, skipped}`, the paths to paste for items dropped
+/// on a terminal in the same order (HEIC/HEIF converted to JPEG in zashiki's temporary folder, other
+/// files unchanged) and how many were left out for not being regular files.
+pub(crate) async fn photos_prepare_dropped(body: axum::body::Bytes) -> Response {
+    prepare_dropped_response(&body, &photo_shelf::temp_folder()).await
+}
+
+async fn prepare_dropped_response(body: &[u8], temp: &Path) -> Response {
+    let Ok(req) = serde_json::from_slice::<PrepareDroppedBody>(body) else {
+        return invalid_body();
+    };
+    match photo_shelf::prepare_dropped(&req.paths, temp).await {
+        Ok(dropped) => Json(PrepareDroppedResponse {
+            paths: path_strings(&dropped.paths),
+            skipped: dropped.skipped,
+        })
+        .into_response(),
+        Err(e) => prepare_error_response(e),
     }
 }
 
@@ -152,6 +203,27 @@ mod tests {
             assert_eq!(status, StatusCode::NOT_FOUND, "{name}");
         }
         let (status, _) = body_of(prepare_response(dir.path(), b"{", temp.path()).await).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn prepare_dropped_returns_the_paths_and_skipped_count_or_refuses_a_bad_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.pdf"), b"x").unwrap();
+        let pdf = dir.path().join("a.pdf").to_string_lossy().into_owned();
+        let folder = dir.path().to_string_lossy().into_owned();
+        let body = serde_json::json!({ "paths": [folder, pdf] }).to_string();
+        let (status, text) = body_of(prepare_dropped_response(body.as_bytes(), temp.path()).await).await;
+        assert_eq!(status, StatusCode::OK);
+        let json: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(json, serde_json::json!({ "paths": [pdf], "skipped": 1 }));
+
+        let body = serde_json::json!({ "paths": [pdf, "a.pdf"] }).to_string();
+        let (status, text) = body_of(prepare_dropped_response(body.as_bytes(), temp.path()).await).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(text.contains("invalid_path"), "{text}");
+        let (status, _) = body_of(prepare_dropped_response(b"{", temp.path()).await).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
     }
 }
