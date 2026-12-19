@@ -113,6 +113,18 @@ describe("photo shelf selection", () => {
     expect(sel.selected).toEqual(["a.png", "c.HEIC"]);
   });
 
+  it("clearing keeps a new image that is not handled yet selected", () => {
+    const shown = reconcilePhotoSelection(
+      EMPTY_PHOTO_SHELF_SELECTION,
+      listing,
+      100,
+    );
+    const clicked = togglePhotoSelection(shown, "a.png");
+    expect(clearPhotoSelection(clicked, ["c.HEIC"]).selected).toEqual([
+      "c.HEIC",
+    ]);
+  });
+
   it("keeps a deselected new image deselected when the listing refreshes", () => {
     let sel = reconcilePhotoSelection(
       EMPTY_PHOTO_SHELF_SELECTION,

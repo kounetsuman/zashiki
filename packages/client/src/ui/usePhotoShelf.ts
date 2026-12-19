@@ -173,13 +173,14 @@ export function usePhotoShelf({
     );
   }, [photos, handled, handledNames]);
 
-  const arrivedCount = useMemo(
+  const arrivedNames = useMemo(
     () =>
       handled === undefined
-        ? 0
-        : newPhotos(photos, handled, handledNames).length,
+        ? []
+        : newPhotos(photos, handled, handledNames).map((p) => p.name),
     [photos, handled, handledNames],
   );
+  const arrivedCount = arrivedNames.length;
   const canShow = target !== null && api !== undefined;
   const shown = canShow && (arrivedCount > 0 || (opened && photos.length > 0));
   const targetRef = useRef(target);
@@ -187,10 +188,12 @@ export function usePhotoShelf({
 
   /** Counts closes, so a paste that finishes after its bar closed does not mark the next bar failed. */
   const closes = useRef(0);
+  const arrivedRef = useRef(arrivedNames);
+  arrivedRef.current = arrivedNames;
   const closeOpened = useCallback((): void => {
     closes.current += 1;
     setOpened(false);
-    setSelection(clearPhotoSelection);
+    setSelection((prev) => clearPhotoSelection(prev, arrivedRef.current));
     setFailed(false);
   }, []);
 
@@ -262,7 +265,7 @@ export function usePhotoShelf({
   /** False when there is nothing to show, so the key is left to the terminal. */
   const open = useCallback((): boolean => {
     if (photos.length === 0) return false;
-    setSelection(clearPhotoSelection);
+    setSelection((prev) => clearPhotoSelection(prev));
     setFailed(false);
     setOpened(true);
     return true;
