@@ -608,6 +608,10 @@ export function App({
     activeSess,
     sessionCommitsOpen,
   );
+  const shownTerminalAttached = useCallback(
+    (): boolean => session.getStatus() === "attached",
+    [session],
+  );
   const writeToShownTerminal = useCallback(
     (data: string): boolean => {
       if (session.getStatus() !== "attached") return false;
@@ -920,6 +924,7 @@ export function App({
     api: photosApi,
     target: pasteTarget,
     draggedPaths,
+    attached: shownTerminalAttached,
     write: writeToShownTerminal,
     openInViewer: fileDrop.openFiles,
     onPasted: focusSelectedTerminal,

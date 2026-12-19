@@ -50,6 +50,7 @@ function setup(over: Partial<TerminalFileDropOptions> = {}) {
     api,
     target: "t1",
     draggedPaths: vi.fn(async () => dragged),
+    attached: vi.fn(() => true),
     write: vi.fn(() => true),
     openInViewer: vi.fn(),
     onPasted: vi.fn(),
@@ -91,6 +92,17 @@ describe("useTerminalFileDrop", () => {
       expect(options.write).not.toHaveBeenCalled();
       cleanup();
     }
+  });
+
+  it("leaves the drop to the window when the shown terminal is not attached", () => {
+    const { options, onWindowDrop, drop } = setup({
+      attached: vi.fn(() => false),
+    });
+    drop(["spec.pdf"]);
+    expect(onWindowDrop).toHaveBeenCalledTimes(1);
+    expect(options.draggedPaths).not.toHaveBeenCalled();
+    expect(options.write).not.toHaveBeenCalled();
+    expect(options.onFailed).not.toHaveBeenCalled();
   });
 
   it("leaves a drag without files (such as a tab) to the window", () => {

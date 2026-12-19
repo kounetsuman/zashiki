@@ -10,6 +10,8 @@ export interface TerminalFileDropOptions {
   target: string | null;
   /** The paths of the files last dragged on the Mac; undefined where they cannot be had (a browser). */
   draggedPaths: (() => Promise<string[]>) | undefined;
+  /** Whether the shown Cockpit Terminal is attached, so a write can reach it. */
+  attached(): boolean;
   /** Writes into the shown Cockpit Terminal the way keystrokes are sent; false when it is not attached. */
   write(data: string): boolean;
   /** Opens the files in the Viewer, as a drop elsewhere in the window does. */
@@ -30,6 +32,7 @@ export function useTerminalFileDrop({
   api,
   target,
   draggedPaths,
+  attached,
   write,
   openInViewer,
   onPasted,
@@ -41,7 +44,12 @@ export function useTerminalFileDrop({
 
   return useCallback(
     (e: DragEvent): void => {
-      if (api === undefined || target === null || draggedPaths === undefined)
+      if (
+        api === undefined ||
+        target === null ||
+        draggedPaths === undefined ||
+        !attached()
+      )
         return;
       const files = droppedFiles(e.dataTransfer);
       if (files.length === 0) return;
@@ -69,6 +77,7 @@ export function useTerminalFileDrop({
       api,
       target,
       draggedPaths,
+      attached,
       write,
       openInViewer,
       onPasted,
