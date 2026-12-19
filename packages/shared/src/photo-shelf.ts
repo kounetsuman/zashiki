@@ -97,6 +97,20 @@ export function reconcilePhotoSelection(
   };
 }
 
+/**
+ * Clears what was clicked, while the names offered before stay offered. `keep` names the images that
+ * arrived and are not handled yet, which stay selected as their bar offered them.
+ */
+export function clearPhotoSelection(
+  prev: PhotoShelfSelection,
+  keep: readonly string[] = [],
+): PhotoShelfSelection {
+  return {
+    selected: prev.selected.filter((name) => keep.includes(name)),
+    offered: prev.offered,
+  };
+}
+
 export function togglePhotoSelection(
   prev: PhotoShelfSelection,
   name: string,

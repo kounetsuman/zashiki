@@ -17,6 +17,7 @@ function shelf(over: Partial<PhotoShelfModel> = {}): PhotoShelfModel {
     ],
     arrivedCount: 1,
     selection: { selected: ["b.HEIC"], offered: ["b.HEIC"] },
+    opened: false,
     pasting: false,
     failed: false,
     toggle: vi.fn(),
@@ -59,5 +60,15 @@ describe("PhotoShelf", () => {
       (screen.getByRole("button", { name: /0枚貼り付け/ }) as HTMLButtonElement)
         .disabled,
     ).toBe(true);
+  });
+
+  it("titles a bar opened by hand without new arrivals as recent photos", () => {
+    render(
+      <PhotoShelf
+        shelf={shelf({ arrivedCount: 0, opened: true })}
+        thumbnailUrl={(n) => n}
+      />,
+    );
+    expect(screen.getByText("最近の写真")).toBeTruthy();
   });
 });

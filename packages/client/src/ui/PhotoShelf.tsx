@@ -18,7 +18,9 @@ export function PhotoShelf({
       <div className="photo-shelf-head">
         <div className="photo-shelf-titles">
           <p className="photo-shelf-title">
-            {t("photoShelf.title", { count: shelf.arrivedCount })}
+            {shelf.arrivedCount > 0
+              ? t("photoShelf.title", { count: shelf.arrivedCount })
+              : t("photoShelf.recentTitle")}
           </p>
           <p className="photo-shelf-sub">
             {shelf.failed

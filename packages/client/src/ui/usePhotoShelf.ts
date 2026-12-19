@@ -1,4 +1,5 @@
 import {
+  clearPhotoSelection,
   EMPTY_PHOTO_SHELF_SELECTION,
   handledPhotoNames,
   newestPhotoArrival,
@@ -30,6 +31,8 @@ export interface PhotoShelf {
   /** How many images arrived since the last Paste or Ignore. */
   arrivedCount: number;
   selection: PhotoShelfSelection;
+  /** Whether Cmd+Shift+V opened the bar by hand (it stays until Paste or Ignore). */
+  opened: boolean;
   pasting: boolean;
   failed: boolean;
   toggle(name: string): void;
@@ -48,7 +51,7 @@ export interface PhotoShelfOptions {
   onPasted?(): void;
 }
 
-/** Cmd+Shift+V, the bar's paste key. */
+/** Cmd+Shift+V: opens the bar while it is hidden and pastes while it is shown. */
 export function isPhotoPasteShortcut(
   e: Pick<
     KeyboardEvent,
@@ -66,9 +69,24 @@ export function isPhotoPasteShortcut(
 }
 
 /**
+ * Whether Cmd+Shift+V may open or paste the bar with keyboard focus on `focused`: not while typing in
+ * a field (other than the terminal's own input) or working in a dialog.
+ */
+export function photoShortcutAllowedFrom(focused: Element | null): boolean {
+  if (focused === null || focused === focused.ownerDocument.body) return true;
+  if (focused.closest('dialog, [role="dialog"], [aria-modal="true"]') !== null)
+    return false;
+  if (focused.closest(".xterm") !== null) return true;
+  return !focused.matches(
+    'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [contenteditable]:not([contenteditable="false"]) *',
+  );
+}
+
+/**
  * The bar above the prompt that offers the images that arrived last in the watched folder. It shows
  * while an image arrived after the latest one handled (pasted or ignored); that mark is kept per
  * folder in localStorage, and a folder seen for the first time takes its latest arrival as handled.
+ * Cmd+Shift+V also opens it by hand with nothing selected, for images that were already there.
  */
 export function usePhotoShelf({
   control,
@@ -93,6 +111,7 @@ export function usePhotoShelf({
   );
   const [pasting, setPasting] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [opened, setOpened] = useState(false);
 
   useEffect(
     () =>
@@ -154,23 +173,46 @@ export function usePhotoShelf({
     );
   }, [photos, handled, handledNames]);
 
-  const arrivedCount = useMemo(
+  const arrivedNames = useMemo(
     () =>
       handled === undefined
-        ? 0
-        : newPhotos(photos, handled, handledNames).length,
+        ? []
+        : newPhotos(photos, handled, handledNames).map((p) => p.name),
     [photos, handled, handledNames],
   );
-  const shown = target !== null && api !== undefined && arrivedCount > 0;
+  const arrivedCount = arrivedNames.length;
+  const canShow = target !== null && api !== undefined;
+  const shown = canShow && (arrivedCount > 0 || (opened && photos.length > 0));
   const targetRef = useRef(target);
   targetRef.current = target;
+
+  /** Counts closes, so a paste that finishes after its bar closed does not mark the next bar failed. */
+  const closes = useRef(0);
+  const arrivedRef = useRef(arrivedNames);
+  arrivedRef.current = arrivedNames;
+  const closeOpened = useCallback((): void => {
+    closes.current += 1;
+    setOpened(false);
+    setSelection((prev) => clearPhotoSelection(prev, arrivedRef.current));
+    setFailed(false);
+  }, []);
+
+  const shownFor = useRef({ target, folder });
+  useEffect(() => {
+    const before = shownFor.current;
+    shownFor.current = { target, folder };
+    const moved = before.target !== target || before.folder !== folder;
+    if (opened && (moved || photos.length === 0)) closeOpened();
+  }, [target, folder, photos, opened, closeOpened]);
 
   const markHandled = useCallback(
     (forFolder: string, arrivedMs: number, names: string[]): void => {
       setHandled(forFolder, arrivedMs);
       setNames(forFolder, names);
+      closes.current += 1;
       setSelection(EMPTY_PHOTO_SHELF_SELECTION);
       setFailed(false);
+      setOpened(false);
     },
     [setHandled, setNames],
   );
@@ -189,6 +231,7 @@ export function usePhotoShelf({
     const names = handledPhotoNames(photos, handledNames);
     const forFolder = folder;
     const pasteInto = target;
+    const closesAtStart = closes.current;
     setPasting(true);
     setFailed(false);
     api
@@ -201,7 +244,9 @@ export function usePhotoShelf({
         markHandled(forFolder, mark, names);
         onPasted?.();
       })
-      .catch(() => setFailed(true))
+      .catch(() => {
+        if (closes.current === closesAtStart) setFailed(true);
+      })
       .finally(() => setPasting(false));
   }, [
     api,
@@ -217,20 +262,36 @@ export function usePhotoShelf({
     onPasted,
   ]);
 
-  const pasteRef = useRef(paste);
-  pasteRef.current = paste;
+  /** False when there is nothing to show, so the key is left to the terminal. */
+  const open = useCallback((): boolean => {
+    if (photos.length === 0) return false;
+    setSelection((prev) => clearPhotoSelection(prev));
+    setFailed(false);
+    setOpened(true);
+    return true;
+  }, [photos]);
+
+  const keyRef = useRef({ shown, paste, open });
+  keyRef.current = { shown, paste, open };
   useEffect(() => {
-    if (!shown) return;
+    if (!canShow) return;
     const onKeyDown = (e: KeyboardEvent): void => {
-      if (e.type !== "keydown" || !isPhotoPasteShortcut(e)) return;
+      if (
+        e.type !== "keydown" ||
+        !isPhotoPasteShortcut(e) ||
+        !photoShortcutAllowedFrom(document.activeElement)
+      )
+        return;
+      const key = keyRef.current;
+      if (!key.shown && (e.repeat || !key.open())) return;
       e.preventDefault();
       e.stopPropagation();
-      if (!e.repeat) pasteRef.current();
+      if (key.shown && !e.repeat) key.paste();
     };
     window.addEventListener("keydown", onKeyDown, { capture: true });
     return () =>
       window.removeEventListener("keydown", onKeyDown, { capture: true });
-  }, [shown]);
+  }, [canShow]);
 
   const toggle = useCallback((name: string): void => {
     setSelection((prev) => togglePhotoSelection(prev, name));
@@ -242,6 +303,7 @@ export function usePhotoShelf({
     photos,
     arrivedCount,
     selection,
+    opened,
     pasting,
     failed,
     toggle,

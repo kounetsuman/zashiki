@@ -16,6 +16,7 @@ The main area shows the terminal (Claude's output) and conversation header for t
 - The bar shows the 10 images that arrived last, latest first, ordered by when they arrived on the Mac rather than when they were taken (AirDrop keeps the time a photo was taken). The ones that arrived since you last pressed **Paste** or **Ignore** start selected and numbered in paste order. Click a thumbnail to select or deselect it; a newly selected one is pasted last.
 - **Paste** (or `Cmd+Shift+V` while the bar is shown) puts the selected images into the prompt in that order, so Claude Code shows `[Image #1] [Image #2] …`. A HEIC photo is converted to a JPEG copy in a temporary folder first; the original stays where it is. Nothing is sent: press Enter yourself.
 - **Ignore** hides the bar. It comes back when another image arrives. The bar appears only in the main window, not in a popped-out one.
+- To paste images that were already there, press `Cmd+Shift+V` while the bar is hidden. It opens with the same 10 images and none selected; click them in the order to paste, then press **Paste** or `Cmd+Shift+V`. When the folder has no images, nothing opens.
 
 ## Session footer
 
