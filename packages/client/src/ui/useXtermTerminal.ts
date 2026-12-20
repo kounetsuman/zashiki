@@ -29,12 +29,14 @@ import {
   dropCompositionEndWithoutStart,
   emptyTextareaAfterSend,
 } from "../lib/ime-leftover.js";
+import { OutputStallWatch } from "../lib/output-stall.js";
 import { wheelsPastTop } from "../lib/past-screen.js";
 import {
   isValidSize,
   shouldSendResize,
   type TerminalSize,
 } from "../lib/terminal-fit.js";
+import { unparsedWrites } from "../lib/terminal-flush.js";
 import { joinedSelectionOf } from "../lib/terminal-hard-wrap.js";
 import {
   copyTextOfSelection,
@@ -247,8 +249,28 @@ export function useXtermTerminal({
         });
       },
     });
+    let unwrittenChars = 0;
+    const stallWatch = new OutputStallWatch({
+      isHidden: () => document.hidden,
+      stalled: (waitedMs) => {
+        const shown = shownCockpitTerminalId.current;
+        if (shown === null) return;
+        const xtermUnparsed = unparsedWrites(term);
+        clientLog.report({
+          kind: "output_not_written",
+          cockpitTerminalId: shown,
+          waitedMs,
+          unwrittenChars,
+          ...writeOutput.queue(),
+          ...(xtermUnparsed === undefined ? {} : { xtermUnparsed }),
+          replaying: replaysInFlight.current > 0,
+        });
+      },
+    });
     const onVisibilityChange = (): void => {
-      if (!document.hidden) blankWatch.seen();
+      if (document.hidden) return;
+      blankWatch.seen();
+      stallWatch.seen();
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
     const offOpening = session.onOpening?.({
@@ -585,7 +607,10 @@ export function useXtermTerminal({
         replaysInFlight.current += 1;
         forgetFoundLine();
       },
-      { pullBack: (run) => openLog.pullBack(run) },
+      {
+        pullBack: (run) => openLog.pullBack(run),
+        progressed: () => stallWatch.progressed(unwrittenChars > 0),
+      },
     );
     const offData = session.onData((chunk) => {
       const replayStarts = chunk.includes(RESTORE_START);
@@ -604,7 +629,11 @@ export function useXtermTerminal({
         switchPreview.replayStarted();
       }
       const rebuilt = clearsScrollback(chunk);
+      unwrittenChars += chunk.length;
+      stallWatch.expect();
       writeOutput.write(chunk, () => {
+        unwrittenChars -= chunk.length;
+        stallWatch.progressed(unwrittenChars > 0);
         session.notifyWritten(chunk.length);
         typingLog.written();
         if (redraw === "awaited") settleRedraw();
@@ -682,6 +711,7 @@ export function useXtermTerminal({
       typingLog.dispose();
       openLogRef.current = null;
       blankWatch.dispose();
+      stallWatch.dispose();
       document.removeEventListener("visibilitychange", onVisibilityChange);
       offResults.dispose();
       detachPastePreview();

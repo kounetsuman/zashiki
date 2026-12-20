@@ -206,6 +206,16 @@ function once(fn: () => void): () => void {
 export interface ReplayObserver {
   /** Runs `run`, which takes rows a repaint repeats out of the scrollback. */
   pullBack?(run: () => void): void;
+  /** A write came back from xterm, or a step waiting on the writes before it ran. */
+  progressed?(): void;
+}
+
+/** What a writer holds that is not yet written. */
+export interface WriterQueue {
+  /** Steps not yet handed to xterm, the one waiting on the writes before it included. */
+  queuedSteps: number;
+  /** Writes handed to xterm whose callback has not come back. */
+  xtermWrites: number;
 }
 
 /**
@@ -248,7 +258,11 @@ export function createReplayWriter(
   onCurrentScreen: (screen: CurrentScreenMarker) => void = () => undefined,
   onReplayStart: () => void = () => undefined,
   observer: ReplayObserver = {},
-): { write(chunk: string, done: () => void): void; dispose(): void } {
+): {
+  write(chunk: string, done: () => void): void;
+  queue(): WriterQueue;
+  dispose(): void;
+} {
   const split = createReplayMarkerSplitter();
   const pending: Step[] = [];
   let unwritten = 0;
@@ -367,6 +381,7 @@ export function createReplayWriter(
     const settle = (): void => {
       if (disposed) return;
       runAll(
+        () => observer.progressed?.(),
         () => barrier.run?.(),
         () => barrier.done?.(),
         () => {
@@ -407,6 +422,7 @@ export function createReplayWriter(
             if (!flushing) sliceStart = performance.now();
             callbacksRunning++;
             runAll(
+              () => observer.progressed?.(),
               () => step.done?.(),
               () => unwritten === 0 && waiting && release(waiting),
             );
@@ -454,6 +470,10 @@ export function createReplayWriter(
       }
       enqueue(steps, done);
     },
+    queue: () => ({
+      queuedSteps: pending.length + (waiting ? 1 : 0),
+      xtermWrites: unwritten,
+    }),
     dispose() {
       disposed = true;
       stopHeldTimer();

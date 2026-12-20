@@ -1281,6 +1281,37 @@ describe("log.report", () => {
     expect(accepts(open)).toBe(true);
   });
 
+  it("takes output that did not arrive or was not written", () => {
+    expect(
+      accepts({
+        kind: "output_not_received",
+        cockpitTerminalId: "@1",
+        after: "switch",
+        waitedMs: 10_000,
+      }),
+    ).toBe(true);
+    expect(
+      accepts({
+        kind: "output_not_written",
+        cockpitTerminalId: "@1",
+        waitedMs: 10_000,
+        unwrittenChars: 20_000,
+        queuedSteps: 3,
+        xtermWrites: 1,
+        xtermUnparsed: 0,
+        replaying: true,
+      }),
+    ).toBe(true);
+    expect(
+      accepts({
+        kind: "output_not_received",
+        cockpitTerminalId: "@1",
+        after: "some text",
+        waitedMs: 1,
+      }),
+    ).toBe(false);
+  });
+
   const start = {
     kind: "operation",
     op: "terminal.start",
