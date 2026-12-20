@@ -26,6 +26,7 @@ import { attachFocusLog } from "./lib/focus-log.js";
 import { isImeInputLogEnabled, readLocalStorage } from "./lib/ime-input-log.js";
 import {
   createTauriPopOutApi,
+  type PopOutCloseReason,
   popOutCockpitTerminalId,
   popOutSupported,
   popOutUrl,
@@ -112,10 +113,10 @@ if (token === null) {
   const cockpitTerminalsApi = createCockpitTerminalsApi(base, token);
   const photosApi = createPhotosApi(base, token);
   if (popOutOf !== null) terminalSession.select(popOutOf);
-  const returnToMain = (): void => {
+  const returnToMain = (reason: PopOutCloseReason): void => {
     if (popOutOf === null) return;
     if (popOut === undefined) window.close();
-    else void popOut.close(popOutOf).catch(() => window.close());
+    else void popOut.close(popOutOf, reason).catch(() => window.close());
   };
   root.render(
     <StrictMode>

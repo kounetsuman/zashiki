@@ -13,6 +13,7 @@ import {
   loadConversationTitles,
   resolveTitle,
 } from "../lib/conversation-title.js";
+import type { PopOutCloseReason } from "../lib/pop-out.js";
 import { announceWindowFocus } from "../lib/viewed-terminals.js";
 import { recoverTerm } from "../session/term-recovery.js";
 import { TerminalView } from "./TerminalView.js";
@@ -51,7 +52,7 @@ export function PopOutApp({
   session: AppSession;
   cockpitTerminalId: string;
   /** Closes this window, which puts the terminal back in the main window. */
-  onReturn(): void;
+  onReturn(reason: Exclude<PopOutCloseReason, "returnedFromMain">): void;
   clipboardApi?: ClipboardApi;
 }) {
   const { t } = useTranslation();
@@ -80,7 +81,7 @@ export function PopOutApp({
             (s) => s.cockpitTerminalId === cockpitTerminalId,
           )
         ) {
-          onReturn();
+          onReturn("terminalGone");
         }
       }),
     [control, session, cockpitTerminalId, onReturn],
@@ -132,7 +133,11 @@ export function PopOutApp({
             {TAB_ICON.session}
           </span>
           <span className="pop-out-title">{title}</span>
-          <button type="button" className="pop-out-button" onClick={onReturn}>
+          <button
+            type="button"
+            className="pop-out-button"
+            onClick={() => onReturn("returned")}
+          >
             <span className="material-symbols-outlined" aria-hidden="true">
               arrow_back
             </span>
@@ -182,7 +187,7 @@ export function PopOutApp({
                 className="session-context-item"
                 onClick={() => {
                   setMenu(null);
-                  onReturn();
+                  onReturn("returned");
                 }}
               >
                 {t("popOut.returnToMainWindow")}

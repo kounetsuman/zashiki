@@ -67,6 +67,12 @@ export function dropOutsideWindow(
   return inside ? null : { x: end.screenX, y: end.screenY };
 }
 
+/** Why a pop-out window is asked to close, written to the desktop shell's log. */
+export type PopOutCloseReason =
+  | "returned"
+  | "terminalGone"
+  | "returnedFromMain";
+
 /** The desktop shell's pop-out windows, keyed by the Cockpit Terminal each one shows. */
 export interface PopOutApi {
   /** Opens the terminal's window, or brings it to the front when it is already open. */
@@ -78,7 +84,7 @@ export interface PopOutApi {
   /** Brings the terminal's window to the front; false when it has none. */
   focus(cockpitTerminalId: string): Promise<boolean>;
   /** Closes the terminal's window, which `onClosed` then reports; false when it has none. */
-  close(cockpitTerminalId: string): Promise<boolean>;
+  close(cockpitTerminalId: string, reason: PopOutCloseReason): Promise<boolean>;
   /** The terminals whose window is open now (the main page may have reloaded since they opened). */
   list(): Promise<string[]>;
   onClosed(fn: (cockpitTerminalId: string) => void): () => void;
@@ -105,8 +111,8 @@ export function createTauriPopOutApi(
     focus(cockpitTerminalId) {
       return invoke<boolean>("focus_popout", { cockpitTerminalId });
     },
-    close(cockpitTerminalId) {
-      return invoke<boolean>("close_popout", { cockpitTerminalId });
+    close(cockpitTerminalId, reason) {
+      return invoke<boolean>("close_popout", { cockpitTerminalId, reason });
     },
     list() {
       return invoke<string[]>("list_popouts");

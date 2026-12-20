@@ -1,4 +1,5 @@
-//! Append-only trace of the quit sequence, written to `~/Library/Logs/zashiki/shell.log`.
+//! Append-only trace of the quit sequence, written to `~/Library/Logs/zashiki/shell.log`. Window
+//! focus and app activation changes go here too (`focus_log`).
 //!
 //! The shell's other progress output goes to stderr, which is discarded when the .app is launched
 //! from Finder. The quit sequence needs a durable sink of its own: its failure modes (a WebView that

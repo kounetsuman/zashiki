@@ -58,7 +58,7 @@ describe("usePoppedOut", () => {
     const { result } = renderHook(() => usePoppedOut(api, () => {}));
     await act(async () => {});
     act(() => result.current.returnToMain("a"));
-    expect(api.close).toHaveBeenCalledWith("a");
+    expect(api.close).toHaveBeenCalledWith("a", "returnedFromMain");
     // The set follows the shell's closed report, not the request.
     expect([...result.current.ids]).toEqual(["a"]);
   });

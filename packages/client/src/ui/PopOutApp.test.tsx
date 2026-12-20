@@ -96,6 +96,7 @@ describe("PopOutApp", () => {
     sync([terminal]);
     fireEvent.click(screen.getByRole("button", { name: /メインに戻す/ }));
     expect(onReturn).toHaveBeenCalledTimes(1);
+    expect(onReturn).toHaveBeenCalledWith("returned");
   });
 
   it("returns to the main window from the header's right-click menu", () => {
@@ -106,6 +107,7 @@ describe("PopOutApp", () => {
       screen.getByRole("menuitem", { name: "メインウィンドウに戻す" }),
     );
     expect(onReturn).toHaveBeenCalledTimes(1);
+    expect(onReturn).toHaveBeenCalledWith("returned");
     expect(screen.queryByRole("menu")).toBeNull();
   });
 
@@ -115,6 +117,7 @@ describe("PopOutApp", () => {
     expect(onReturn).not.toHaveBeenCalled();
     sync([]);
     expect(onReturn).toHaveBeenCalledTimes(1);
+    expect(onReturn).toHaveBeenCalledWith("terminalGone");
   });
 
   it("re-attaches its own term when the server replaced its PTY", () => {

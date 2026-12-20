@@ -2410,7 +2410,7 @@ describe("App pop-out windows", () => {
     fireEvent.click(screen.getByRole("button", { name: /ウィンドウを表示/ }));
     expect(api.focus).toHaveBeenCalledWith("@1");
     fireEvent.click(screen.getByRole("button", { name: /メインに戻す/ }));
-    expect(api.close).toHaveBeenCalledWith("@1");
+    expect(api.close).toHaveBeenCalledWith("@1", "returnedFromMain");
   });
 
   it("opening a popped-out terminal from the list brings its window to the front", async () => {

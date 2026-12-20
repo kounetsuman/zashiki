@@ -2,7 +2,11 @@
 
 // Compiled everywhere, wired up only on macOS: CI checks and tests this crate on Linux, and the
 // test that pins the menu's event names to the page has to run there too.
+#[cfg(target_os = "macos")]
+mod app_activation;
 mod dropped_paths;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod focus_log;
 mod ipc_capability;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod menu;
@@ -160,9 +164,15 @@ fn focus_popout(app: tauri::AppHandle, cockpit_terminal_id: String) -> bool {
 /// Closes a cockpit terminal's pop-out window, after which the main window hears
 /// `zashiki:popout-closed`; false when it has none.
 #[tauri::command]
-fn close_popout(app: tauri::AppHandle, cockpit_terminal_id: String) -> bool {
+fn close_popout(
+    app: tauri::AppHandle,
+    pending: tauri::State<'_, focus_log::PendingPopOutCloses>,
+    cockpit_terminal_id: String,
+    reason: focus_log::PopOutCloseReason,
+) -> bool {
     let window = popout::find(&app, &cockpit_terminal_id);
     if let Some(window) = &window {
+        pending.insert(window.label().to_string(), reason);
         let _ = window.close();
     }
     window.is_some()
@@ -447,16 +457,27 @@ fn main() {
     );
 
     let owned_in_setup = Arc::clone(&owned_server);
+    let key_window = Arc::new(focus_log::KeyWindow::default());
+    let win_key_window = Arc::clone(&key_window);
     let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
     // Only macOS gets a menu from Tauri, and only there does the menu take the keystroke before the
     // WebView; elsewhere a menu bar of our own would newly swallow Ctrl+Z on its way to the terminal.
     #[cfg(target_os = "macos")]
     let builder = builder.menu(menu::build).on_menu_event(menu::on_event);
+    // Setting this hook replaces Tauri's own reload of a webview whose web content process ended.
+    #[cfg(target_os = "macos")]
+    let builder = builder.on_web_content_process_terminate(|webview| {
+        quit_log::log(&focus_log::web_content_process_terminated(webview.label()));
+        if let Err(e) = webview.reload() {
+            quit_log::log(&format!("window {}: reload failed: {e}", webview.label()));
+        }
+    });
     let build_result = builder
         .manage(QuitBridge::default())
         .manage(DashboardOrigin::default())
         .manage(opened_files::OpenedFiles::default())
         .manage(picked_media::PickedMedia::default())
+        .manage(focus_log::PendingPopOutCloses::default())
         .invoke_handler(tauri::generate_handler![
             open_devtools,
             open_in_browser,
@@ -473,10 +494,25 @@ fn main() {
             read_picked_media,
             dropped_file_paths
         ])
+        .on_page_load(|webview, payload| {
+            quit_log::log(&focus_log::page_load(webview.label(), payload.event()));
+        })
         .on_window_event(move |window, event| {
+            if let tauri::WindowEvent::Focused(focused) = event {
+                win_key_window.record(window.label(), *focused);
+                quit_log::log(&focus_log::window_focus(window.label(), *focused));
+            }
             // Closing a pop-out only puts its terminal back; the quit guard is the main window's.
             if popout::is_popout(window.label()) {
                 if let tauri::WindowEvent::Destroyed = event {
+                    let reason = window
+                        .state::<focus_log::PendingPopOutCloses>()
+                        .take(window.label());
+                    quit_log::log(&focus_log::pop_out_closed(
+                        window.label(),
+                        reason,
+                        win_quitting.load(Ordering::SeqCst),
+                    ));
                     popout::on_destroyed(
                         window.app_handle(),
                         window.label(),
@@ -555,6 +591,8 @@ fn main() {
 
             #[cfg(target_os = "macos")]
             wake::forward_system_wake(app.handle().clone());
+            #[cfg(target_os = "macos")]
+            app_activation::log_activation_changes(Arc::clone(&key_window));
             #[cfg(target_os = "macos")]
             guard_system_quits(
                 app.handle().clone(),

@@ -90,7 +90,7 @@ export function usePoppedOut(
 
   const returnToMain = useCallback(
     (cockpitTerminalId: string) => {
-      api?.close(cockpitTerminalId).then((closed) => {
+      api?.close(cockpitTerminalId, "returnedFromMain").then((closed) => {
         if (!closed) forget(cockpitTerminalId);
       }, warn("close"));
     },
