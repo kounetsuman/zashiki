@@ -12,17 +12,16 @@ import {
 export type ControlStatus = "connecting" | "open" | "closed";
 
 /**
- * The pure-snapshot messages the server sends once on connect and afterwards only when their data
+ * The snapshot messages the server sends once on connect and afterwards only when their data
  * changes. A subscriber that registers after the socket opened would otherwise miss them — e.g. the
- * Memo would open blank after a relaunch even though the server holds its saved text — so the client
- * retains the latest of each and replays them to later subscribers.
+ * Memo would open blank after a relaunch, or SESSION LIST would show no orgs while no Cockpit
+ * Terminal exists — so the client retains the latest of each and replays them to later subscribers.
  *
- * state.sync (also in the connect burst) is deliberately excluded: it drives delta side effects
- * (auto-selecting a newly added Cockpit Terminal) that must run only on a live message, not a
- * replayed snapshot, and it is re-broadcast on every session change, so a missed one refreshes
- * without replay.
+ * Replaying state.sync is safe for its one delta side effect: auto-selecting a newly added Cockpit
+ * Terminal runs only after the user asked for one, never on the snapshot handed over at subscribe.
  */
 const RETAINED_SYNC_TYPES: ReadonlySet<ServerMessage["t"]> = new Set([
+  "state.sync",
   "config.sync",
   "notifications.sync",
   "hooks.status",
