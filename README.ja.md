@@ -109,6 +109,18 @@ pnpm -F @zashiki/desktop dev         # dev 起動（Tauri シェル）
 jq -s 'map(select(.op == "terminal.open" and .side == "client")) | sort_by(-.totalMs) | .[:10]' ~/Library/Logs/zashiki/operations.log
 ```
 
+どの行にも、書いた時のMacの1分のロードアベレージ`loadAvg`が入ります。負荷が高い時に効く3つの待ち（ターミナルの切り替え、新しいターミナルが入力できるまで、打ったキーが画面に出るまで）を、同じくらいの負荷どうしで比べるには、負荷ごとの中央値を見ます:
+
+```sh
+jq -sc '
+def time: {"terminal.open": .totalMs, "terminal.start": .readyMs, "terminal.input": .echoP50Ms}[.op];
+def band: if .loadAvg < 10 then "<10" elif .loadAvg < 40 then "10-40" else "40+" end;
+map(select(.side == "client" and .loadAvg != null and (.outcome == "shown" or .outcome == "ready" or .outcome == "ended") and time != null))
+| group_by([.op, band])[]
+| {op: .[0].op, load: (.[0] | band), count: length, medianMs: (map(time) | sort | .[length / 2 | floor])}
+' ~/Library/Logs/zashiki/operations.log
+```
+
 ## アンインストール
 
 ```sh
