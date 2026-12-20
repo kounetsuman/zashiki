@@ -109,6 +109,18 @@ To list the ten slowest openings of a terminal:
 jq -s 'map(select(.op == "terminal.open" and .side == "client")) | sort_by(-.totalMs) | .[:10]' ~/Library/Logs/zashiki/operations.log
 ```
 
+Every line carries `loadAvg`, the Mac's one-minute load average when it was written. To compare the three waits that matter most under load (switching to a terminal, starting a new one until its prompt, and a typed key until it shows) at similar loads, take the median of each by load:
+
+```sh
+jq -sc '
+def time: {"terminal.open": .totalMs, "terminal.start": .readyMs, "terminal.input": .echoP50Ms}[.op];
+def band: if .loadAvg < 10 then "<10" elif .loadAvg < 40 then "10-40" else "40+" end;
+map(select(.side == "client" and .loadAvg != null and (.outcome == "shown" or .outcome == "ready" or .outcome == "ended") and time != null))
+| group_by([.op, band])[]
+| {op: .[0].op, load: (.[0] | band), count: length, medianMs: (map(time) | sort | .[length / 2 | floor])}
+' ~/Library/Logs/zashiki/operations.log
+```
+
 ## Uninstall
 
 ```sh

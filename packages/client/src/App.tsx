@@ -55,6 +55,7 @@ import { diffSide } from "./diff/diff-model.js";
 import type { Locale } from "./i18n/detect.js";
 import i18n from "./i18n/index.js";
 import { nameActivitySessions } from "./lib/activity-sessions.js";
+import { clientLog } from "./lib/client-log.js";
 import { copyTextLater } from "./lib/clipboard-later.js";
 import {
   commitTitle,
@@ -85,6 +86,7 @@ import {
 import type { PopOutApi, ScreenPoint } from "./lib/pop-out.js";
 import { createSerialQueue } from "./lib/serial-queue.js";
 import { canOpenDevtools, openDevtools } from "./lib/tauri-devtools.js";
+import { TerminalStartLog } from "./lib/terminal-start-log.js";
 import { memoDirty } from "./memo/memo-model.js";
 import { memoSaveFailureNotice } from "./memo/memo-save-failure.js";
 import { createMemoSaver } from "./memo/memo-saver.js";
@@ -525,6 +527,13 @@ export function App({
 
   const cockpitTerminalsRef = useRef(cockpitTerminals);
   cockpitTerminalsRef.current = cockpitTerminals;
+  const [startLog] = useState(
+    () => new TerminalStartLog((entry) => clientLog.report(entry)),
+  );
+  useEffect(() => () => startLog.dispose(), [startLog]);
+  useEffect(() => {
+    startLog.seen(cockpitTerminals);
+  }, [startLog, cockpitTerminals]);
   const poppedOut = usePoppedOut(popOut, (cockpitTerminalId) => {
     // A window closed because its terminal ended has nothing to come back to.
     if (
@@ -1165,9 +1174,11 @@ export function App({
     (org: string): void => {
       pendingDuplicateLabelRef.current = null;
       store.markNewRequested();
-      control.send({ t: "cockpitTerminal.new", org, ...askingView() });
+      const listed = cockpitTerminalsRef.current;
+      if (control.send({ t: "cockpitTerminal.new", org, ...askingView() }))
+        startLog.begin("new", listed);
     },
-    [store, control, askingView],
+    [store, control, askingView, startLog],
   );
 
   // Launch a new independent cockpit terminal that forks the source session. No-op for sessions without a
@@ -1187,14 +1198,22 @@ export function App({
         cockpitTerminals.map(label),
       );
       store.markNewRequested();
-      control.send({
+      const sent = control.send({
         t: "cockpitTerminal.new",
         org: source.org,
         resumeSid: sid,
         ...askingView(),
       });
+      if (sent) startLog.begin("duplicate", cockpitTerminals);
     },
-    [cockpitTerminals, conversationTitles, store, control, askingView],
+    [
+      cockpitTerminals,
+      conversationTitles,
+      store,
+      control,
+      askingView,
+      startLog,
+    ],
   );
 
   // Relaunch a terminal whose process has ended. The id is kept, so the server resumes the same

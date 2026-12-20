@@ -3,7 +3,7 @@
 When something is slow or goes wrong, what is needed to find out why is in the log files, in `~/Library/Logs/zashiki/`. They stay on this Mac.
 
 - `server.log`: errors, and starts and stops.
-- `operations.log`: how long things took, such as opening a terminal.
+- `operations.log`: how long things took, such as opening or starting a terminal and seeing typed keys appear, with how busy the Mac was at the time.
 - `input.log`: text typed into terminals and where keyboard focus went, only while recording is on.
 
 Under "Logs" on the **Developer** tab of Settings (`Ctrl+Alt+S`), each file is described with its own switch, followed by the maximum size.
