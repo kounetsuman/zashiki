@@ -485,11 +485,62 @@ const terminalOpenEntrySchema = z.strictObject({
 });
 
 /**
+ * A new Cockpit Terminal, from pressing `+` (or duplicating) until its startup card goes away. Each
+ * `…Ms` is when the step was first seen; the steps arrive with state.sync, as the viewer sees them.
+ */
+const terminalStartEntrySchema = z.strictObject({
+  kind: z.literal("operation"),
+  op: z.literal("terminal.start"),
+  opId: logIdSchema,
+  /** Absent when it never reached the list. */
+  cockpitTerminalId: logIdSchema.optional(),
+  totalMs: logCount,
+  /** `failed`: claude did not start. `closed`: closed before it was ready. */
+  outcome: z.enum(["ready", "failed", "closed", "timeout"]),
+  cause: z.enum(["new", "duplicate"]),
+  listedMs: logCount.optional(),
+  shellMs: logCount.optional(),
+  claudeMs: logCount.optional(),
+  connectMs: logCount.optional(),
+  readyMs: logCount.optional(),
+  blockedMs: logCount,
+});
+
+/**
+ * A run of typing into one terminal, ended by a pause. `arrive…` is from sending a key until the next
+ * output arrived, `echo…` until xterm had parsed it. Keys typed while output was streaming are not
+ * measured, as that output is not their echo.
+ */
+const terminalInputEntrySchema = z.strictObject({
+  kind: z.literal("operation"),
+  op: z.literal("terminal.input"),
+  opId: logIdSchema,
+  cockpitTerminalId: logIdSchema,
+  totalMs: logCount,
+  outcome: z.literal("ended"),
+  keys: logCount,
+  measured: logCount,
+  arriveP50Ms: logCount.optional(),
+  arriveP90Ms: logCount.optional(),
+  arriveMaxMs: logCount.optional(),
+  echoP50Ms: logCount.optional(),
+  echoP90Ms: logCount.optional(),
+  echoMaxMs: logCount.optional(),
+  blockedMs: logCount,
+});
+
+const operationEntrySchema = z.discriminatedUnion("op", [
+  terminalOpenEntrySchema,
+  terminalStartEntrySchema,
+  terminalInputEntrySchema,
+]);
+
+/**
  * What the client may have logged. Strict, as `operations.log` takes nothing but ids, numbers and
  * fixed words; the server checks it again (log_report.rs).
  */
 export const logEntrySchema = z.discriminatedUnion("kind", [
-  terminalOpenEntrySchema,
+  operationEntrySchema,
   z.strictObject({
     kind: z.literal("error"),
     message: z.string().max(500),
@@ -677,6 +728,8 @@ export type ConfigUpdateMessage = z.infer<typeof configUpdateSchema>;
 export type LogEntry = z.infer<typeof logEntrySchema>;
 export type LogRecord = z.infer<typeof logRecordSchema>;
 export type TerminalOpenEntry = z.infer<typeof terminalOpenEntrySchema>;
+export type TerminalStartEntry = z.infer<typeof terminalStartEntrySchema>;
+export type TerminalInputEntry = z.infer<typeof terminalInputEntrySchema>;
 export type TermOpenMessage = z.infer<typeof termOpenSchema>;
 export type TermAckMessage = z.infer<typeof termAckSchema>;
 

@@ -85,10 +85,15 @@ pub struct Logs {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct OperationLine<'a, T> {
     at: String,
     version: Option<&'a str>,
     side: Side,
+    /// The machine's one-minute load average when the line was written, so timings taken under
+    /// different loads are not compared as if they were alike.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    load_avg: Option<f64>,
     #[serde(flatten)]
     operation: &'a T,
 }
@@ -132,6 +137,7 @@ impl Logs {
                 at: utc_timestamp(ended),
                 version: self.version.as_deref(),
                 side,
+                load_avg: one_minute_load_average(),
                 operation,
             },
         );
@@ -146,6 +152,14 @@ impl Logs {
             },
         );
     }
+}
+
+/// Rounded to one decimal; `None` where the OS does not report it.
+fn one_minute_load_average() -> Option<f64> {
+    let mut loads = [0.0_f64; 1];
+    // SAFETY: the buffer holds as many samples as are asked for.
+    let filled = unsafe { libc::getloadavg(loads.as_mut_ptr(), 1) };
+    (filled == 1).then(|| (loads[0] * 10.0).round() / 10.0)
 }
 
 fn append<T: Serialize>(file: &Option<Mutex<NonBlocking>>, line: &T) {
