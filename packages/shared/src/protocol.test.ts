@@ -1281,6 +1281,68 @@ describe("log.report", () => {
     expect(accepts(open)).toBe(true);
   });
 
+  const start = {
+    kind: "operation",
+    op: "terminal.start",
+    opId: "op-2",
+    cockpitTerminalId: "@2",
+    totalMs: 1700,
+    outcome: "ready",
+    cause: "new",
+    listedMs: 40,
+    shellMs: 40,
+    claudeMs: 600,
+    connectMs: 1200,
+    readyMs: 1700,
+    blockedMs: 300,
+  };
+  const input = {
+    kind: "operation",
+    op: "terminal.input",
+    opId: "op-3",
+    cockpitTerminalId: "@1",
+    totalMs: 4000,
+    outcome: "ended",
+    keys: 12,
+    measured: 5,
+    arriveP50Ms: 30,
+    arriveP90Ms: 80,
+    arriveMaxMs: 90,
+    echoP50Ms: 35,
+    echoP90Ms: 90,
+    echoMaxMs: 120,
+    blockedMs: 50,
+  };
+
+  it("takes the start of a new terminal, before it is listed too", () => {
+    expect(accepts(start)).toBe(true);
+    const { cockpitTerminalId: _, listedMs: __, ...unlisted } = start;
+    expect(accepts({ ...unlisted, outcome: "timeout" })).toBe(true);
+  });
+
+  it("takes a run of typing, with no key measured too", () => {
+    expect(accepts(input)).toBe(true);
+    const {
+      arriveP50Ms: _a,
+      arriveP90Ms: _b,
+      arriveMaxMs: _c,
+      echoP50Ms: _d,
+      echoP90Ms: _e,
+      echoMaxMs: _f,
+      ...unmeasured
+    } = input;
+    expect(accepts({ ...unmeasured, measured: 0 })).toBe(true);
+  });
+
+  it.each([
+    ["a start with a free-text outcome", { ...start, outcome: "slow" }],
+    ["a start with a field of an opening", { ...start, replayChars: 1 }],
+    ["typing with the text typed", { ...input, data: "ls" }],
+    ["an unknown operation", { ...input, op: "terminal.other" }],
+  ])("refuses %s", (_, entry) => {
+    expect(accepts(entry)).toBe(false);
+  });
+
   it.each([
     ["an unknown field", { ...open, title: "x" }],
     ["free text as a fixed word", { ...open, outcome: "some text" }],

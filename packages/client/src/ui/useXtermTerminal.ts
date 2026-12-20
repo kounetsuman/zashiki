@@ -57,6 +57,7 @@ import {
 import { clearsScrollback } from "../lib/terminal-scrollback-clear.js";
 import type { SearchResults } from "../lib/terminal-search.js";
 import { wheelDeltaToLines } from "../lib/terminal-wheel.js";
+import { TypingEchoLog } from "../lib/typing-echo-log.js";
 import type { TerminalViewSession } from "./TerminalView.js";
 import { handleTerminalKey } from "./terminal-key-handler.js";
 import { buildTerminalOptions } from "./terminal-options.js";
@@ -172,6 +173,7 @@ export function useXtermTerminal({
   /** Replays received but not yet written to their end: the shared xterm is about to hold another history. */
   const replaysInFlight = useRef(0);
   const openLogRef = useRef<TerminalOpenLog | null>(null);
+  const typingLogRef = useRef<TypingEchoLog | null>(null);
 
   // Under WKWebView the DOM renderer intermittently drops the first paint on attach (rows exist but
   // stay empty while the buffer holds the content, and a later resize does not reliably repaint); the
@@ -257,6 +259,8 @@ export function useXtermTerminal({
       ended: (outcome) => openLog.end(outcome),
     });
     openLogRef.current = openLog;
+    const typingLog = new TypingEchoLog((entry) => clientLog.report(entry));
+    typingLogRef.current = typingLog;
 
     if (rendererRef.current === "webgl") enableWebgl(term);
     const detachPastePreview = pastePreview.attach(term);
@@ -290,6 +294,8 @@ export function useXtermTerminal({
         return;
       }
       sendInput(data);
+      const shown = shownCockpitTerminalId.current;
+      if (shown !== null) typingLog.typed(shown);
     };
 
     // The actual render size, obtainable only once cell dimensions are settled. Right after
@@ -589,6 +595,7 @@ export function useXtermTerminal({
         blankWatch.rebuilt();
       }
       openLog.received(chunk.length, replayStarts);
+      typingLog.received();
       blankWatch.received(chunk);
       if (replayStarts) {
         if (redrawTimer !== null) clearTimeout(redrawTimer);
@@ -599,6 +606,7 @@ export function useXtermTerminal({
       const rebuilt = clearsScrollback(chunk);
       writeOutput.write(chunk, () => {
         session.notifyWritten(chunk.length);
+        typingLog.written();
         if (redraw === "awaited") settleRedraw();
         else if (redraw === "ended") redraw = "awaited";
         pastePreview.written(rebuilt);
@@ -671,6 +679,7 @@ export function useXtermTerminal({
       offData();
       offOpening?.();
       openLog.dispose();
+      typingLog.dispose();
       openLogRef.current = null;
       blankWatch.dispose();
       document.removeEventListener("visibilitychange", onVisibilityChange);
@@ -727,6 +736,7 @@ export function useXtermTerminal({
     const left = shownCockpitTerminalId.current;
     if (cockpitTerminalId === null || cockpitTerminalId === left) return;
     shownCockpitTerminalId.current = cockpitTerminalId;
+    typingLogRef.current?.switched();
     const places = scrolledBackPlacesRef.current;
     const term = termRef.current;
     const restore = restoreRef.current;

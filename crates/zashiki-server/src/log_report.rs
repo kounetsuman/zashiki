@@ -44,13 +44,24 @@ struct Record {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum Entry {
-    Operation(TerminalOpen),
+    Operation(ClientOperation),
     Error(ClientError),
     BlankTerminal(BlankTerminal),
     Input(Box<Input>),
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(tag = "op")]
+enum ClientOperation {
+    #[serde(rename = "terminal.open")]
+    Open(TerminalOpen),
+    #[serde(rename = "terminal.start")]
+    Start(TerminalStart),
+    #[serde(rename = "terminal.input")]
+    Input(TerminalInput),
+}
+
+#[derive(Serialize)]
 enum TerminalOpenOp {
     #[serde(rename = "terminal.open")]
     TerminalOpen,
@@ -77,7 +88,6 @@ enum Outcome {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct TerminalOpen {
-    op: TerminalOpenOp,
     op_id: LogId,
     cockpit_terminal_id: LogId,
     total_ms: u64,
@@ -97,6 +107,74 @@ struct TerminalOpen {
     settle_ms: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     draw_ms: Option<u64>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum StartOutcome {
+    Ready,
+    Failed,
+    Closed,
+    Timeout,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum StartCause {
+    New,
+    Duplicate,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct TerminalStart {
+    op_id: LogId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cockpit_terminal_id: Option<LogId>,
+    total_ms: u64,
+    outcome: StartOutcome,
+    cause: StartCause,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    listed_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    shell_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    claude_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    connect_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ready_ms: Option<u64>,
+    blocked_ms: u64,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum InputOutcome {
+    Ended,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct TerminalInput {
+    op_id: LogId,
+    cockpit_terminal_id: LogId,
+    total_ms: u64,
+    outcome: InputOutcome,
+    keys: u64,
+    measured: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    arrive_p50_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    arrive_p90_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    arrive_max_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    echo_p50_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    echo_p90_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    echo_max_ms: Option<u64>,
+    blocked_ms: u64,
 }
 
 #[derive(Deserialize)]
@@ -165,8 +243,8 @@ pub fn write(logs: &Logs, records: &[serde_json::Value], dropped: u32) {
 
 fn write_record(logs: &Logs, Record { ago_ms, entry }: Record) {
     match entry {
-        Entry::Operation(open) => {
-            logs.operation(Side::Client, Duration::from_millis(ago_ms), &open)
+        Entry::Operation(operation) => {
+            logs.operation(Side::Client, Duration::from_millis(ago_ms), &operation)
         }
         Entry::Error(ClientError { message }) => {
             let message: String = message.chars().take(MAX_ERROR_CHARS).collect();
@@ -311,6 +389,14 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn every_operation_line_carries_the_machine_load_at_one_decimal() {
+        let (operations, _) = logged(|logs| report(logs, open()));
+        let load = operations[0]["loadAvg"].as_f64().expect("loadAvg");
+        assert!(load >= 0.0);
+        assert_eq!((load * 10.0).round() / 10.0, load);
+    }
+
+    #[test]
     fn an_opening_left_before_its_end_has_no_waits() {
         let mut entry = with(open(), "outcome", json!("left"));
         for key in ["firstByteMs", "settleMs", "drawMs"] {
@@ -336,6 +422,57 @@ pub(crate) mod tests {
         ] {
             let (operations, input) = logged(|logs| report(logs, entry.clone()));
             assert!(operations.is_empty() && input.is_empty(), "{entry}");
+        }
+    }
+
+    fn start() -> Value {
+        json!({
+            "kind": "operation", "op": "terminal.start", "opId": "op-2", "cockpitTerminalId": "@2",
+            "totalMs": 1700, "outcome": "ready", "cause": "new", "listedMs": 40, "shellMs": 40,
+            "claudeMs": 600, "connectMs": 1200, "readyMs": 1700, "blockedMs": 300,
+        })
+    }
+
+    fn typing() -> Value {
+        json!({
+            "kind": "operation", "op": "terminal.input", "opId": "op-3", "cockpitTerminalId": "@1",
+            "totalMs": 4000, "outcome": "ended", "keys": 12, "measured": 5,
+            "arriveP50Ms": 30, "arriveP90Ms": 80, "arriveMaxMs": 90,
+            "echoP50Ms": 35, "echoP90Ms": 90, "echoMaxMs": 120, "blockedMs": 50,
+        })
+    }
+
+    #[test]
+    fn the_start_of_a_terminal_and_a_run_of_typing_are_logged_as_sent() {
+        let unlisted = {
+            let mut entry = with(start(), "outcome", json!("timeout"));
+            let fields = entry.as_object_mut().unwrap();
+            fields.remove("cockpitTerminalId");
+            fields.remove("listedMs");
+            entry
+        };
+        for entry in [start(), unlisted, typing()] {
+            let (operations, _) = logged(|logs| report(logs, entry.clone()));
+            assert_eq!(operations.len(), 1, "{entry}");
+            for (key, value) in entry.as_object().unwrap() {
+                if key != "kind" {
+                    assert_eq!(&operations[0][key], value, "{key}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_start_or_typing_with_anything_unnamed_is_refused() {
+        for entry in [
+            with(start(), "outcome", json!("slow")),
+            with(start(), "replayChars", json!(1)),
+            with(typing(), "data", json!("ls")),
+            with(typing(), "outcome", json!("ready")),
+            with(typing(), "op", json!("terminal.other")),
+        ] {
+            let (operations, _) = logged(|logs| report(logs, entry.clone()));
+            assert!(operations.is_empty(), "{entry}");
         }
     }
 
