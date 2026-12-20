@@ -97,6 +97,12 @@ if (token === null) {
     openTermSocket: (termId, handlers) =>
       openTermSocket(termWsUrl(base, termId, token), handlers),
     generateOpId,
+    onHistoryNotReceived: (report) =>
+      clientLog.report({ kind: "output_not_received", ...report }),
+    isHidden: () => document.hidden,
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) terminalSession.pageShown();
   });
   const popOut = popOutSupported()
     ? createTauriPopOutApi((id) => popOutUrl(window.location, id, token))

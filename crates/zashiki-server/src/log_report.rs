@@ -47,6 +47,8 @@ enum Entry {
     Operation(TerminalOpen),
     Error(ClientError),
     BlankTerminal(BlankTerminal),
+    OutputNotReceived(OutputNotReceived),
+    OutputNotWritten(OutputNotWritten),
     Input(Box<Input>),
 }
 
@@ -115,6 +117,34 @@ struct BlankTerminal {
     replaying: bool,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum AwaitedAfter {
+    Attach,
+    Switch,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct OutputNotReceived {
+    cockpit_terminal_id: LogId,
+    after: AwaitedAfter,
+    waited_ms: u64,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct OutputNotWritten {
+    cockpit_terminal_id: LogId,
+    waited_ms: u64,
+    unwritten_chars: u64,
+    queued_steps: u64,
+    xterm_writes: u64,
+    #[serde(default)]
+    xterm_unparsed: Option<u64>,
+    replaying: bool,
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Input {
@@ -180,6 +210,24 @@ fn write_record(logs: &Logs, Record { ago_ms, entry }: Record) {
             written_chars = blank.written_chars,
             replaying = blank.replaying,
             "a terminal on screen is blank although it was written output"
+        ),
+        Entry::OutputNotReceived(awaited) => tracing::warn!(
+            ago_ms,
+            cockpit_terminal = %awaited.cockpit_terminal_id.0,
+            after = ?awaited.after,
+            waited_ms = awaited.waited_ms,
+            "a terminal's history did not arrive after it was attached or switched to"
+        ),
+        Entry::OutputNotWritten(stuck) => tracing::warn!(
+            ago_ms,
+            cockpit_terminal = %stuck.cockpit_terminal_id.0,
+            waited_ms = stuck.waited_ms,
+            unwritten_chars = stuck.unwritten_chars,
+            queued_steps = stuck.queued_steps,
+            xterm_writes = stuck.xterm_writes,
+            xterm_unparsed = ?stuck.xterm_unparsed,
+            replaying = stuck.replaying,
+            "output that arrived is not being written to the terminal"
         ),
         Entry::Input(input) => logs.input(&input),
     }
@@ -337,6 +385,24 @@ pub(crate) mod tests {
             let (operations, input) = logged(|logs| report(logs, entry.clone()));
             assert!(operations.is_empty() && input.is_empty(), "{entry}");
         }
+    }
+
+    #[test]
+    fn output_not_received_or_not_written_is_read_and_free_text_in_it_refused() {
+        let read = |entry: Value| Record::deserialize(json!({ "agoMs": 5, "entry": entry })).is_ok();
+        let not_received = json!({
+            "kind": "output_not_received", "cockpitTerminalId": "@1", "after": "switch",
+            "waitedMs": 10_000,
+        });
+        let not_written = json!({
+            "kind": "output_not_written", "cockpitTerminalId": "@1", "waitedMs": 10_000,
+            "unwrittenChars": 20_000, "queuedSteps": 3, "xtermWrites": 1, "replaying": true,
+        });
+        assert!(read(not_received.clone()));
+        assert!(read(not_written.clone()));
+        assert!(read(with(not_written.clone(), "xtermUnparsed", json!(0))));
+        assert!(!read(with(not_received, "after", json!("secret"))));
+        assert!(!read(with(not_written, "title", json!("x"))));
     }
 
     #[test]

@@ -1,13 +1,17 @@
 import type { ClientMessage } from "@zashiki/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
+import { OUTPUT_STALL_MS } from "../lib/output-stall.js";
+import { RESTORE_START } from "../lib/terminal-replay.js";
 import type { ControlLike, ControlStatus } from "../ws/control.js";
 import type {
   TermSelectMessage,
   TermSocketHandle,
   TermSocketHandlers,
 } from "../ws/term.js";
-import { TerminalSession } from "./terminal-session.js";
+import {
+  type HistoryNotReceived,
+  TerminalSession,
+} from "./terminal-session.js";
 
 class FakeControl implements ControlLike {
   status: ControlStatus = "open";
@@ -48,7 +52,11 @@ interface FakeTermSocket {
 }
 
 function setup(
-  opts: { ackThresholdChars?: number; generateOpId?(): string } = {},
+  opts: {
+    ackThresholdChars?: number;
+    generateOpId?(): string;
+    onHistoryNotReceived?(report: HistoryNotReceived): void;
+  } = {},
 ) {
   const control = new FakeControl();
   const sockets: FakeTermSocket[] = [];
@@ -81,6 +89,9 @@ function setup(
     generateTermId: () => `term-${++seq}`,
     ackThresholdChars: opts.ackThresholdChars ?? 100,
     ...(opts.generateOpId ? { generateOpId: opts.generateOpId } : {}),
+    ...(opts.onHistoryNotReceived
+      ? { onHistoryNotReceived: opts.onHistoryNotReceived }
+      : {}),
   });
   return { control, sockets, session };
 }
@@ -513,6 +524,75 @@ describe("TerminalSession", () => {
     expect(session.getStatus()).toBe("disposed");
     vi.advanceTimersByTime(60_000);
     expect(sockets).toHaveLength(1);
+  });
+});
+
+describe("TerminalSession history watch", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function watched() {
+    const told: HistoryNotReceived[] = [];
+    const t = setup({ onHistoryNotReceived: (r) => told.push(r) });
+    t.session.select("@1");
+    t.session.start(80, 24);
+    t.sockets[0]?.handlers.onOpen?.();
+    return { ...t, told };
+  }
+
+  it("tells of a terminal attached whose history does not arrive", () => {
+    const { sockets, told } = watched();
+    sockets[0]?.handlers.onData?.("live output, no history");
+    vi.advanceTimersByTime(OUTPUT_STALL_MS);
+    expect(told).toEqual([
+      { cockpitTerminalId: "@1", after: "attach", waitedMs: OUTPUT_STALL_MS },
+    ]);
+  });
+
+  it("says nothing once the history starts, even cut across two chunks", () => {
+    const { sockets, told } = watched();
+    sockets[0]?.handlers.onData?.(`x${RESTORE_START.slice(0, 5)}`);
+    sockets[0]?.handlers.onData?.(`${RESTORE_START.slice(5)}history`);
+    vi.advanceTimersByTime(OUTPUT_STALL_MS * 2);
+    expect(told).toEqual([]);
+  });
+
+  it("tells of a terminal switched to whose history does not arrive", () => {
+    const { sockets, session, told } = watched();
+    sockets[0]?.handlers.onData?.(`${RESTORE_START}history`);
+    session.select("@2");
+    vi.advanceTimersByTime(OUTPUT_STALL_MS);
+    expect(told).toEqual([
+      { cockpitTerminalId: "@2", after: "switch", waitedMs: OUTPUT_STALL_MS },
+    ]);
+  });
+
+  it("waits from the moment the page is shown again", () => {
+    const { session, told } = watched();
+    vi.advanceTimersByTime(OUTPUT_STALL_MS - 500);
+    session.pageShown();
+    vi.advanceTimersByTime(OUTPUT_STALL_MS - 1);
+    expect(told).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(told).toHaveLength(1);
+  });
+
+  it("stops waiting when the connection is lost, suspended or disposed", () => {
+    for (const end of [
+      (t: ReturnType<typeof watched>) => t.sockets[0]?.handlers.onClose?.(1006),
+      (t: ReturnType<typeof watched>) => t.session.suspend(),
+      (t: ReturnType<typeof watched>) => t.session.dispose(),
+    ]) {
+      const t = watched();
+      end(t);
+      vi.advanceTimersByTime(OUTPUT_STALL_MS * 2);
+      expect(t.told).toEqual([]);
+      t.session.dispose();
+    }
   });
 });
 

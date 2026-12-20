@@ -2,7 +2,9 @@ import type { ClientMessage, TerminalSize } from "@zashiki/shared";
 import { isUsableTerminalSize, tallyWrittenBytes } from "@zashiki/shared";
 
 import { reconnectDelayMs } from "../lib/backoff.js";
+import { OutputStallWatch } from "../lib/output-stall.js";
 import type { Opening, OpeningListener } from "../lib/terminal-open-log.js";
+import { RESTORE_START } from "../lib/terminal-replay.js";
 import type { ControlLike } from "../ws/control.js";
 import type { TermSocketHandle, TermSocketHandlers } from "../ws/term.js";
 
@@ -27,6 +29,19 @@ export interface TerminalSessionOptions {
   retryDelayMs?(attempt: number): number;
   /** An id for each opening of a terminal, for the logs. Omitted, openings are not logged. */
   generateOpId?(): string;
+  /**
+   * Told when a terminal attached or switched to does not start sending its history. Omitted, this is
+   * not watched.
+   */
+  onHistoryNotReceived?(report: HistoryNotReceived): void;
+  /** Whether the page is hidden, where the wait for a history does not count. */
+  isHidden?(): boolean;
+}
+
+export interface HistoryNotReceived {
+  cockpitTerminalId: string;
+  after: "attach" | "switch";
+  waitedMs: number;
 }
 
 const DEFAULT_ACK_THRESHOLD = 64 * 1024;
@@ -81,9 +96,24 @@ export class TerminalSession {
   private readonly openingListeners = new Set<OpeningListener>();
   private readonly dataListeners = new Set<(data: string) => void>();
   private readonly statusListeners = new Set<(s: TermAttachStatus) => void>();
+  private readonly historyWatch: OutputStallWatch | null;
+  /** The history the server owes since an attach or a switch, until its start arrives. */
+  private awaitedHistory: Omit<HistoryNotReceived, "waitedMs"> | null = null;
+  /** The end of the output since then, where the history's start may be cut off. */
+  private historyTail = "";
 
   constructor(options: TerminalSessionOptions) {
     this.options = options;
+    const report = options.onHistoryNotReceived;
+    this.historyWatch = report
+      ? new OutputStallWatch({
+          isHidden: () => options.isHidden?.() ?? false,
+          stalled: (waitedMs) => {
+            if (this.awaitedHistory)
+              report({ ...this.awaitedHistory, waitedMs });
+          },
+        })
+      : null;
     this.offControlStatus = options.control.onStatus((s) => {
       if (this.status === "disposed") return;
       if (s !== "open") {
@@ -194,6 +224,7 @@ export class TerminalSession {
     if (this.status === "disposed" || this.suspended) return;
     this.suspended = true;
     this.endOpening("left");
+    this.stopAwaitingHistory();
     if (this.retryTimer) {
       clearTimeout(this.retryTimer);
       this.retryTimer = null;
@@ -257,7 +288,38 @@ export class TerminalSession {
         cockpitTerminalId,
         ...(switched ? this.openingId() : {}),
       });
+      if (switched) this.awaitHistory("switch");
     }
+  }
+
+  private awaitHistory(after: HistoryNotReceived["after"]): void {
+    const { cockpitTerminalId } = this;
+    if (!this.historyWatch || cockpitTerminalId === null) return;
+    this.awaitedHistory = { cockpitTerminalId, after };
+    this.historyTail = "";
+    this.historyWatch.progressed(false);
+    this.historyWatch.expect();
+  }
+
+  /** The page came into view: a history still awaited is waited for from now. */
+  pageShown(): void {
+    this.historyWatch?.seen();
+  }
+
+  private stopAwaitingHistory(): void {
+    this.awaitedHistory = null;
+    this.historyTail = "";
+    this.historyWatch?.dispose();
+  }
+
+  private noteHistory(data: string): void {
+    if (this.awaitedHistory === null) return;
+    const seen = this.historyTail + data;
+    if (seen.includes(RESTORE_START)) {
+      this.stopAwaitingHistory();
+      return;
+    }
+    this.historyTail = seen.slice(-(RESTORE_START.length - 1));
   }
 
   private openingId(): { opId?: string } {
@@ -310,6 +372,7 @@ export class TerminalSession {
     const socket = this.socket;
     this.socket = null;
     socket?.close();
+    this.stopAwaitingHistory();
     this.attempt = 0;
     this.tryOpen();
   }
@@ -322,6 +385,7 @@ export class TerminalSession {
     if (this.status === "disposed" || !this.started || this.suspended) return;
     if (this.retryTimer) return;
     this.endOpening("disconnected");
+    this.stopAwaitingHistory();
     const socket = this.socket;
     this.socket = null;
     socket?.close();
@@ -333,6 +397,7 @@ export class TerminalSession {
     if (this.status === "disposed") return;
     this.offControlStatus();
     this.endOpening("left");
+    this.stopAwaitingHistory();
     if (this.retryTimer) {
       clearTimeout(this.retryTimer);
       this.retryTimer = null;
@@ -419,15 +484,18 @@ export class TerminalSession {
             ...this.openingId(),
           });
         }
+        this.awaitHistory("attach");
       },
       onData: (data) => {
         if (this.termId !== termId) return;
         this.attempt = 0;
+        this.noteHistory(data);
         for (const fn of this.dataListeners) fn(data);
       },
       onClose: (code) => {
         if (this.status === "disposed" || this.termId !== termId) return;
         this.socket = null;
+        this.stopAwaitingHistory();
         // 4404 just means the server hasn't processed term.open yet (the WS
         // handshake succeeds before termId verification). Re-sending term.open
         // would cause term_exists, so re-attach only the WS with the same termId

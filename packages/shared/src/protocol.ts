@@ -502,6 +502,27 @@ export const logEntrySchema = z.discriminatedUnion("kind", [
     writtenChars: logCount,
     replaying: z.boolean(),
   }),
+  /** A terminal was attached or switched to, and its history did not start arriving. */
+  z.strictObject({
+    kind: z.literal("output_not_received"),
+    cockpitTerminalId: logIdSchema,
+    after: z.enum(["attach", "switch"]),
+    waitedMs: logCount,
+  }),
+  /** Output arrived, and writing it to the terminal made no progress. */
+  z.strictObject({
+    kind: z.literal("output_not_written"),
+    cockpitTerminalId: logIdSchema,
+    waitedMs: logCount,
+    unwrittenChars: logCount,
+    /** Steps the client has not yet handed to xterm. */
+    queuedSteps: logCount,
+    /** Writes handed to xterm whose callback has not come back. */
+    xtermWrites: logCount,
+    /** Writes xterm holds and has not parsed; absent when xterm does not tell. */
+    xtermUnparsed: logCount.optional(),
+    replaying: z.boolean(),
+  }),
   z.strictObject({
     kind: z.literal("input"),
     at: z.string(),

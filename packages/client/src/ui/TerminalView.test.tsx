@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BLANK_CHECK_MS } from "../lib/blank-terminal.js";
 import { clientLog } from "../lib/client-log.js";
+import { OUTPUT_STALL_MS } from "../lib/output-stall.js";
 import type { OpeningListener } from "../lib/terminal-open-log.js";
 import { SCROLL_RESTORE_WINDOW_MS } from "../lib/terminal-scroll-memory.js";
 import { TerminalView, type TerminalViewSession } from "./TerminalView.js";
@@ -417,6 +418,38 @@ describe("TerminalView", () => {
       writtenChars: 5,
       replaying: false,
     });
+  });
+
+  it("logs output that xterm never finishes writing, and nothing once it does", () => {
+    vi.useFakeTimers();
+    fitTarget = { cols: 80, rows: 24 };
+    const report = vi.spyOn(clientLog, "report");
+    const f = fakeSession();
+    render(<TerminalView session={f.session} cockpitTerminalId="@1" />);
+    const term = MockTerminal.instances.at(-1) as InstanceType<
+      typeof MockTerminal
+    >;
+    term.deferWrites = true;
+    act(() => f.emitData("hello"));
+    act(() => vi.advanceTimersByTime(OUTPUT_STALL_MS));
+    const stalled = () =>
+      report.mock.calls.filter(([e]) => e.kind === "output_not_written");
+    expect(stalled().map(([e]) => e)).toEqual([
+      {
+        kind: "output_not_written",
+        cockpitTerminalId: "@1",
+        waitedMs: OUTPUT_STALL_MS,
+        unwrittenChars: 5,
+        queuedSteps: 0,
+        xtermWrites: 1,
+        replaying: false,
+      },
+    ]);
+    act(() => term.flushWrites());
+    act(() => f.emitData("more"));
+    act(() => term.flushWrites());
+    act(() => vi.advanceTimersByTime(OUTPUT_STALL_MS * 2));
+    expect(stalled()).toHaveLength(1);
   });
 
   it("logs the session's opening of a terminal as left when another comes first", () => {
