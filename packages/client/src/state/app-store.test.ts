@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 
 import i18n from "../i18n/index.js";
 import type { Notifier, NotifyOptions } from "../lib/notify.js";
+import { ControlClient } from "../ws/control.js";
+import { fakeWebSocketFactory } from "../ws/fake-websocket.js";
 import { createAppStore, newestAddedCockpitTerminalId } from "./app-store.js";
 
 function fakeControl() {
@@ -145,6 +147,43 @@ describe("createAppStore", () => {
     // An empty sync wipes them all (retraction).
     t.control.emit({ t: "notifications.sync", items: [] });
     expect(t.store.getSnapshot().notifications).toEqual([]);
+  });
+
+  it("lists the orgs from a state.sync that arrived before the store subscribed, without selecting a terminal", () => {
+    const factory = fakeWebSocketFactory();
+    const control = new ControlClient({
+      url: "ws://127.0.0.1:8790/ws/control?token=t",
+      createWebSocket: factory.create,
+    });
+    control.connect();
+    const ws = factory.instances[0];
+    if (!ws) throw new Error("ws missing");
+    ws.emitOpen();
+    ws.emitMessage(
+      JSON.stringify({
+        t: "state.sync",
+        cockpitTerminals: [],
+        orgs: ["alpha", "beta"],
+        orgColors: {},
+        orgAliases: {},
+      }),
+    );
+    const selected: string[] = [];
+    const store = createAppStore({
+      control,
+      session: {
+        select: (id) => void selected.push(id),
+        reconnect: () => undefined,
+        retryLostTerm: () => undefined,
+        getTermId: () => null,
+      },
+      notifier: fakeNotifier().notifier,
+    });
+    store.subscribe(() => undefined);
+    expect(store.getSnapshot().orgs).toEqual(["alpha", "beta"]);
+    expect(store.getSnapshot().selectedCockpitTerminalId).toBeNull();
+    expect(selected).toEqual([]);
+    control.dispose();
   });
 
   it("mirrors state.sync / error into the snapshot and notifies subscribers", () => {

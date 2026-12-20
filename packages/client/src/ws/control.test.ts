@@ -261,7 +261,7 @@ describe("ControlClient", () => {
     expect(late.map((m) => m.t)).toEqual(["config.sync", "memo.sync"]);
   });
 
-  it("does not replay state.sync (its delta side effects must run on a live message only)", () => {
+  it("replays the latest state.sync to a later subscriber, so the orgs show with no terminals open", () => {
     const factory = fakeWebSocketFactory();
     const client = new ControlClient({
       url: "ws://127.0.0.1:8790/ws/control?token=t",
@@ -271,17 +271,26 @@ describe("ControlClient", () => {
     const ws = factory.instances[0];
     if (!ws) throw new Error("ws missing");
     ws.emitOpen();
-    ws.emitMessage(
+    const stateSync = (orgs: string[]) =>
       JSON.stringify({
         t: "state.sync",
         cockpitTerminals: [],
-        orgs: [],
+        orgs,
         orgColors: {},
         orgAliases: {},
-      }),
-    );
+      });
+    ws.emitMessage(stateSync(["old"]));
+    ws.emitMessage(stateSync(["alpha", "beta"]));
     const late: ServerMessage[] = [];
     client.onMessage((m) => late.push(m));
-    expect(late).toEqual([]);
+    expect(late).toEqual([
+      {
+        t: "state.sync",
+        cockpitTerminals: [],
+        orgs: ["alpha", "beta"],
+        orgColors: {},
+        orgAliases: {},
+      },
+    ]);
   });
 });
