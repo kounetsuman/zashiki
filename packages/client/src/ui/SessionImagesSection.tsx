@@ -86,7 +86,7 @@ function ImageTile({
         type="button"
         className="si-thumb"
         aria-label={t("footer.images.open", {
-          name: caption || t("footer.images.title"),
+          name: caption || t("sessionInfo.images"),
         })}
         onClick={() => onOpen(image)}
       >
