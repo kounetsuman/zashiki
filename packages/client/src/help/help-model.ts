@@ -158,38 +158,68 @@ export function splitHighlight(
 
 export type InlineSpan =
   | { kind: "text"; text: string }
-  | { kind: "code"; text: string };
+  | { kind: "code"; text: string }
+  /** `:icon:<name>:` — an icon drawn exactly as the app draws it, looked up by name. */
+  | { kind: "icon"; name: string };
+
+/** A table cell is a run of inline spans; an empty cell is an empty run. */
+export type TableRow = InlineSpan[][];
 
 export type MarkdownBlock =
   | { kind: "heading"; level: 1 | 2; spans: InlineSpan[] }
   | { kind: "paragraph"; spans: InlineSpan[] }
   | { kind: "list"; items: InlineSpan[][] }
+  | { kind: "table"; header: TableRow; rows: TableRow[] }
   | { kind: "code"; text: string };
 
-/** Splits backtick-wrapped spans into code and the rest into text. */
+const ICON_TOKEN = /:icon:([a-z_]+):/g;
+
+function pushTextWithIcons(spans: InlineSpan[], text: string): void {
+  let from = 0;
+  for (const m of text.matchAll(ICON_TOKEN)) {
+    if (m.index > from)
+      spans.push({ kind: "text", text: text.slice(from, m.index) });
+    spans.push({ kind: "icon", name: m[1] ?? "" });
+    from = m.index + m[0].length;
+  }
+  if (from < text.length) spans.push({ kind: "text", text: text.slice(from) });
+}
+
+/** Splits backtick-wrapped spans into code, `:icon:<name>:` tokens into icons, and the rest into text. */
 export function parseInline(text: string): InlineSpan[] {
   const spans: InlineSpan[] = [];
   let rest = text;
   for (;;) {
     const open = rest.indexOf("`");
     if (open < 0) {
-      if (rest !== "") spans.push({ kind: "text", text: rest });
+      pushTextWithIcons(spans, rest);
       break;
     }
     const close = rest.indexOf("`", open + 1);
     if (close < 0) {
-      spans.push({ kind: "text", text: rest });
+      pushTextWithIcons(spans, rest);
       break;
     }
-    if (open > 0) spans.push({ kind: "text", text: rest.slice(0, open) });
+    pushTextWithIcons(spans, rest.slice(0, open));
     spans.push({ kind: "code", text: rest.slice(open + 1, close) });
     rest = rest.slice(close + 1);
   }
   return spans;
 }
 
+const TABLE_LINE = /^\s*\|.*\|\s*$/;
+const TABLE_SEPARATOR = /^\s*\|(\s*:?-+:?\s*\|)+\s*$/;
+
+function parseTableRow(line: string): TableRow {
+  return line
+    .trim()
+    .slice(1, -1)
+    .split("|")
+    .map((cell) => parseInline(cell.trim()));
+}
+
 /**
- * Turns the body into a block sequence of paragraphs, headings (#/##), list items (- ), and fenced code (```).
+ * Turns the body into a block sequence of paragraphs, headings (#/##), list items (- ), pipe tables, and fenced code (```).
  * Consecutive plain lines merge into one paragraph (newlines become spaces).
  */
 export function parseMarkdownBlocks(body: string): MarkdownBlock[] {
@@ -229,6 +259,19 @@ export function parseMarkdownBlocks(body: string): MarkdownBlock[] {
         i++;
       }
       blocks.push({ kind: "code", text: code.join("\n") });
+      continue;
+    }
+    if (TABLE_LINE.test(line) && TABLE_SEPARATOR.test(lines[i + 1] ?? "")) {
+      flushAll();
+      const header = parseTableRow(line);
+      const rows: TableRow[] = [];
+      i += 2;
+      while (i < lines.length && TABLE_LINE.test(lines[i] ?? "")) {
+        rows.push(parseTableRow(lines[i] ?? ""));
+        i++;
+      }
+      i--;
+      blocks.push({ kind: "table", header, rows });
       continue;
     }
     const h = line.match(/^(#{1,2})\s+(.+?)\s*$/);

@@ -2,6 +2,7 @@ import type {
   CockpitTerminalInfo,
   CockpitTerminalState,
 } from "@zashiki/shared";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 // Material Symbols Outlined ligature names (the font is loaded in main.tsx; shared with the footer).
@@ -68,32 +69,86 @@ export function StateIcon({
           : STATE_ICONS[session.state];
   const showLimited = session.limited === true;
   return (
+    <StateGlyph
+      stateClass={stateClass}
+      glyph={glyph}
+      title={
+        menuOpen
+          ? t("sessionList.menuOpen")
+          : apiError
+            ? t("sessionList.apiError")
+            : exited
+              ? t("sessionList.exited")
+              : undefined
+      }
+    >
+      {showLimited && <LimitBadge title={t("sessionList.limitReached")} />}
+    </StateGlyph>
+  );
+}
+
+function StateGlyph({
+  stateClass,
+  glyph,
+  title,
+  children,
+}: {
+  stateClass: string;
+  glyph: string;
+  title?: string;
+  children?: ReactNode;
+}) {
+  return (
     <span
       className={`state state-stack state-${stateClass}`}
       aria-hidden="true"
     >
       <span
         className={`material-symbols-outlined state-stack-glyph state-${stateClass}`}
-        title={
-          menuOpen
-            ? t("sessionList.menuOpen")
-            : apiError
-              ? t("sessionList.apiError")
-              : exited
-                ? t("sessionList.exited")
-                : undefined
-        }
+        title={title}
       >
         {glyph}
       </span>
-      {showLimited && (
-        <span
-          className="material-symbols-outlined state-stack-glyph state-limited-badge"
-          title={t("sessionList.limitReached")}
-        >
-          {LIMIT_BADGE}
-        </span>
-      )}
+      {children}
+    </span>
+  );
+}
+
+function LimitBadge({ title }: { title?: string }) {
+  return (
+    <span
+      className="material-symbols-outlined state-stack-glyph state-limited-badge"
+      title={title}
+    >
+      {LIMIT_BADGE}
+    </span>
+  );
+}
+
+type ChipVariant = "agent" | "shell" | "monitor" | "vitest";
+
+function ActivityChip({
+  variant,
+  glyph,
+  stalled = false,
+  title,
+  children,
+}: {
+  variant: ChipVariant;
+  glyph: string;
+  stalled?: boolean;
+  title?: string;
+  children?: ReactNode;
+}) {
+  return (
+    <span
+      className={`session-activity session-activity-${variant}${stalled ? " session-activity-stalled" : ""}`}
+      title={title}
+    >
+      <span className="material-symbols-outlined session-activity-glyph">
+        {glyph}
+      </span>
+      {children}
     </span>
   );
 }
@@ -115,53 +170,104 @@ export function ActivityChips({
   return (
     <>
       {showAgent && (
-        <span
-          className="session-activity session-activity-agent"
+        <ActivityChip
+          variant="agent"
+          glyph={BG_AGENT_GLYPH}
           title={t("sessionList.subagentCountTitle")}
         >
-          <span className="material-symbols-outlined session-activity-glyph">
-            {BG_AGENT_GLYPH}
-          </span>
           {agentCount}
-        </span>
+        </ActivityChip>
       )}
       {shellCount > 0 && (
-        <span
-          className={`session-activity session-activity-shell${shellStalled ? " session-activity-stalled" : ""}`}
+        <ActivityChip
+          variant="shell"
+          glyph={SHELL_GLYPH}
+          stalled={shellStalled}
           title={t(
             shellStalled
               ? "sessionList.shellStalledTitle"
               : "sessionList.shellCountTitle",
           )}
         >
-          <span className="material-symbols-outlined session-activity-glyph">
-            {SHELL_GLYPH}
-          </span>
           {shellCount}
-        </span>
+        </ActivityChip>
       )}
       {monitorCount > 0 && (
-        <span
-          className="session-activity session-activity-monitor"
+        <ActivityChip
+          variant="monitor"
+          glyph={MONITOR_GLYPH}
           title={t("sessionList.monitorCountTitle")}
         >
-          <span className="material-symbols-outlined session-activity-glyph">
-            {MONITOR_GLYPH}
-          </span>
           {monitorCount}
-        </span>
+        </ActivityChip>
       )}
       {vitestCount > 0 && (
-        <span
-          className="session-activity session-activity-vitest"
+        <ActivityChip
+          variant="vitest"
+          glyph={VITEST_GLYPH}
           title={t("sessionList.vitestCountTitle")}
         >
-          <span className="material-symbols-outlined session-activity-glyph">
-            {VITEST_GLYPH}
-          </span>
           {vitestCount}
-        </span>
+        </ActivityChip>
       )}
     </>
   );
+}
+
+type NamedIconDef =
+  | { kind: "state"; stateClass: string; glyph: string }
+  | { kind: "badge" }
+  | { kind: "chip"; variant: ChipVariant; glyph: string; stalled?: boolean };
+
+const stateIcon = (state: CockpitTerminalState): NamedIconDef => ({
+  kind: "state",
+  stateClass: state,
+  glyph: STATE_ICONS[state],
+});
+
+/** Every icon the session list can draw, by the name the Help writes as `:icon:<name>:`. */
+export const NAMED_ICONS: Readonly<Record<string, NamedIconDef>> = {
+  waiting_input: stateIcon("waiting_input"),
+  running: stateIcon("running"),
+  idle: stateIcon("idle"),
+  watching: stateIcon("watching"),
+  starting: stateIcon("starting"),
+  no_claude: stateIcon("no_claude"),
+  exited: stateIcon("exited"),
+  unknown: stateIcon("unknown"),
+  fresh: { kind: "state", stateClass: "fresh", glyph: FRESH_ICON },
+  menu: { kind: "state", stateClass: "menu", glyph: MENU_ICON },
+  api_error: { kind: "state", stateClass: "api_error", glyph: API_ERROR_ICON },
+  limited: { kind: "badge" },
+  agent: { kind: "chip", variant: "agent", glyph: BG_AGENT_GLYPH },
+  shell: { kind: "chip", variant: "shell", glyph: SHELL_GLYPH },
+  shell_stalled: {
+    kind: "chip",
+    variant: "shell",
+    glyph: SHELL_GLYPH,
+    stalled: true,
+  },
+  monitor: { kind: "chip", variant: "monitor", glyph: MONITOR_GLYPH },
+  vitest: { kind: "chip", variant: "vitest", glyph: VITEST_GLYPH },
+};
+
+/** One session-list icon on its own, drawn by the same markup as the list; nothing for an unknown name. */
+export function NamedIcon({ name }: { name: string }) {
+  const def = Object.hasOwn(NAMED_ICONS, name) ? NAMED_ICONS[name] : undefined;
+  switch (def?.kind) {
+    case "state":
+      return <StateGlyph stateClass={def.stateClass} glyph={def.glyph} />;
+    case "badge":
+      return <LimitBadge />;
+    case "chip":
+      return (
+        <ActivityChip
+          variant={def.variant}
+          glyph={def.glyph}
+          stalled={def.stalled}
+        />
+      );
+    default:
+      return null;
+  }
 }

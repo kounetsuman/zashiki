@@ -3,7 +3,7 @@ import { cleanup, render } from "@testing-library/react";
 import type { CockpitTerminalInfo } from "@zashiki/shared";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { StateIcon } from "./SessionStateIcons.js";
+import { NAMED_ICONS, NamedIcon, StateIcon } from "./SessionStateIcons.js";
 
 afterEach(cleanup);
 
@@ -57,5 +57,67 @@ describe("StateIcon", () => {
 
   it("shows the plain idle glyph without the flag", () => {
     expect(glyphOf(base)).toBe("check");
+  });
+});
+
+describe("NamedIcon", () => {
+  function iconOf(name: string) {
+    const { container } = render(<NamedIcon name={name} />);
+    return container.querySelector(".material-symbols-outlined");
+  }
+
+  it("draws a state with the same glyph and state class as the session list", () => {
+    const watching = iconOf("watching");
+    expect(watching?.textContent).toBe("visibility");
+    expect(watching?.className).toContain("state-stack-glyph");
+    expect(watching?.className).toContain("state-watching");
+  });
+
+  it("draws the states that override the lifecycle glyph", () => {
+    expect(iconOf("fresh")?.textContent).toBe("start");
+    expect(iconOf("menu")?.textContent).toBe("settings");
+    expect(iconOf("api_error")?.textContent).toBe("cloud_off");
+  });
+
+  it("draws the usage-limit badge on its own, not overlaid", () => {
+    const badge = iconOf("limited");
+    expect(badge?.textContent).toBe("error");
+    expect(badge?.className).toContain("state-limited-badge");
+  });
+
+  it("draws an activity chip with its colour class and no count", () => {
+    const { container } = render(<NamedIcon name="shell_stalled" />);
+    const chip = container.querySelector(".session-activity");
+    expect(chip?.className).toContain("session-activity-stalled");
+    expect(chip?.textContent).toBe("terminal");
+  });
+
+  it("renders nothing for a name it does not know", () => {
+    const { container } = render(<NamedIcon name="nope" />);
+    expect(container.innerHTML).toBe("");
+  });
+
+  it("covers every state, the badge, and every chip", () => {
+    expect(Object.keys(NAMED_ICONS).sort()).toEqual(
+      [
+        "waiting_input",
+        "running",
+        "idle",
+        "watching",
+        "starting",
+        "no_claude",
+        "exited",
+        "unknown",
+        "fresh",
+        "menu",
+        "api_error",
+        "limited",
+        "agent",
+        "shell",
+        "shell_stalled",
+        "monitor",
+        "vitest",
+      ].sort(),
+    );
   });
 });

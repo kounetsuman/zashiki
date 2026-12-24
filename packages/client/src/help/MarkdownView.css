@@ -63,3 +63,51 @@
   border-radius: 2px;
   padding: 0 1px;
 }
+
+.help-md-table {
+  border-collapse: collapse;
+  margin: 6px 0;
+  width: 100%;
+  color: var(--modal-text-secondary);
+  line-height: 1.5;
+}
+
+.help-md-table th,
+.help-md-table td {
+  border: 1px solid var(--modal-border);
+  padding: 5px 10px;
+  text-align: left;
+  vertical-align: middle;
+}
+
+/* Only the last column holds running text; short labels before it stay on one line. */
+.help-md-table th,
+.help-md-table td:not(:last-child) {
+  white-space: nowrap;
+}
+
+.help-md-table th {
+  background: var(--modal-nav-bg);
+  color: var(--modal-text-dim);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.help-md-icon {
+  display: inline-flex;
+  vertical-align: middle;
+}
+
+.help-md-icon .material-symbols-outlined {
+  font-size: 16px;
+}
+
+/* In the list the badge sits on a state glyph's corner; in the Help it stands alone. */
+.help-md-icon .state-limited-badge {
+  position: static;
+  text-shadow: none;
+}
+
+.help-md-icon .session-activity {
+  margin-left: 0;
+}

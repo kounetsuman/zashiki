@@ -296,3 +296,76 @@ describe("parseMarkdownBlocks", () => {
     ]);
   });
 });
+
+describe("parseInline icon tokens", () => {
+  it("turns :icon:<name>: into an icon span between text spans", () => {
+    expect(parseInline("a :icon:watching: b")).toEqual([
+      { kind: "text", text: "a " },
+      { kind: "icon", name: "watching" },
+      { kind: "text", text: " b" },
+    ]);
+  });
+
+  it("leaves a token inside backticks as code", () => {
+    expect(parseInline("`:icon:idle:`")).toEqual([
+      { kind: "code", text: ":icon:idle:" },
+    ]);
+  });
+
+  it("leaves colons that do not form a token as text", () => {
+    expect(parseInline("at 10:30:00 :icon:")).toEqual([
+      { kind: "text", text: "at 10:30:00 :icon:" },
+    ]);
+  });
+});
+
+describe("parseMarkdownBlocks tables", () => {
+  it("reads a pipe table with a separator row into header and body rows", () => {
+    const blocks = parseMarkdownBlocks(
+      [
+        "前",
+        "",
+        "| Icon | Name |",
+        "| :-: | --- |",
+        "| :icon:idle: | Idle |",
+        "| `x` | Running |",
+        "",
+        "後",
+      ].join("\n"),
+    );
+    expect(blocks).toEqual([
+      { kind: "paragraph", spans: [{ kind: "text", text: "前" }] },
+      {
+        kind: "table",
+        header: [
+          [{ kind: "text", text: "Icon" }],
+          [{ kind: "text", text: "Name" }],
+        ],
+        rows: [
+          [[{ kind: "icon", name: "idle" }], [{ kind: "text", text: "Idle" }]],
+          [[{ kind: "code", text: "x" }], [{ kind: "text", text: "Running" }]],
+        ],
+      },
+      { kind: "paragraph", spans: [{ kind: "text", text: "後" }] },
+    ]);
+  });
+
+  it("keeps a line starting with a pipe as a paragraph when no separator row follows", () => {
+    expect(parseMarkdownBlocks("| not | a table |")).toEqual([
+      {
+        kind: "paragraph",
+        spans: [{ kind: "text", text: "| not | a table |" }],
+      },
+    ]);
+  });
+
+  it("gives an empty cell an empty span list", () => {
+    const [table] = parseMarkdownBlocks(
+      ["| a | b |", "|---|---|", "|  | c |"].join("\n"),
+    );
+    expect(table).toMatchObject({
+      kind: "table",
+      rows: [[[], [{ kind: "text", text: "c" }]]],
+    });
+  });
+});
