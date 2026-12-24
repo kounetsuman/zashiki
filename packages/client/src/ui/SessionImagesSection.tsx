@@ -9,9 +9,9 @@ import {
   imageTabCounts,
   SESSION_IMAGE_TABS,
 } from "../session/session-images.js";
-import { FooterPopover } from "./FooterPopover.js";
+import { SessionInfoSection } from "./SessionInfoSection.js";
 
-import "./SessionImagesPopover.css";
+import "./SessionImagesSection.css";
 
 const TAB_LABEL_KEYS = {
   pasted: "footer.images.tabPasted",
@@ -23,30 +23,25 @@ const EMPTY_KEYS = {
   ai_referenced: "footer.images.emptyAiReferenced",
 } as const satisfies Record<SessionImageTab, string>;
 
-export interface SessionImagesPopoverProps {
+export interface SessionImagesSectionProps {
   images: readonly SessionImage[];
   imageUrl(key: string): string;
   onOpen(image: SessionImage): void;
-  onClose(): void;
 }
 
 /** The active Claude Session's images as thumbnails, newest first; one opens in the Viewer. */
-export function SessionImagesPopover({
+export function SessionImagesSection({
   images,
   imageUrl,
   onOpen,
-  onClose,
-}: SessionImagesPopoverProps) {
+}: SessionImagesSectionProps) {
   const { t } = useTranslation();
   const [tab, setTab] = useState<SessionImageTab>("pasted");
   const counts = imageTabCounts(images);
   const tabImages = imagesInTab(images, tab);
 
   return (
-    <FooterPopover
-      icon="image"
-      title={t("footer.images.title")}
-      closeLabel={t("footer.images.close")}
+    <SessionInfoSection
       tabs={SESSION_IMAGE_TABS.map((each) => ({
         id: each,
         label: t(TAB_LABEL_KEYS[each]),
@@ -54,10 +49,9 @@ export function SessionImagesPopover({
       }))}
       tab={tab}
       onTab={(each) => setTab(each)}
-      onClose={onClose}
     >
       {tabImages.length === 0 ? (
-        <p className="fp-empty">{t(EMPTY_KEYS[tab])}</p>
+        <p className="sis-empty">{t(EMPTY_KEYS[tab])}</p>
       ) : (
         <ul className="si-grid">
           {tabImages.map((image) => (
@@ -70,7 +64,7 @@ export function SessionImagesPopover({
           ))}
         </ul>
       )}
-    </FooterPopover>
+    </SessionInfoSection>
   );
 }
 
@@ -92,7 +86,7 @@ function ImageTile({
         type="button"
         className="si-thumb"
         aria-label={t("footer.images.open", {
-          name: caption || t("footer.images.title"),
+          name: caption || t("sessionInfo.images"),
         })}
         onClick={() => onOpen(image)}
       >

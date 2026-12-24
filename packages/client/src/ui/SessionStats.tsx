@@ -1,5 +1,5 @@
 import type { SessionEvent } from "@zashiki/shared";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -16,25 +16,7 @@ import {
   timelineEvents,
 } from "../session/session-stats.js";
 import { fmtTokens } from "../session/status-footer.js";
-import { Modal } from "./Modal.js";
-import "./SessionStatsModal.css";
-
-export interface SessionStatsModalProps {
-  /** Another Cockpit Terminal starts the view over on its Summary. */
-  cockpitTerminalId: string;
-  /** The Cockpit Terminal's display title, shown beside the modal title. */
-  sessionTitle: string;
-  /** `null` until the first answer arrives. */
-  events: readonly SessionEvent[] | null;
-  onOpenLinks(): void;
-  /** Copies a row's whole text: its key on the Summary, its untruncated text on the Timeline. */
-  onCopy(text: string): void;
-  onClose(): void;
-}
-
-type Mode = "summary" | "timeline";
-
-const MODES: readonly Mode[] = ["summary", "timeline"];
+import "./SessionStats.css";
 
 const FILTER_LABEL_KEYS: Record<TimelineFilter, string> = {
   all: "sessionStats.filterAll",
@@ -44,97 +26,77 @@ const FILTER_LABEL_KEYS: Record<TimelineFilter, string> = {
   denials: "sessionStats.filterDenials",
 };
 
-/**
- * What the current Claude Session did: per-group counts (Summary) and the same activity in time
- * order (Timeline). Picking a Summary row opens the Timeline narrowed to that row.
- */
-export function SessionStatsModal(props: SessionStatsModalProps) {
-  return <SessionStatsView key={props.cockpitTerminalId} {...props} />;
+export interface SessionStatsSummaryProps {
+  /** `null` until the first answer arrives. */
+  events: readonly SessionEvent[] | null;
+  /** Picking a row shows the Timeline narrowed to it. */
+  onPick(row: RowFilter): void;
+  onCopy(text: string): void;
+  onOpenLinks(): void;
 }
 
-function SessionStatsView({
-  sessionTitle,
+/** What the current Claude Session did, as per-group counts. */
+export function SessionStatsSummary({
   events,
-  onOpenLinks,
+  onPick,
   onCopy,
-  onClose,
-}: SessionStatsModalProps) {
-  const { t } = useTranslation();
-  const [mode, setMode] = useState<Mode>("summary");
-  const [filter, setFilter] = useState<TimelineFilter>("all");
-  const [row, setRow] = useState<RowFilter | null>(null);
-
-  const showRow = (picked: RowFilter) => {
-    setRow(picked);
-    setFilter(picked.group);
-    setMode("timeline");
-  };
-  const pickFilter = (picked: TimelineFilter) => {
-    setFilter(picked);
-    setRow(null);
-  };
-
-  const header = (
-    <div className="sst-header">
-      <span className="sst-session-title">{sessionTitle}</span>
-      <div
-        className="sst-modes"
-        role="radiogroup"
-        aria-label={t("sessionStats.modes")}
-      >
-        {MODES.map((m) => (
-          // biome-ignore lint/a11y/useSemanticElements: a segmented control, not a form radio
-          <button
-            key={m}
-            type="button"
-            role="radio"
-            aria-checked={mode === m}
-            className="sst-mode"
-            onClick={() => setMode(m)}
-          >
-            {t(
-              m === "summary"
-                ? "sessionStats.modeSummary"
-                : "sessionStats.modeTimeline",
-            )}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-
+  onOpenLinks,
+}: SessionStatsSummaryProps) {
   return (
-    <Modal
-      title={t("sessionStats.title")}
-      closeLabel={t("common.close")}
-      onClose={onClose}
-      className="session-stats-modal"
-      headerContent={header}
-    >
-      <div className="sst-body scrollbar-persistent">
-        {events === null ? (
-          <p className="sst-empty">{t("common.loading")}</p>
-        ) : events.length === 0 ? (
-          <p className="sst-empty">{t("sessionStats.empty")}</p>
-        ) : mode === "summary" ? (
-          <Summary
-            events={events}
-            onPick={showRow}
-            onCopy={onCopy}
-            onOpenLinks={onOpenLinks}
-          />
-        ) : (
-          <Timeline
-            events={events}
-            filter={filter}
-            row={row}
-            onFilter={pickFilter}
-            onClearRow={() => setRow(null)}
-            onCopy={onCopy}
-          />
-        )}
-      </div>
-    </Modal>
+    <StatsBody events={events}>
+      {(loaded) => (
+        <Summary
+          events={loaded}
+          onPick={onPick}
+          onCopy={onCopy}
+          onOpenLinks={onOpenLinks}
+        />
+      )}
+    </StatsBody>
+  );
+}
+
+export interface SessionStatsTimelineProps {
+  /** `null` until the first answer arrives. */
+  events: readonly SessionEvent[] | null;
+  filter: TimelineFilter;
+  row: RowFilter | null;
+  onFilter(filter: TimelineFilter): void;
+  onClearRow(): void;
+  /** Copies a row's untruncated text. */
+  onCopy(text: string): void;
+}
+
+/** The current Claude Session's activity in time order, narrowed by a filter or a Summary row. */
+export function SessionStatsTimeline({
+  events,
+  ...rest
+}: SessionStatsTimelineProps) {
+  return (
+    <StatsBody events={events}>
+      {(loaded) => <Timeline events={loaded} {...rest} />}
+    </StatsBody>
+  );
+}
+
+function StatsBody({
+  events,
+  children,
+}: {
+  events: readonly SessionEvent[] | null;
+  children(events: readonly SessionEvent[]): ReactNode;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="sst-body">
+      {events === null ? (
+        <p className="sst-empty">{t("common.loading")}</p>
+      ) : events.length === 0 ? (
+        <p className="sst-empty">{t("sessionStats.empty")}</p>
+      ) : (
+        children(events)
+      )}
+    </div>
   );
 }
 

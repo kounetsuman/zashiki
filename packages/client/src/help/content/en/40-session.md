@@ -26,12 +26,18 @@ The main area shows the terminal (Claude's output) and conversation header for t
 ## Session footer
 
 - The footer under the terminal shows the model, tokens, and elapsed time of the session.
-- The **link** button lists the URLs that came up in the conversation, by tab.
-- The **image** button lists the session's images as thumbnails, with the number of images on the button. **Pasted** holds the images you pasted (captioned `#N` and the time); **Seen by AI** holds the images that came back to Claude from a tool, such as a file it read or a screenshot it took (captioned with the file or tool name). Click a thumbnail to open the image full size in the Viewer.
-- The **paste** button lists the texts you pasted into the session, newest first, with the number of texts on the button. Each one shows `#N`, its line count, the time, and its first two lines. Hover over a text (or move focus to it) to copy the whole text or open it in the Viewer.
-- While Claude keeps a task list, the **task** button shows how many tasks are done out of all of them (such as `3/7`). Its popover shows the same count with a progress bar and lists the tasks in the order Claude made them: a done task is struck through, the task in progress is highlighted with what Claude is doing under it, and the rest wait with an empty circle. The list is read-only. The button goes away while there is no task.
-- The **commit** button lists the commits Claude made in the session, with their number on the button; the number stands out in the attention color while a commit is not pushed yet. The popover shows the branch of the latest commit at the top and lists **Not pushed** before **Pushed**, newest first in each. Each commit shows its subject, short hash, time, and the lines it added and removed. A merge commit is labeled **merge**, and its lines and changes are what it brought into the branch it was merged into. Click a commit to open its changes in the Viewer; hover over it (or move focus to it) to copy its hash. When Claude created a pull request in the session, it is linked at the bottom and opens in the browser.
-- Only one of these popovers is open at a time. `Escape` or the close button closes it and returns focus to the terminal.
+
+## Session info
+
+- While a session is selected, a toolbar shows under the SESSION LIST with the **links**, **images**, **pasted texts**, **commits**, **stats** and **timeline** icons.
+- The links, images, pasted texts and commits icons show a count at their bottom right (none at zero). While a commit is not pushed yet, the commits count stands out in the attention color.
+- Clicking an icon opens the **Session info** dialog with that icon's tab selected. The tabs at its top move between the lists without closing it. `Escape`, the close button, or a click outside the dialog closes it and returns focus to the terminal.
+- **Links**: the URLs that came up in the conversation, by tab.
+- **Images**: the session's images as thumbnails. **Pasted** holds the images you pasted (captioned `#N` and the time); **Seen by AI** holds the images that came back to Claude from a tool, such as a file it read or a screenshot it took (captioned with the file or tool name). Click a thumbnail to open the image full size in the Viewer.
+- **Pasted texts**: the texts you pasted into the session, newest first. Each one shows `#N`, its line count, the time, and its first two lines. Hover over a text (or move focus to it) to copy the whole text or open it in the Viewer.
+- **Commits**: the commits Claude made in the session. The branch of the latest commit shows at the top, and **Not pushed** comes before **Pushed**, newest first in each. Each commit shows its subject, short hash, time, and the lines it added and removed. A merge commit is labeled **merge**, and its lines and changes are what it brought into the branch it was merged into. Click a commit to open its changes in the Viewer; hover over it (or move focus to it) to copy its hash. When Claude created a pull request in the session, it is linked at the bottom and opens in the browser.
+- **Stats**: what Claude did in the session, counted in four groups: files, commands, external access and denials. Click a row to move to the **Timeline** narrowed to it. **All links** under external access moves to the **Links** tab.
+- **Timeline**: the same activity in time order. The buttons at its top narrow it by kind.
 
 ## Conversation header
 

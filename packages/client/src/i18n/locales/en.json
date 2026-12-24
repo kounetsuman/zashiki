@@ -383,8 +383,6 @@
       "lastUpdated": "updated {{time}}"
     },
     "links": {
-      "title": "Links in this session",
-      "close": "Close",
       "tabConversation": "In the conversation",
       "tabAiReferenced": "Referenced by AI",
       "tabFailed": "Failed",
@@ -407,8 +405,6 @@
       "stateClosed": "Closed"
     },
     "images": {
-      "title": "Images",
-      "close": "Close",
       "tabPasted": "Pasted",
       "tabAiReferenced": "Seen by AI",
       "emptyPasted": "No images have been pasted into this conversation yet",
@@ -416,22 +412,13 @@
       "open": "Open {{name}} in the Viewer"
     },
     "pastedTexts": {
-      "title": "Pasted texts",
-      "close": "Close",
       "empty": "No text has been pasted into this conversation yet",
       "rowTitle_one": "#{{number}} · {{count}} line",
       "rowTitle_other": "#{{number}} · {{count}} lines",
       "copy": "Copy the text",
       "open": "Open in the Viewer"
     },
-    "tasks": {
-      "title": "Tasks",
-      "close": "Close",
-      "progress": "Tasks done"
-    },
     "commits": {
-      "title": "Commits",
-      "close": "Close",
       "empty": "No commit has been made in this conversation yet",
       "branch": "The branch of the latest commit",
       "notPushed": "Not pushed",
@@ -705,11 +692,6 @@
   "sessionStats": {
     "copy": "Copy",
     "copyRow": "Copy: {{text}}",
-    "title": "Session stats",
-    "open": "Session stats",
-    "modes": "View",
-    "modeSummary": "Summary",
-    "modeTimeline": "Timeline",
     "empty": "Nothing has happened in this Claude Session yet",
     "groupFiles": "Files",
     "groupCommands": "Commands",
@@ -911,5 +893,17 @@
       "quiet": "quiet {{age}} (>{{min}}m)",
       "repeat": "last line repeated {{count}}×: {{line}}"
     }
+  },
+  "sessionInfo": {
+    "title": "Session info",
+    "toolbar": "Session info",
+    "tabs": "Session info sections",
+    "links": "Links",
+    "images": "Images",
+    "pastedTexts": "Pasted texts",
+    "commits": "Commits",
+    "stats": "Stats",
+    "timeline": "Timeline",
+    "notPushed": "Some commits are not pushed yet"
   }
 }

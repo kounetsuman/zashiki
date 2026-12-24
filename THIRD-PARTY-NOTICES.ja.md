@@ -28,7 +28,7 @@ zashiki は多数のオープンソースソフトウェアに依存していま
 
 ### 同梱しているアセット
 
-- セッションリンクのポップオーバーの Pull Request / Issue アイコンは、GitHub の [Octicons](https://github.com/primer/octicons)（`git-pull-request-16` / `issue-opened-16`）のパスデータを流用している。MIT License, Copyright (c) GitHub Inc.
+- セッションのリンクの一覧の Pull Request / Issue アイコンは、GitHub の [Octicons](https://github.com/primer/octicons)（`git-pull-request-16` / `issue-opened-16`）のパスデータを流用している。MIT License, Copyright (c) GitHub Inc.
 
 ## 完全な一覧の生成
 

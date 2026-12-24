@@ -1,0 +1,58 @@
+.session-info-toolbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-top: 1px solid var(--ui-border-subtle);
+  background: var(--ui-sunken);
+}
+
+.sit-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--ui-text-dim);
+  cursor: pointer;
+}
+
+.sit-button:hover,
+.sit-button:focus-visible,
+.sit-button[aria-pressed="true"] {
+  background: var(--ui-hover-strong);
+  color: var(--ui-text);
+}
+
+.sit-icon {
+  font-size: 18px;
+}
+
+.sit-badge {
+  position: absolute;
+  right: 0;
+  bottom: 1px;
+  min-width: 14px;
+  padding: 0 3px;
+  border: 1px solid var(--ui-sunken);
+  border-radius: 7px;
+  background: var(--ui-control-bg-hover);
+  color: var(--ui-text-body);
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 12px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.sit-badge-attention {
+  background: var(--status-attention-bg);
+  color: var(--status-attention);
+  border-color: var(--status-attention-border);
+}

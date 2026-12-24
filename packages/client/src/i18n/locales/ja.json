@@ -383,8 +383,6 @@
       "lastUpdated": "最終更新 {{time}}"
     },
     "links": {
-      "title": "このセッションのリンク",
-      "close": "閉じる",
       "tabConversation": "会話に出たもの",
       "tabAiReferenced": "AI が参照したもの",
       "tabFailed": "失敗したもの",
@@ -407,8 +405,6 @@
       "stateClosed": "クローズ済み"
     },
     "images": {
-      "title": "画像",
-      "close": "閉じる",
       "tabPasted": "貼り付けた",
       "tabAiReferenced": "AIが見た",
       "emptyPasted": "この会話にはまだ画像を貼り付けていません",
@@ -416,22 +412,13 @@
       "open": "{{name}}をViewerで開く"
     },
     "pastedTexts": {
-      "title": "貼り付けたテキスト",
-      "close": "閉じる",
       "empty": "この会話にはまだテキストを貼り付けていません",
       "rowTitle_one": "#{{number}} · {{count}}行",
       "rowTitle_other": "#{{number}} · {{count}}行",
       "copy": "テキストをコピー",
       "open": "Viewerで開く"
     },
-    "tasks": {
-      "title": "タスク",
-      "close": "閉じる",
-      "progress": "終わったタスク"
-    },
     "commits": {
-      "title": "コミット",
-      "close": "閉じる",
       "empty": "この会話ではまだコミットしていません",
       "branch": "最新のコミットのブランチ",
       "notPushed": "pushしていない",
@@ -705,11 +692,6 @@
   "sessionStats": {
     "copy": "コピー",
     "copyRow": "コピー: {{text}}",
-    "title": "セッションの統計",
-    "open": "セッションの統計",
-    "modes": "表示",
-    "modeSummary": "サマリー",
-    "modeTimeline": "タイムライン",
     "empty": "この Claude Session ではまだ何も起きていません",
     "groupFiles": "ファイル",
     "groupCommands": "コマンド",
@@ -911,5 +893,17 @@
       "quiet": "無出力 {{age}} (>{{min}}m)",
       "repeat": "末尾の同じ行が {{count}} 回続く: {{line}}"
     }
+  },
+  "sessionInfo": {
+    "title": "セッションの情報",
+    "toolbar": "セッションの情報",
+    "tabs": "セッションの情報の種類",
+    "links": "リンク",
+    "images": "画像",
+    "pastedTexts": "貼り付けたテキスト",
+    "commits": "コミット",
+    "stats": "統計",
+    "timeline": "タイムライン",
+    "notPushed": "まだpushしていないコミットがあります"
   }
 }

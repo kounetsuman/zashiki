@@ -25,17 +25,19 @@ Main Area
 
 Sub Area
 ├ Cockpit Terminal List View — grouped by Organization; a row is a Cockpit Terminal (select → shown in the Cockpit View)
+│ └ Session Info Toolbar — under the list for the active Cockpit Terminal: one button per Session Info View tab, with a count badge (`src/ui/SessionInfoToolbar.test.tsx`)
 ├ Background Task View — the Cockpit Terminals idle for a day or more, grouped at the top (`src/lib/idle-cockpit-terminals.test.ts`); below them every Cockpit Terminal's background Bash tasks, stalled ones first, with the rule that flagged them (`src/session/background-task-rows.test.ts`)
 └ Notification View (unread/read) / Help View / Settings View
 
 Navigation Area — switches Sub Area Views
-Cockpit Footer — per-terminal status
-├ Session Links — a modeless popover listing the URLs the Claude Session has seen (`src/session/session-links.test.ts`)
-├ Session Images — a modeless popover listing, as thumbnails, the images pasted into the Claude Session and those its tools returned; one opens in the Viewer (`src/session/session-images.test.ts`)
-├ Session Pasted Texts — a modeless popover listing the texts pasted into the Claude Session with their first lines; one can be copied or opened in the Viewer (`src/ui/SessionPastedTextsPopover.test.tsx`)
-├ Session Tasks — a modeless popover listing Claude's task list for the Claude Session with its progress; the footer button shows only while there is a task (`src/ui/SessionTasksPopover.test.tsx`)
-├ Session Commits — a modeless popover listing the commits the Claude Session made, not pushed first, and the pull request it created; a commit's patch opens in the Viewer (`src/ui/SessionCommitsPopover.test.tsx`)
-└ Session Stats View — a modal opened here: what the Claude Session did, as Summary (files, commands, external access, denials) and Timeline (`src/session/session-stats.test.ts`)
+Cockpit Footer — per-terminal status: model, tokens, elapsed time
+Session Info View — a modal opened from the Session Info Toolbar on the tab clicked (`src/ui/SessionInfoModal.test.tsx`)
+├ Links — the URLs the Claude Session has seen (`src/session/session-links.test.ts`)
+├ Images — as thumbnails, the images pasted into the Claude Session and those its tools returned; one opens in the Viewer (`src/session/session-images.test.ts`)
+├ Pasted Texts — the texts pasted into the Claude Session with their first lines; one can be copied or opened in the Viewer (`src/ui/SessionPastedTextsSection.test.tsx`)
+├ Commits — the commits the Claude Session made, not pushed first, and the pull request it created; a commit's patch opens in the Viewer (`src/ui/SessionCommitsSection.test.tsx`)
+├ Stats — what the Claude Session did, counted as files, commands, external access and denials; a row opens the Timeline narrowed to it (`src/session/session-stats.test.ts`)
+└ Timeline — the same activity in time order (`src/session/session-stats.test.ts`)
 Overlays — Notification Toast, Modal, Dashboard
 ```
 

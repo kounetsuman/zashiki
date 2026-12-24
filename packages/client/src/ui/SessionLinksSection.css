@@ -26,7 +26,8 @@
 }
 
 .sl-list {
-  max-height: 340px;
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
   padding: 4px 6px 8px;
 }

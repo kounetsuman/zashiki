@@ -995,6 +995,10 @@ textarea {
   pointer-events: none;
 }
 
+.app-tooltip.app-tooltip-end {
+  transform: translateX(-100%) translateY(-100%) translateY(-6px);
+}
+
 /* ---- メインエリア上部の統合タブ列（issue #149） ---- */
 
 .update-banner {
