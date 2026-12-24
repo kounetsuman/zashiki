@@ -58,3 +58,29 @@
   text-align: center;
   color: var(--ui-text-faint);
 }
+
+.sis-icon-button {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--ui-text-dim);
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.sis-icon-button .material-symbols-outlined {
+  font-size: 16px;
+}
+
+.sis-icon-button:hover,
+.sis-icon-button:focus-visible {
+  background: var(--ui-hover-strong);
+  color: var(--ui-text);
+}
