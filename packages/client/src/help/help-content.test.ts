@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { NAMED_ICONS } from "../ui/SessionStateIcons.js";
 import { VIEW_DEFS } from "../ui/views.js";
 import { getHelpTopics, HELP_CATEGORIES } from "./help-content.js";
 
@@ -58,5 +59,25 @@ describe("view-switch shortcuts in the Help", () => {
         }
       });
     }
+  }
+});
+
+describe("icons in the Help", () => {
+  for (const locale of ["ja", "en"]) {
+    it(`names only icons the app can draw (${locale})`, () => {
+      for (const topic of getHelpTopics(locale)) {
+        for (const m of topic.body.matchAll(/:icon:([a-z_]+):/g)) {
+          expect(Object.keys(NAMED_ICONS)).toContain(m[1]);
+        }
+      }
+    });
+
+    it(`explains every session-list icon in session-list (${locale})`, () => {
+      const body =
+        getHelpTopics(locale).find((t) => t.id === "session-list")?.body ?? "";
+      for (const name of Object.keys(NAMED_ICONS)) {
+        expect(body).toContain(`:icon:${name}:`);
+      }
+    });
   }
 });
