@@ -297,6 +297,9 @@ pub struct SessionUsageData {
     /// Epoch-ms of that reply, so the reading can be weighed against Claude Code's statusLine report.
     /// None when the reply carried no parseable timestamp.
     pub model_at_ms: Option<u64>,
+    /// Epoch-ms of the newest prompt the user sent. Unlike `turn_started_at_ms`, a background task
+    /// notice or a meta line does not move it.
+    pub last_prompt_at_ms: Option<u64>,
 }
 
 /// The session's totals from its first line up to its most recent compaction.
@@ -522,6 +525,7 @@ pub struct SessionUsageScan {
     turn_tokens: u64,
     first_event_at_ms: Option<u64>,
     turn_started_at_ms: Option<u64>,
+    last_prompt_at_ms: Option<u64>,
     model: Option<String>,
     model_at_ms: Option<u64>,
     before_compaction: Option<BeforeCompaction>,
@@ -574,6 +578,9 @@ impl SessionUsageScan {
             self.first_event_at_ms.get_or_insert(ts);
         }
         if is_human_prompt(&event) {
+            if is_user_sent_prompt(&event) {
+                self.last_prompt_at_ms = ts.or(self.last_prompt_at_ms);
+            }
             self.turn_tokens = 0;
             self.turn_replies = ReplyUsage::default();
             if let Some(ts) = ts {
@@ -608,6 +615,7 @@ impl SessionUsageScan {
             before_compaction: self.before_compaction,
             model: self.model.clone(),
             model_at_ms: self.model_at_ms,
+            last_prompt_at_ms: self.last_prompt_at_ms,
         })
     }
 }
@@ -1265,6 +1273,19 @@ mod tests {
         assert_eq!(u.turn_tokens, 100 + 7);
         assert_eq!(u.session_started_at_ms, 946_684_800_000);
         assert_eq!(u.turn_started_at_ms, 946_684_800_000 + 60_000);
+    }
+
+    #[test]
+    fn last_prompt_ignores_task_notices_that_start_a_turn() {
+        let jsonl = [
+            user_at("2000-01-01T00:00:00Z", json!("最初")),
+            assistant_usage("2000-01-01T00:00:05Z", 1, 0, 1),
+            user_at("2000-01-01T00:01:00Z", json!("<task-notification><task-id>b1</task-id></task-notification>")),
+        ]
+        .join("\n");
+        let u = session_usage(&jsonl).unwrap();
+        assert_eq!(u.turn_started_at_ms, 946_684_800_000 + 60_000);
+        assert_eq!(u.last_prompt_at_ms, Some(946_684_800_000));
     }
 
     fn assistant_reply_block(id: &str, ts: &str, block: &str, input: u64, output: u64) -> String {

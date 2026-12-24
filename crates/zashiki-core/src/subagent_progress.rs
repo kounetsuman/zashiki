@@ -35,19 +35,19 @@ fn is_live(record: &SubagentRecord, now_ms: u64) -> bool {
     !record.finished && now_ms.saturating_sub(record.last_write_ms) <= LIVE_WITHIN_MS
 }
 
-/// The batch is every subagent started since the turn began plus any still live from before it.
+/// The batch is every subagent started since the user's last prompt plus any still live from before it.
 /// Nothing is reported while none of them is live: the session row already says the work is done.
 pub fn subagent_progress(
     records: &[SubagentRecord],
     now_ms: u64,
-    turn_started_ms: Option<u64>,
+    prompt_sent_ms: Option<u64>,
 ) -> Option<SubagentProgress> {
     if !records.iter().any(|r| is_live(r, now_ms)) {
         return None;
     }
     let batch: Vec<&SubagentRecord> = records
         .iter()
-        .filter(|r| is_live(r, now_ms) || turn_started_ms.is_some_and(|t| r.started_ms >= t))
+        .filter(|r| is_live(r, now_ms) || prompt_sent_ms.is_some_and(|t| r.started_ms >= t))
         .collect();
     let mut quiet: Vec<QuietSubagent> = batch
         .iter()

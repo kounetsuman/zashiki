@@ -578,15 +578,15 @@ impl StatusPoller {
             d.model.clone().map(|model| ModelReading { model, at_ms: d.model_at_ms })
         });
         let model = resolve_model(reported_model, transcript_model);
-        let turn_started_ms = usage_data.as_ref().map(|d| d.turn_started_at_ms);
+        let prompt_sent_ms = usage_data.as_ref().and_then(|d| d.last_prompt_at_ms);
         let subagent_progress = match footer_sid {
             Some(sid) => {
                 let now_ms = ports.now_ms();
-                let since_ms = turn_started_ms
+                let since_ms = prompt_sent_ms
                     .unwrap_or(now_ms)
                     .min(now_ms.saturating_sub(LIVE_WITHIN_MS));
                 let records = ports.subagent_records(&cwd, sid, since_ms).await;
-                batch_progress(&records, now_ms, turn_started_ms).map(subagent_progress_wire)
+                batch_progress(&records, now_ms, prompt_sent_ms).map(subagent_progress_wire)
             }
             None => None,
         };
@@ -882,6 +882,7 @@ mod tests {
             before_compaction: None,
             model: model.map(str::to_string),
             model_at_ms: model.map(|_| model_at_ms),
+            last_prompt_at_ms: Some(1000),
         }
     }
 
