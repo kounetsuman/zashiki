@@ -25,17 +25,19 @@ Main Area
 
 Sub Area
 ├ Cockpit Terminal List View — Organization で束ねる。行 = Cockpit Terminal（選択で Cockpit View に表示）
+│ └ Session Info Toolbar — 一覧の下に、アクティブな Cockpit Terminal の Session Info View のタブごとのボタンを数のバッジつきで並べる（`src/ui/SessionInfoToolbar.test.tsx`）
 ├ Background Task View — 1日以上放置されている Cockpit Terminal を先頭にまとめて出す（`src/lib/idle-cockpit-terminals.test.ts`）。その下に各 Cockpit Terminal のバックグラウンド Bash タスク。止まっていそうなものを先頭に、判定した理由つきで出す（`src/session/background-task-rows.test.ts`）
 └ Notification View（未読/既読）/ Help View / Settings View
 
 Navigation Area — Sub Area View の切替
-Cockpit Footer — Cockpit Terminal ごとの状態
-├ Session Links — Claude Session に出た URL を一覧するモードレスのポップオーバー（`src/session/session-links.test.ts`）
-├ Session Images — Claude Session に貼り付けた画像と、ツールが返した画像をサムネイルで一覧するモードレスのポップオーバー。クリックで Viewer に開く（`src/session/session-images.test.ts`）
-├ Session Pasted Texts — Claude Session に貼り付けたテキストを最初の数行つきで一覧するモードレスのポップオーバー。コピーするか Viewer に開ける（`src/ui/SessionPastedTextsPopover.test.tsx`）
-├ Session Tasks — Claude が Claude Session で持つタスクリストを進み具合つきで一覧するモードレスのポップオーバー。フッターのボタンはタスクがある間だけ出る（`src/ui/SessionTasksPopover.test.tsx`）
-├ Session Commits — Claude Sessionがしたコミットをpushしていないものから一覧し、作ったpull requestを添えるモードレスのポップオーバー。コミットの差分をViewerに開ける（`src/ui/SessionCommitsPopover.test.tsx`）
-└ Session Stats View — ここから開くモーダル。Claude Session がしたことを Summary（ファイル・コマンド・外部アクセス・拒否）と Timeline で見せる（`src/session/session-stats.test.ts`）
+Cockpit Footer — Cockpit Terminal ごとの状態（モデル・トークン・経過時間）
+Session Info View — Session Info Toolbar から、押したボタンのタブを選んで開くモーダル（`src/ui/SessionInfoModal.test.tsx`）
+├ Links — Claude Session に出た URL（`src/session/session-links.test.ts`）
+├ Images — Claude Session に貼り付けた画像と、ツールが返した画像のサムネイル。クリックで Viewer に開く（`src/session/session-images.test.ts`）
+├ Pasted Texts — Claude Session に貼り付けたテキストを最初の数行つきで。コピーするか Viewer に開ける（`src/ui/SessionPastedTextsSection.test.tsx`）
+├ Commits — Claude Sessionがしたコミットをpushしていないものから並べ、作ったpull requestを添える。コミットの差分をViewerに開ける（`src/ui/SessionCommitsSection.test.tsx`）
+├ Stats — Claude Session がしたことをファイル・コマンド・外部アクセス・拒否に分けて数える。行を押すとその行に絞った Timeline に移る（`src/session/session-stats.test.ts`）
+└ Timeline — 同じできごとを時刻の順に（`src/session/session-stats.test.ts`）
 Overlay — Notification Toast, Modal, Dashboard
 ```
 

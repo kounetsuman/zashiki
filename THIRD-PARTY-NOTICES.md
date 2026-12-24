@@ -30,7 +30,7 @@ project under MPL).
 
 ### Bundled Assets
 
-- The pull request and issue icons in the session links popover reuse the path data of GitHub's [Octicons](https://github.com/primer/octicons) (`git-pull-request-16`, `issue-opened-16`), MIT License, Copyright (c) GitHub Inc.
+- The pull request and issue icons in the session links list reuse the path data of GitHub's [Octicons](https://github.com/primer/octicons) (`git-pull-request-16`, `issue-opened-16`), MIT License, Copyright (c) GitHub Inc.
 
 ## Generating the Full List
 
