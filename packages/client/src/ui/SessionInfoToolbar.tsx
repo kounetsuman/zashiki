@@ -48,6 +48,7 @@ export function SessionInfoToolbar({
         return (
           <Tooltip
             key={tab}
+            align="end"
             label={
               attention ? `${label} · ${t("sessionInfo.notPushed")}` : label
             }

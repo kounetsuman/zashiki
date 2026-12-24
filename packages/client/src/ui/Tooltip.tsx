@@ -8,10 +8,13 @@ import { type ReactNode, useState } from "react";
 export function Tooltip({
   label,
   className,
+  align = "start",
   children,
 }: {
   label: string;
   className?: string;
+  /** Which edge of the group the label lines up with; `end` keeps it inside a window's right edge. */
+  align?: "start" | "end";
   children: ReactNode;
 }) {
   const [anchor, setAnchor] = useState<{ left: number; top: number } | null>(
@@ -26,14 +29,16 @@ export function Tooltip({
       aria-label={label}
       onMouseEnter={(e) => {
         const r = e.currentTarget.getBoundingClientRect();
-        setAnchor({ left: r.left, top: r.top });
+        setAnchor({ left: align === "end" ? r.right : r.left, top: r.top });
       }}
       onMouseLeave={() => setAnchor(null)}
     >
       {children}
       {anchor !== null && (
         <span
-          className="app-tooltip"
+          className={
+            align === "end" ? "app-tooltip app-tooltip-end" : "app-tooltip"
+          }
           role="tooltip"
           style={{ left: anchor.left, top: anchor.top }}
         >
