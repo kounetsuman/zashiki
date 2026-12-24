@@ -12,9 +12,9 @@ import {
   tabCounts,
 } from "../session/session-links.js";
 
-import { FooterPopover } from "./FooterPopover.js";
+import { SessionInfoSection } from "./SessionInfoSection.js";
 
-import "./SessionLinksPopover.css";
+import "./SessionLinksSection.css";
 
 const TABS: readonly SessionLinkTab[] = [
   "conversation",
@@ -55,20 +55,18 @@ const ISSUE_ICON_PATHS = [
   "M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0ZM1.5 8a6.5 6.5 0 1 0 13 0 6.5 6.5 0 0 0-13 0Z",
 ];
 
-export interface SessionLinksPopoverProps {
+export interface SessionLinksSectionProps {
   links: readonly SessionLink[];
   faviconUrl?: (origin: string) => string;
-  onClose(): void;
   onCopy(url: string): void;
 }
 
 /** The active Claude Session's links, by tab, kind filter, and kind group. */
-export function SessionLinksPopover({
+export function SessionLinksSection({
   links,
   faviconUrl,
-  onClose,
   onCopy,
-}: SessionLinksPopoverProps) {
+}: SessionLinksSectionProps) {
   const { t } = useTranslation();
   const [tab, setTab] = useState<SessionLinkTab>("conversation");
   const [chosenFilter, setChosenFilter] = useState<LinkFilter>("all");
@@ -80,10 +78,7 @@ export function SessionLinksPopover({
   const groups = groupLinks(tabLinks, filter);
 
   return (
-    <FooterPopover
-      icon="link"
-      title={t("footer.links.title")}
-      closeLabel={t("footer.links.close")}
+    <SessionInfoSection
       tabs={TABS.map((each) => ({
         id: each,
         label: t(TAB_LABEL_KEYS[each]),
@@ -94,10 +89,9 @@ export function SessionLinksPopover({
         setTab(each);
         setChosenFilter("all");
       }}
-      onClose={onClose}
     >
       {tabLinks.length === 0 ? (
-        <p className="fp-empty">
+        <p className="sis-empty">
           {t(
             tab === "failed"
               ? "footer.links.emptyFailed"
@@ -116,7 +110,7 @@ export function SessionLinksPopover({
                 onClick={() => setChosenFilter(chip.filter)}
               >
                 {t(FILTER_LABEL_KEYS[chip.filter])}
-                <span className="fp-count">{chip.count}</span>
+                <span className="sis-count">{chip.count}</span>
               </button>
             ))}
           </div>
@@ -145,7 +139,7 @@ export function SessionLinksPopover({
           </div>
         </>
       )}
-    </FooterPopover>
+    </SessionInfoSection>
   );
 }
 
@@ -178,7 +172,7 @@ function LinkRow({
       <span className="sl-row-actions">
         <button
           type="button"
-          className="fp-icon-button"
+          className="sis-icon-button"
           aria-label={t("footer.links.copy")}
           onClick={() => onCopy(link.url)}
         >
@@ -187,7 +181,7 @@ function LinkRow({
           </span>
         </button>
         <a
-          className="fp-icon-button"
+          className="sis-icon-button"
           href={link.url}
           target="_blank"
           rel="noreferrer"

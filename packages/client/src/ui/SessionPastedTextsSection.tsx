@@ -3,34 +3,27 @@ import { useTranslation } from "react-i18next";
 
 import { fmtImageTime } from "../session/session-images.js";
 import { pastedTextsNewestFirst } from "../session/session-pasted-texts.js";
-import { FooterPopover } from "./FooterPopover.js";
+import { SessionInfoSection } from "./SessionInfoSection.js";
 
-import "./SessionPastedTextsPopover.css";
+import "./SessionPastedTextsSection.css";
 
-export interface SessionPastedTextsPopoverProps {
+export interface SessionPastedTextsSectionProps {
   pastedTexts: readonly PastedText[];
   onCopy(pastedText: PastedText): void;
   onOpen(pastedText: PastedText): void;
-  onClose(): void;
 }
 
 /** The texts pasted into the active Claude Session, newest first, each with its first lines. */
-export function SessionPastedTextsPopover({
+export function SessionPastedTextsSection({
   pastedTexts,
   onCopy,
   onOpen,
-  onClose,
-}: SessionPastedTextsPopoverProps) {
+}: SessionPastedTextsSectionProps) {
   const { t } = useTranslation();
   return (
-    <FooterPopover
-      icon="content_paste"
-      title={t("footer.pastedTexts.title")}
-      closeLabel={t("footer.pastedTexts.close")}
-      onClose={onClose}
-    >
+    <SessionInfoSection>
       {pastedTexts.length === 0 ? (
-        <p className="fp-empty">{t("footer.pastedTexts.empty")}</p>
+        <p className="sis-empty">{t("footer.pastedTexts.empty")}</p>
       ) : (
         <ul className="pt-list">
           {pastedTextsNewestFirst(pastedTexts).map((pastedText) => (
@@ -43,7 +36,7 @@ export function SessionPastedTextsPopover({
           ))}
         </ul>
       )}
-    </FooterPopover>
+    </SessionInfoSection>
   );
 }
 
@@ -74,7 +67,7 @@ function PastedTextRow({
         <span className="pt-row-actions">
           <button
             type="button"
-            className="fp-icon-button"
+            className="sis-icon-button"
             aria-label={t("footer.pastedTexts.copy")}
             onClick={() => onCopy(pastedText)}
           >
@@ -84,7 +77,7 @@ function PastedTextRow({
           </button>
           <button
             type="button"
-            className="fp-icon-button"
+            className="sis-icon-button"
             aria-label={t("footer.pastedTexts.open")}
             onClick={() => onOpen(pastedText)}
           >

@@ -96,8 +96,12 @@ import {
   backgroundTasksBadge,
   stalledCockpitTerminalIds,
 } from "./session/background-task-rows.js";
-import { commitPatchFileName } from "./session/session-commits.js";
+import {
+  commitPatchFileName,
+  hasUnpushedCommit,
+} from "./session/session-commits.js";
 import { sessionImageFile } from "./session/session-images.js";
+import { distinctLinkCount } from "./session/session-links.js";
 import { pastedTextFileName } from "./session/session-pasted-texts.js";
 import {
   clampFiveHourWhenLimited,
@@ -151,7 +155,8 @@ import { PhotoShelf } from "./ui/PhotoShelf.js";
 import { PoppedOutNotice } from "./ui/PoppedOutNotice.js";
 import { QuickOpen } from "./ui/QuickOpen.js";
 import { QuitSaveOverlay } from "./ui/QuitSaveOverlay.js";
-import { SessionStatsModal } from "./ui/SessionStatsModal.js";
+import { SessionInfoModal } from "./ui/SessionInfoModal.js";
+import { SessionInfoToolbar } from "./ui/SessionInfoToolbar.js";
 import { SessionStatusFooter } from "./ui/SessionStatusFooter.js";
 import { SessionToaster } from "./ui/SessionToaster.js";
 import { SettingsModal } from "./ui/SettingsModal.js";
@@ -187,10 +192,12 @@ import { useSeenNotifications } from "./ui/useSeenNotifications.js";
 import { useSelfUpdate } from "./ui/useSelfUpdate.js";
 import { useSessionCommits } from "./ui/useSessionCommits.js";
 import { useSessionImages } from "./ui/useSessionImages.js";
+import {
+  availableSessionInfoTabs,
+  useSessionInfoTab,
+} from "./ui/useSessionInfoTab.js";
 import { useSessionLinks } from "./ui/useSessionLinks.js";
 import { useSessionStats } from "./ui/useSessionStats.js";
-import { useSessionStatsOpen } from "./ui/useSessionStatsOpen.js";
-import { useSessionTasks } from "./ui/useSessionTasks.js";
 import { useStallRules } from "./ui/useStallRules.js";
 import { useTerminalFileDrop } from "./ui/useTerminalFileDrop.js";
 import { useTerminalFontSize } from "./ui/useTerminalFontSize.js";
@@ -598,24 +605,23 @@ export function App({
       : undefined;
   const activeSessionUsage = activeSession?.usage ?? null;
   const activeSessionModel = activeSession?.model;
-  const [sessionLinksOpen, setSessionLinksOpen] = useState(false);
+  const sessionInfo = useSessionInfoTab(
+    activeSession?.cockpitTerminalId ?? null,
+  );
   const activeSessionLinks = useSessionLinks(
     cockpitTerminalsApi,
     activeSess,
-    sessionLinksOpen,
+    sessionInfo.tab === "links",
   );
-  const [openLinksNonce, setOpenLinksNonce] = useState(0);
   const activeSessionImages = useSessionImages(cockpitTerminalsApi, activeSess);
   const activeSessionPastedTexts = usePastedTexts(
     cockpitTerminalsApi,
     activeSess,
   );
-  const activeSessionTasks = useSessionTasks(cockpitTerminalsApi, activeSess);
-  const [sessionCommitsOpen, setSessionCommitsOpen] = useState(false);
   const activeSessionCommits = useSessionCommits(
     cockpitTerminalsApi,
     activeSess,
-    sessionCommitsOpen,
+    sessionInfo.tab === "commits",
   );
   const shownTerminalAttached = useCallback(
     (): boolean => session.getStatus() === "attached",
@@ -646,22 +652,27 @@ export function App({
         : (key: string) => cockpitTerminalsApi.imageUrl(activeSess, key),
     [cockpitTerminalsApi, activeSess],
   );
-  const sessionStats = useSessionStatsOpen(
-    activeSession?.cockpitTerminalId ?? null,
-  );
   const activeSessionStats = useSessionStats(
     cockpitTerminalsApi,
-    sessionStats.open ? activeSess : null,
+    sessionInfo.tab === "stats" || sessionInfo.tab === "timeline"
+      ? activeSess
+      : null,
   );
-  const { hide: hideSessionStats } = sessionStats;
-  const closeSessionStats = useCallback(() => {
-    hideSessionStats();
+  const { hide: hideSessionInfo } = sessionInfo;
+  const closeSessionInfo = useCallback(() => {
+    hideSessionInfo();
     store.focusTerminal();
-  }, [hideSessionStats, store]);
-  const openLinksFromStats = useCallback(() => {
-    hideSessionStats();
-    setOpenLinksNonce((n) => n + 1);
-  }, [hideSessionStats]);
+  }, [hideSessionInfo, store]);
+  const sessionInfoTabs = useMemo(
+    () => availableSessionInfoTabs(cockpitTerminalsApi !== undefined),
+    [cockpitTerminalsApi],
+  );
+  const sessionInfoCounts = {
+    links: distinctLinkCount(activeSessionLinks),
+    images: activeSessionImages.length,
+    pastedTexts: activeSessionPastedTexts.length,
+    commits: activeSessionCommits.commits.length,
+  };
   const activeSessionAccent =
     activeSession !== undefined
       ? resolveOrgColor(activeSession.org, orgColors)
@@ -1867,36 +1878,6 @@ export function App({
                 thresholds={footerThresholds}
                 beforeCompactionOpen={beforeCompactionOpen}
                 onToggleBeforeCompaction={toggleBeforeCompaction}
-                links={activeSessionLinks}
-                onCopyLink={copySessionLink}
-                faviconUrl={cockpitTerminalsApi?.faviconUrl}
-                onLinksClosed={store.focusTerminal}
-                onLinksOpenChange={setSessionLinksOpen}
-                openLinksNonce={openLinksNonce}
-                images={activeSessionImages}
-                imageUrl={activeSessionImageUrl}
-                onOpenImage={openSessionImage}
-                onImagesClosed={store.focusTerminal}
-                pastedTexts={activeSessionPastedTexts}
-                onCopyPastedText={copyPastedText}
-                onOpenPastedText={
-                  cockpitTerminalsApi !== undefined ? openPastedText : undefined
-                }
-                onPastedTextsClosed={store.focusTerminal}
-                tasks={activeSessionTasks}
-                onTasksClosed={store.focusTerminal}
-                commits={activeSessionCommits}
-                onCopyCommit={copyCommitHash}
-                onOpenCommit={
-                  cockpitTerminalsApi !== undefined ? openCommit : undefined
-                }
-                onCommitsOpenChange={setSessionCommitsOpen}
-                onCommitsClosed={store.focusTerminal}
-                onOpenStats={
-                  cockpitTerminalsApi !== undefined
-                    ? sessionStats.show
-                    : undefined
-                }
               />
             )}
           </div>
@@ -1927,6 +1908,15 @@ export function App({
               poppedOutIds={poppedOut.ids}
               stalledShellIds={stalledShellIds}
             />
+            {activeSess !== null && (
+              <SessionInfoToolbar
+                tabs={sessionInfoTabs}
+                counts={sessionInfoCounts}
+                unpushedCommit={hasUnpushedCommit(activeSessionCommits.commits)}
+                openTab={sessionInfo.tab}
+                onOpen={sessionInfo.show}
+              />
+            )}
           </aside>
         </div>
         {quickOpen !== null && (
@@ -2052,17 +2042,32 @@ export function App({
         {crashLog !== null && (
           <CrashReportModal log={crashLog} onClose={dismissCrash} />
         )}
-        {sessionStats.open && activeSession !== undefined && (
-          <SessionStatsModal
+        {sessionInfo.tab !== null && activeSession !== undefined && (
+          <SessionInfoModal
             cockpitTerminalId={activeSession.cockpitTerminalId}
             sessionTitle={resolveTitle(
               effectiveCustomTitle(conversationTitles, activeSession),
               activeSession,
             )}
-            events={activeSessionStats}
-            onOpenLinks={openLinksFromStats}
-            onCopy={copyStatsRow}
-            onClose={closeSessionStats}
+            tabs={sessionInfoTabs}
+            counts={sessionInfoCounts}
+            tab={sessionInfo.tab}
+            onTab={sessionInfo.show}
+            onClose={closeSessionInfo}
+            links={activeSessionLinks}
+            faviconUrl={cockpitTerminalsApi?.faviconUrl}
+            onCopyLink={copySessionLink}
+            images={activeSessionImages}
+            imageUrl={activeSessionImageUrl}
+            onOpenImage={openSessionImage}
+            pastedTexts={activeSessionPastedTexts}
+            onCopyPastedText={copyPastedText}
+            onOpenPastedText={openPastedText}
+            commits={activeSessionCommits}
+            onCopyCommit={copyCommitHash}
+            onOpenCommit={openCommit}
+            statsEvents={activeSessionStats}
+            onCopyStatsRow={copyStatsRow}
           />
         )}
         {dashboardFrame !== null && (

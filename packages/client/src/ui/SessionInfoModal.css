@@ -1,0 +1,64 @@
+.modal-box.session-info-modal {
+  width: min(94vw, 960px);
+  height: min(88vh, 720px);
+}
+
+.sim-session-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--modal-text-dim);
+}
+
+.sim-tabs {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--modal-border);
+}
+
+.sim-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: -1px;
+  padding: 8px 10px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--modal-text-dim);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.sim-tab[aria-selected="true"] {
+  color: var(--ui-text);
+  border-bottom-color: var(--modal-accent);
+}
+
+.sim-tab-icon {
+  font-size: 16px;
+}
+
+.sim-tab-count {
+  color: var(--ui-text-disabled);
+  font-variant-numeric: tabular-nums;
+}
+
+.sim-tab[aria-selected="true"] .sim-tab-count {
+  color: var(--modal-text-dim);
+}
+
+.sim-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  padding-top: 10px;
+}

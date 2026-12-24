@@ -8,9 +8,11 @@ import {
   within,
 } from "@testing-library/react";
 import type { SessionEvent } from "@zashiki/shared";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { SessionStatsModal } from "./SessionStatsModal.js";
+import { SessionInfoModal } from "./SessionInfoModal.js";
+import { SESSION_INFO_TABS, type SessionInfoTab } from "./useSessionInfoTab.js";
 
 afterEach(cleanup);
 
@@ -59,33 +61,68 @@ const EVENTS: SessionEvent[] = [
   },
 ];
 
-function renderModal(
-  events: SessionEvent[] | null = EVENTS,
-  onOpenLinks = vi.fn(),
-  onCopy = vi.fn(),
-) {
-  render(
-    <SessionStatsModal
-      cockpitTerminalId="t1"
+function Harness({
+  id = "t1",
+  events = EVENTS,
+  initialTab = "stats",
+  onCopy = () => undefined,
+  onClose = () => undefined,
+}: {
+  id?: string;
+  events?: SessionEvent[] | null;
+  initialTab?: SessionInfoTab;
+  onCopy?: (text: string) => void;
+  onClose?: () => void;
+}) {
+  const [tab, setTab] = useState<SessionInfoTab>(initialTab);
+  return (
+    <SessionInfoModal
+      cockpitTerminalId={id}
       sessionTitle="my session"
-      events={events}
-      onOpenLinks={onOpenLinks}
-      onCopy={onCopy}
-      onClose={() => undefined}
-    />,
+      tabs={SESSION_INFO_TABS}
+      counts={{ links: 3, images: 0, pastedTexts: 2, commits: 1 }}
+      tab={tab}
+      onTab={setTab}
+      onClose={onClose}
+      links={[]}
+      onCopyLink={() => undefined}
+      images={[]}
+      imageUrl={(key) => key}
+      onOpenImage={() => undefined}
+      pastedTexts={[]}
+      onCopyPastedText={() => undefined}
+      onOpenPastedText={() => undefined}
+      commits={{ commits: [] }}
+      onCopyCommit={() => undefined}
+      onOpenCommit={() => undefined}
+      statsEvents={events}
+      onCopyStatsRow={onCopy}
+    />
   );
-  return { onOpenLinks, onCopy };
 }
+
+function renderModal(events: SessionEvent[] | null = EVENTS, onCopy = vi.fn()) {
+  render(<Harness events={events} onCopy={onCopy} />);
+  return { onCopy };
+}
+
+function mainTab(name: RegExp) {
+  return within(
+    screen.getByRole("tablist", { name: "セッションの情報の種類" }),
+  ).getByRole("tab", { name });
+}
+
+const selected = (name: RegExp) => mainTab(name).getAttribute("aria-selected");
 
 const timelineTexts = () =>
   [...document.querySelectorAll(".sst-event .sst-text")].map(
     (el) => el.textContent,
   );
 
-describe("SessionStatsModal", () => {
+describe("SessionInfoModal stats and timeline", () => {
   it("copies a Timeline row's full text without opening anything else", () => {
     const { onCopy } = renderModal();
-    fireEvent.click(screen.getByRole("radio", { name: "タイムライン" }));
+    fireEvent.click(mainTab(/タイムライン/));
     fireEvent.click(
       screen.getByRole("button", { name: "コピー: https://docs.rs/" }),
     );
@@ -104,7 +141,7 @@ describe("SessionStatsModal", () => {
         outcome: "ok",
       },
     ]);
-    fireEvent.click(screen.getByRole("radio", { name: "タイムライン" }));
+    fireEvent.click(mainTab(/タイムライン/));
     fireEvent.click(
       screen.getByRole("button", { name: /^コピー: cat <<'EOF'/ }),
     );
@@ -118,21 +155,13 @@ describe("SessionStatsModal", () => {
       within(commands).getByRole("button", { name: "コピー: pnpm test" }),
     );
     expect(onCopy).toHaveBeenCalledExactlyOnceWith("pnpm test");
-    expect(
-      screen
-        .getByRole("radio", { name: "サマリー" })
-        .getAttribute("aria-checked"),
-    ).toBe("true");
+    expect(selected(/統計/)).toBe("true");
   });
 
   it("opens on the Summary with the four groups", () => {
     renderModal();
     expect(screen.getByText("my session")).toBeTruthy();
-    expect(
-      screen
-        .getByRole("radio", { name: "サマリー" })
-        .getAttribute("aria-checked"),
-    ).toBe("true");
+    expect(selected(/統計/)).toBe("true");
     for (const name of ["ファイル", "コマンド", "外部アクセス", "拒否"]) {
       expect(screen.getByRole("region", { name })).toBeTruthy();
     }
@@ -144,7 +173,7 @@ describe("SessionStatsModal", () => {
 
   it("switches to the Timeline with every event in order", () => {
     renderModal();
-    fireEvent.click(screen.getByRole("radio", { name: "タイムライン" }));
+    fireEvent.click(mainTab(/タイムライン/));
     expect(timelineTexts()).toEqual([
       "fix the build",
       "src/a.ts",
@@ -168,7 +197,7 @@ describe("SessionStatsModal", () => {
         outcome: "interrupted",
       },
     ]);
-    fireEvent.click(screen.getByRole("radio", { name: "タイムライン" }));
+    fireEvent.click(mainTab(/タイムライン/));
     const row = document.querySelector(".sst-event") as HTMLElement;
     expect(row.classList.contains("sst-event-interrupted")).toBe(true);
     expect(row.classList.contains("sst-event-flagged")).toBe(false);
@@ -181,7 +210,7 @@ describe("SessionStatsModal", () => {
       { at: 2, kind: "compaction", text: "auto", postTokens: 31_000 },
       { at: 3, kind: "compaction", text: "auto" },
     ]);
-    fireEvent.click(screen.getByRole("radio", { name: "タイムライン" }));
+    fireEvent.click(mainTab(/タイムライン/));
     expect(
       [...document.querySelectorAll(".sst-divider")].map(
         (el) => el.textContent,
@@ -195,7 +224,7 @@ describe("SessionStatsModal", () => {
 
   it("highlights failed and denied rows only", () => {
     renderModal();
-    fireEvent.click(screen.getByRole("radio", { name: "タイムライン" }));
+    fireEvent.click(mainTab(/タイムライン/));
     const flagged = [
       ...document.querySelectorAll(".sst-event-flagged .sst-text"),
     ].map((el) => el.textContent);
@@ -206,11 +235,7 @@ describe("SessionStatsModal", () => {
     renderModal();
     const files = screen.getByRole("region", { name: "ファイル" });
     fireEvent.click(within(files).getByRole("button", { name: /^src\/a\.ts/ }));
-    expect(
-      screen
-        .getByRole("radio", { name: "タイムライン" })
-        .getAttribute("aria-checked"),
-    ).toBe("true");
+    expect(selected(/タイムライン/)).toBe("true");
     expect(timelineTexts()).toEqual(["src/a.ts"]);
 
     fireEvent.click(
@@ -229,41 +254,26 @@ describe("SessionStatsModal", () => {
 
   it("a filter chip narrows the Timeline to its group", () => {
     renderModal();
-    fireEvent.click(screen.getByRole("radio", { name: "タイムライン" }));
+    fireEvent.click(mainTab(/タイムライン/));
     fireEvent.click(screen.getByRole("button", { name: /^拒否/ }));
     expect(timelineTexts()).toEqual(["git push -f"]);
   });
 
-  it("starts over on the Summary when another Cockpit Terminal becomes active", () => {
-    const modal = (id: string) => (
-      <SessionStatsModal
-        cockpitTerminalId={id}
-        sessionTitle={id}
-        events={EVENTS}
-        onOpenLinks={() => undefined}
-        onCopy={() => undefined}
-        onClose={() => undefined}
-      />
-    );
-    const { rerender } = render(modal("t1"));
+  it("drops the Timeline narrowing when another Cockpit Terminal becomes active", () => {
+    const { rerender } = render(<Harness id="t1" />);
     const files = screen.getByRole("region", { name: "ファイル" });
     fireEvent.click(within(files).getByRole("button", { name: /^src\/a\.ts/ }));
-    rerender(modal("t2"));
-    expect(
-      screen
-        .getByRole("radio", { name: "サマリー" })
-        .getAttribute("aria-checked"),
-    ).toBe("true");
-    fireEvent.click(screen.getByRole("radio", { name: "タイムライン" }));
+    rerender(<Harness id="t2" initialTab="timeline" />);
+    expect(selected(/タイムライン/)).toBe("true");
     expect(
       screen.queryByRole("button", { name: "絞り込みを外す: src/a.ts" }),
     ).toBeNull();
   });
 
-  it("the External card links to the links popover", () => {
-    const { onOpenLinks } = renderModal();
+  it("the External card moves to the Links tab", () => {
+    renderModal();
     fireEvent.click(screen.getByRole("button", { name: "すべてのリンク →" }));
-    expect(onOpenLinks).toHaveBeenCalledTimes(1);
+    expect(selected(/リンク/)).toBe("true");
   });
 
   it("shows an empty state without events and a loading state before the first answer", () => {
@@ -274,5 +284,52 @@ describe("SessionStatsModal", () => {
     cleanup();
     renderModal(null);
     expect(screen.getByText("読み込み中…")).toBeTruthy();
+  });
+});
+
+describe("SessionInfoModal", () => {
+  it("opens on the tab asked for, with the session's title", () => {
+    render(<Harness initialTab="pastedTexts" />);
+    expect(
+      screen.getByRole("dialog", { name: "セッションの情報" }),
+    ).toBeTruthy();
+    expect(screen.getByText("my session")).toBeTruthy();
+    expect(selected(/貼り付けたテキスト/)).toBe("true");
+    expect(
+      screen.getByText("この会話にはまだテキストを貼り付けていません"),
+    ).toBeTruthy();
+  });
+
+  it("lists the six tabs in order, with counts where they have one", () => {
+    render(<Harness />);
+    const tabs = within(
+      screen.getByRole("tablist", { name: "セッションの情報の種類" }),
+    ).getAllByRole("tab");
+    expect(tabs.map((tab) => tab.textContent)).toEqual([
+      "linkリンク3",
+      "image画像0",
+      "content_paste貼り付けたテキスト2",
+      "commitコミット1",
+      "query_stats統計",
+      "timelineタイムライン",
+    ]);
+  });
+
+  it("switches tabs without closing", () => {
+    const onClose = vi.fn();
+    render(<Harness onClose={onClose} />);
+    fireEvent.click(mainTab(/コミット/));
+    expect(selected(/コミット/)).toBe("true");
+    expect(
+      screen.getByText("この会話ではまだコミットしていません"),
+    ).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("closes from its close button", () => {
+    const onClose = vi.fn();
+    render(<Harness onClose={onClose} />);
+    fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

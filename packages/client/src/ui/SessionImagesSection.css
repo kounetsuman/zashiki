@@ -2,7 +2,8 @@
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 10px 8px;
-  max-height: 340px;
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
   margin: 0;
   padding: 12px 14px;

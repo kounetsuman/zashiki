@@ -1,0 +1,60 @@
+.sis-section {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+  color: var(--ui-text-body);
+  font-size: 12px;
+}
+
+.sis-detail {
+  display: flex;
+  align-items: center;
+  padding: 0 14px 8px;
+}
+
+.sis-tabs {
+  display: flex;
+  gap: 16px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--ui-border-subtle);
+}
+
+.sis-divider {
+  border-bottom: 1px solid var(--ui-border-subtle);
+}
+
+.sis-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: -1px;
+  padding: 6px 0 8px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--ui-text-dim);
+  font: inherit;
+  cursor: pointer;
+}
+
+.sis-tab[aria-selected="true"] {
+  color: var(--ui-text);
+  border-bottom-color: var(--ui-text);
+}
+
+.sis-count {
+  color: var(--ui-text-disabled);
+  font-variant-numeric: tabular-nums;
+}
+
+.sis-tab[aria-selected="true"] .sis-count {
+  color: var(--ui-text-dim);
+}
+
+.sis-empty {
+  margin: 0;
+  padding: 40px 16px;
+  text-align: center;
+  color: var(--ui-text-faint);
+}

@@ -6,37 +6,32 @@ import {
   latestCommitBranch,
 } from "../session/session-commits.js";
 import { fmtImageTime } from "../session/session-images.js";
-import { FooterPopover } from "./FooterPopover.js";
-import { PR_ICON_PATH } from "./SessionLinksPopover.js";
+import { SessionInfoSection } from "./SessionInfoSection.js";
+import { PR_ICON_PATH } from "./SessionLinksSection.js";
 
-import "./SessionCommitsPopover.css";
+import "./SessionCommitsSection.css";
 
-export interface SessionCommitsPopoverProps {
+export interface SessionCommitsSectionProps {
   commits: readonly SessionCommit[];
   pullRequest?: SessionPullRequest;
   onCopy(commit: SessionCommit): void;
   onOpen(commit: SessionCommit): void;
-  onClose(): void;
 }
 
 /** The commits the active Claude Session made, not pushed first, and the pull request it created. */
-export function SessionCommitsPopover({
+export function SessionCommitsSection({
   commits,
   pullRequest,
   onCopy,
   onOpen,
-  onClose,
-}: SessionCommitsPopoverProps) {
+}: SessionCommitsSectionProps) {
   const { t } = useTranslation();
   const groups = commitGroups(commits);
   const branch = latestCommitBranch(commits);
   return (
-    <FooterPopover
-      icon="commit"
-      title={t("footer.commits.title")}
-      closeLabel={t("footer.commits.close")}
-      headerDetail={
-        branch !== undefined && (
+    <SessionInfoSection
+      detail={
+        branch !== undefined ? (
           <span className="cm-branch" title={t("footer.commits.branch")}>
             <span
               className="material-symbols-outlined cm-branch-icon"
@@ -46,12 +41,11 @@ export function SessionCommitsPopover({
             </span>
             {branch}
           </span>
-        )
+        ) : undefined
       }
-      onClose={onClose}
     >
       {commits.length === 0 ? (
-        <p className="fp-empty">{t("footer.commits.empty")}</p>
+        <p className="sis-empty">{t("footer.commits.empty")}</p>
       ) : (
         <div className="cm-list">
           <CommitGroup
@@ -71,7 +65,7 @@ export function SessionCommitsPopover({
       )}
       {pullRequest !== undefined && (
         <>
-          <div className="fp-divider" />
+          <div className="sis-divider" />
           <a
             className="cm-pr"
             href={pullRequest.url}
@@ -94,7 +88,7 @@ export function SessionCommitsPopover({
           </a>
         </>
       )}
-    </FooterPopover>
+    </SessionInfoSection>
   );
 }
 
@@ -168,7 +162,7 @@ function CommitRow({
       <span className="cm-actions">
         <button
           type="button"
-          className="fp-icon-button"
+          className="sis-icon-button"
           aria-label={t("footer.commits.copy")}
           onClick={() => onCopy(commit)}
         >
