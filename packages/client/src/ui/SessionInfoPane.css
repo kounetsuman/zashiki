@@ -1,0 +1,62 @@
+.session-info-pane {
+  --sip-line-height: 22px;
+  flex: none;
+  box-sizing: border-box;
+  height: calc(3 * var(--sip-line-height) + 12px);
+  padding: 6px 10px;
+  border-top: 1px solid var(--ui-divider);
+  background: var(--ui-sunken);
+  overflow: hidden;
+}
+
+.sip-lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sip-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--sip-line-height);
+  min-width: 0;
+  font-size: 12px;
+  color: var(--ui-text-soft);
+}
+
+.sip-icon {
+  flex: none;
+  font-size: 14px;
+  color: var(--ui-text-dim);
+}
+
+.sip-command,
+.sip-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sip-command {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+}
+
+.sip-meta {
+  flex: none;
+  font-size: 11px;
+  color: var(--ui-text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.sip-stalled .sip-icon,
+.sip-stalled .sip-meta {
+  color: var(--status-attention);
+}
+
+.sip-more {
+  color: var(--ui-text-dim);
+}

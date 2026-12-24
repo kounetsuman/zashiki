@@ -26,6 +26,7 @@ Main Area
 Sub Area
 ├ Cockpit Terminal List View — Organization で束ねる。行 = Cockpit Terminal（選択で Cockpit View に表示）
 │ └ Session Info Toolbar — 一覧の下に、アクティブな Cockpit Terminal の Session Info View のタブごとのボタンを数のバッジつきで並べる（`src/ui/SessionInfoToolbar.test.tsx`）
+│ └ Session Info Pane — ツールバーの下、常に3行分の高さ。アクティブな Cockpit Terminal がまだ動かしている裏のシェルを、止まっていそうなものから並べ、4つ以上は残りを数で出す（`src/session/session-info-pane.test.ts`）
 ├ Background Task View — 1日以上放置されている Cockpit Terminal を先頭にまとめて出す（`src/lib/idle-cockpit-terminals.test.ts`）。その下に各 Cockpit Terminal のバックグラウンド Bash タスク。止まっていそうなものを先頭に、判定した理由つきで出す（`src/session/background-task-rows.test.ts`）
 └ Notification View（未読/既読）/ Help View / Settings View
 

@@ -26,6 +26,7 @@ Main Area
 Sub Area
 ├ Cockpit Terminal List View — grouped by Organization; a row is a Cockpit Terminal (select → shown in the Cockpit View)
 │ └ Session Info Toolbar — under the list for the active Cockpit Terminal: one button per Session Info View tab, with a count badge (`src/ui/SessionInfoToolbar.test.tsx`)
+│ └ Session Info Pane — under the toolbar, always three lines tall: the active Cockpit Terminal's background shells still going, stalled ones first, the rest counted past three (`src/session/session-info-pane.test.ts`)
 ├ Background Task View — the Cockpit Terminals idle for a day or more, grouped at the top (`src/lib/idle-cockpit-terminals.test.ts`); below them every Cockpit Terminal's background Bash tasks, stalled ones first, with the rule that flagged them (`src/session/background-task-rows.test.ts`)
 └ Notification View (unread/read) / Help View / Settings View
 
