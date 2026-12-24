@@ -13,7 +13,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::background_tasks::{BackgroundTaskScan, TaskRecord};
 use crate::jsonl::{
-    parse_iso8601_ms,
     background_task_id, claude_project_dir_name, subagent_tokens, SessionUsageData,
     SessionUsageScan, SubagentTokens, TitleScan, user_prompt_ms, TranscriptTitle,
 };
@@ -935,12 +934,14 @@ impl SubagentMeta {
     }
 }
 
-fn first_event_ms(path: &Path) -> Option<u64> {
-    let file = fs::File::open(path).ok()?;
-    let mut line = String::new();
-    BufReader::new(file).read_line(&mut line).ok()?;
-    let event: serde_json::Value = serde_json::from_str(&line).ok()?;
-    parse_iso8601_ms(event.get("timestamp")?.as_str()?)
+/// When the transcript file was created, capped by its mtime. The first line is no start time: a
+/// forked subagent's transcript opens with a copy of the parent's history.
+fn created_ms(path: &Path, mtime: u64) -> u64 {
+    fs::metadata(path)
+        .and_then(|meta| meta.created())
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map_or(mtime, |d| (d.as_millis() as u64).min(mtime))
 }
 
 fn subagent_records_sync(dir: &Path, since_ms: u64) -> Vec<SubagentRecord> {
@@ -955,7 +956,7 @@ fn subagent_records_sync(dir: &Path, since_ms: u64) -> Vec<SubagentRecord> {
             SubagentRecord {
                 finished: meta.finished,
                 label: meta.label(),
-                started_ms: first_event_ms(&path).unwrap_or(mtime),
+                started_ms: created_ms(&path, mtime),
                 last_write_ms: mtime,
             }
         })
@@ -1985,7 +1986,7 @@ mod tests {
     }
 
     #[test]
-    fn subagent_records_read_the_meta_first_event_and_mtime() {
+    fn subagent_records_read_the_meta_and_mtime() {
         let tmp = tempfile::tempdir().unwrap();
         let sid = "33333333-2222-3333-4444-555555555555";
         write_subagent_content(
@@ -2020,7 +2021,7 @@ mod tests {
                 SubagentRecord {
                     label: Some("Fix the tests".to_string()),
                     finished: true,
-                    started_ms: 1_699_999_980_000,
+                    started_ms: BASE_SEC * 1000,
                     last_write_ms: BASE_SEC * 1000,
                 },
                 SubagentRecord {
@@ -2037,6 +2038,29 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn subagent_record_starts_when_its_file_was_created_not_at_its_first_line() {
+        let tmp = tempfile::tempdir().unwrap();
+        let sid = "55555555-2222-3333-4444-555555555555";
+        let before_ms = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as u64;
+        write_subagent_content(
+            tmp.path(),
+            sid,
+            "agent-fork.jsonl",
+            "{\"type\":\"user\",\"timestamp\":\"2023-11-14T22:13:00.000Z\"}\n",
+        );
+        let dir = tmp.path().join(PROJ_DIR).join(sid).join("subagents");
+        let path = dir.join("agent-fork.jsonl");
+        if fs::metadata(&path).and_then(|m| m.created()).is_err() {
+            return;
+        }
+        let later_sec = before_ms / 1000 + 600;
+        set_file_mtime(&path, FileTime::from_unix_time(later_sec as i64, 0)).unwrap();
+        let found = subagent_records_sync(&dir, 0);
+        assert!(found[0].started_ms + 2_000 >= before_ms, "{found:?}");
+        assert!(found[0].started_ms < later_sec * 1000, "{found:?}");
     }
 
     #[test]
