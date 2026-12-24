@@ -585,7 +585,12 @@ impl StatusPoller {
                 let since_ms = prompt_sent_ms
                     .unwrap_or(now_ms)
                     .min(now_ms.saturating_sub(LIVE_WITHIN_MS));
-                let records = ports.subagent_records(&cwd, sid, since_ms).await;
+                let mut records = ports.subagent_records(&cwd, sid, since_ms).await;
+                // A foreground subagent's metadata never says it finished; its SubagentStop does.
+                let stopped = ports.stopped_subagent_ages_sec(sid).await;
+                for record in &mut records {
+                    record.finished |= stopped.contains_key(&record.agent_id);
+                }
                 batch_progress(&records, now_ms, prompt_sent_ms).map(subagent_progress_wire)
             }
             None => None,
@@ -1014,14 +1019,16 @@ mod tests {
         assert_eq!(snap.sessions[0].model.as_deref(), Some("claude-opus-5"));
     }
 
-    /// A live subagent batch is reported with its done count and the quiet ones; the files are read
-    /// back to the earlier of the turn start and the live limit.
+    /// A live subagent batch is reported with its done count and the quiet ones, a foreground agent
+    /// counting as done once it reported stopping; the files are read back to the earlier of the
+    /// user's last prompt and the live limit.
     #[tokio::test]
     async fn subagent_batch_progress_is_reported_for_a_live_claude() {
         use zashiki_core::subagent_progress::SubagentRecord;
         let cwd = "/repos/charlie/app";
         let now = 100 * 60_000;
         let rec = |label: &str, finished: bool, last_write_ms: u64| SubagentRecord {
+            agent_id: label.to_string(),
             label: Some(label.to_string()),
             finished,
             started_ms: 2_000,
@@ -1037,8 +1044,14 @@ mod tests {
             )]),
             subagent_records: HashMap::from([(
                 format!("{cwd}\u{0}{SID}"),
-                vec![rec("done", true, now - 60_000), rec("quiet", false, now - 5 * 60_000), rec("busy", false, now)],
+                vec![
+                    rec("done", true, now - 60_000),
+                    rec("stopped", false, now - 3 * 60_000),
+                    rec("quiet", false, now - 5 * 60_000),
+                    rec("busy", false, now),
+                ],
             )]),
+            subagent_stops: HashMap::from([(SID.to_string(), HashMap::from([("stopped".to_string(), 180.0)]))]),
             now_ms: Some(now),
             ..Default::default()
         };
@@ -1047,8 +1060,8 @@ mod tests {
         assert_eq!(
             snap.sessions[0].subagent_progress,
             Some(SubagentProgress {
-                done: 1,
-                total: 3,
+                done: 2,
+                total: 4,
                 quiet: vec![QuietSubagent { label: Some("quiet".to_string()), quiet_since: now - 5 * 60_000 }],
             })
         );

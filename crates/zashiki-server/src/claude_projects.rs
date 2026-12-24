@@ -954,6 +954,10 @@ fn subagent_records_sync(dir: &Path, since_ms: u64) -> Vec<SubagentRecord> {
                 .and_then(|bytes| serde_json::from_slice(&bytes).ok())
                 .unwrap_or_default();
             SubagentRecord {
+                agent_id: path
+                    .file_name()
+                    .and_then(|name| transcript_agent_id(&name.to_string_lossy()).map(str::to_string))
+                    .unwrap_or_default(),
                 finished: meta.finished,
                 label: meta.label(),
                 started_ms: created_ms(&path, mtime),
@@ -2019,18 +2023,21 @@ mod tests {
             found,
             vec![
                 SubagentRecord {
+                    agent_id: "aaa".to_string(),
                     label: Some("Fix the tests".to_string()),
                     finished: true,
                     started_ms: BASE_SEC * 1000,
                     last_write_ms: BASE_SEC * 1000,
                 },
                 SubagentRecord {
+                    agent_id: "ccc".to_string(),
                     label: None,
                     finished: false,
                     started_ms: (BASE_SEC - 30) * 1000,
                     last_write_ms: (BASE_SEC - 30) * 1000,
                 },
                 SubagentRecord {
+                    agent_id: "bbb".to_string(),
                     label: Some("Explore".to_string()),
                     finished: false,
                     started_ms: (BASE_SEC - 60) * 1000,

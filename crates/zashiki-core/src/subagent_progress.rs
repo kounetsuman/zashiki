@@ -3,6 +3,7 @@
 /// One subagent as its transcript and metadata files describe it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SubagentRecord {
+    pub agent_id: String,
     /// The description it was started with, or its name or type when it has none.
     pub label: Option<String>,
     pub finished: bool,
@@ -73,6 +74,7 @@ mod tests {
 
     fn rec(label: &str, finished: bool, started_ago_min: u64, quiet_min: u64) -> SubagentRecord {
         SubagentRecord {
+            agent_id: label.to_string(),
             label: Some(label.to_string()),
             finished,
             started_ms: NOW - started_ago_min * MIN,
