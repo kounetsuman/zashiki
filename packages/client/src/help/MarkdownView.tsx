@@ -1,5 +1,6 @@
 import { Fragment } from "react";
 
+import { NAMED_ICONS, NamedIcon } from "../ui/SessionStateIcons.js";
 import {
   type InlineSpan,
   type MarkdownBlock,
@@ -33,8 +34,20 @@ export function Highlighted({ text, query }: { text: string; query: string }) {
 function Inline({ spans, query }: { spans: InlineSpan[]; query: string }) {
   return (
     <>
-      {spans.map((s, i) =>
-        s.kind === "code" ? (
+      {spans.map((s, i) => {
+        if (s.kind === "icon") {
+          const known = Object.hasOwn(NAMED_ICONS, s.name);
+          return known ? (
+            // biome-ignore lint/suspicious/noArrayIndexKey: static content, no reordering
+            <span key={i} className="help-md-icon">
+              <NamedIcon name={s.name} />
+            </span>
+          ) : (
+            // biome-ignore lint/suspicious/noArrayIndexKey: static content, no reordering
+            <span key={i}>{`:icon:${s.name}:`}</span>
+          );
+        }
+        return s.kind === "code" ? (
           // biome-ignore lint/suspicious/noArrayIndexKey: static content, no reordering
           <code key={i} className="help-md-code">
             <Highlighted text={s.text} query={query} />
@@ -44,8 +57,8 @@ function Inline({ spans, query }: { spans: InlineSpan[]; query: string }) {
           <span key={i}>
             <Highlighted text={s.text} query={query} />
           </span>
-        ),
-      )}
+        );
+      })}
     </>
   );
 }
@@ -78,6 +91,34 @@ function Block({ block, query }: { block: MarkdownBlock; query: string }) {
             </li>
           ))}
         </ul>
+      );
+    case "table":
+      return (
+        <table className="help-md-table">
+          <thead>
+            <tr>
+              {block.header.map((cell, i) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: static content, no reordering
+                <th key={i}>
+                  <Inline spans={cell} query={query} />
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {block.rows.map((row, r) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: static content, no reordering
+              <tr key={r}>
+                {row.map((cell, c) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: static content, no reordering
+                  <td key={c}>
+                    <Inline spans={cell} query={query} />
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
       );
     case "code":
       return (

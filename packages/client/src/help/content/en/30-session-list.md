@@ -8,11 +8,31 @@ Double-click a row, or move focus with `↑` / `↓` and press `Enter`, to switc
 
 The leading icon on each row is its current state.
 
-- `!` Waiting for a response (waiting for your input)
-- `•` Running
-- `•+🤖` Sub-agent running (a robot badge overlaid on the running icon)
-- `✔︎` Idle (finished / waiting)
-- `▮` Claude isn't running (a plain terminal such as zsh)
-- `·` Unknown (state held off in copy-mode, etc.)
+| Icon | Name | When it appears |
+| :-: | --- | --- |
+| :icon:waiting_input: | Waiting for you | Claude is waiting for your input or confirmation. |
+| :icon:running: | Running | Claude is working. The ring spins. It also shows while the session starts up. |
+| :icon:idle: | Done | The reply has finished and Claude is waiting for the next instruction. |
+| :icon:watching: | Watching | The reply has finished, but the task list still has unfinished tasks, or a `/loop` is waiting for its next run. |
+| :icon:starting: | Starting | The terminal has just opened and Claude has not been found yet. |
+| :icon:fresh: | New | Just created; the conversation has no title yet. |
+| :icon:no_claude: | No Claude | A plain terminal such as zsh, with no Claude running. |
+| :icon:exited: | Exited | The terminal's process has ended. Nothing can be typed into it. |
+| :icon:unknown: | Unknown | The state is not being read, for example during copy-mode. |
+| :icon:menu: | Menu | A Claude Code menu such as `/usage` or `/status` is open. |
+| :icon:api_error: | API error | The last reply ended on an API error. |
+
+## Marks beside the icon
+
+Next to the status icon, a mark and a count show what else is running at the same time.
+
+| Icon | Name | When it appears |
+| :-: | --- | --- |
+| :icon:limited: | Usage limit | Sits on the top-right corner of the status icon. The usage limit has been reached. |
+| :icon:agent: | Subagents | The number of subagents running. |
+| :icon:shell: | Shells | The number of shells running in the background. |
+| :icon:shell_stalled: | Stalled shell | The shell mark turns yellow when a shell looks stalled. |
+| :icon:monitor: | Monitor | The number of Monitors running. |
+| :icon:vitest: | vitest | The number of vitest runs. |
 
 Each row shows the status icon and a summary title of the conversation. The org name isn't repeated on the row, since it's clear from the collapsible heading.
