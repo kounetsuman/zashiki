@@ -101,6 +101,7 @@ import {
   hasUnpushedCommit,
 } from "./session/session-commits.js";
 import { sessionImageFile } from "./session/session-images.js";
+import { sessionInfoPaneLines } from "./session/session-info-pane.js";
 import { distinctLinkCount } from "./session/session-links.js";
 import { pastedTextFileName } from "./session/session-pasted-texts.js";
 import {
@@ -156,6 +157,7 @@ import { PoppedOutNotice } from "./ui/PoppedOutNotice.js";
 import { QuickOpen } from "./ui/QuickOpen.js";
 import { QuitSaveOverlay } from "./ui/QuitSaveOverlay.js";
 import { SessionInfoModal } from "./ui/SessionInfoModal.js";
+import { SessionInfoPane } from "./ui/SessionInfoPane.js";
 import { SessionInfoToolbar } from "./ui/SessionInfoToolbar.js";
 import { SessionStatusFooter } from "./ui/SessionStatusFooter.js";
 import { SessionToaster } from "./ui/SessionToaster.js";
@@ -663,6 +665,15 @@ export function App({
     hideSessionInfo();
     store.focusTerminal();
   }, [hideSessionInfo, store]);
+  const activeSessionPaneLines = useMemo(
+    () =>
+      sessionInfoPaneLines(
+        backgroundRows,
+        activeSess,
+        backgroundTasks.fetchedAt,
+      ),
+    [backgroundRows, activeSess, backgroundTasks.fetchedAt],
+  );
   const sessionInfoTabs = useMemo(
     () => availableSessionInfoTabs(cockpitTerminalsApi !== undefined),
     [cockpitTerminalsApi],
@@ -1917,6 +1928,7 @@ export function App({
                 onOpen={sessionInfo.show}
               />
             )}
+            <SessionInfoPane lines={activeSessionPaneLines} />
           </aside>
         </div>
         {quickOpen !== null && (

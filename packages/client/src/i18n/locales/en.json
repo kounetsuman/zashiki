@@ -904,6 +904,13 @@
     "commits": "Commits",
     "stats": "Stats",
     "timeline": "Timeline",
-    "notPushed": "Some commits are not pushed yet"
+    "notPushed": "Some commits are not pushed yet",
+    "pane": {
+      "label": "What the session is running",
+      "quiet": "no output {{age}}",
+      "repeat": "same line ×{{count}}",
+      "launchAge": "running {{age}}",
+      "more": "{{count}} more shells"
+    }
   }
 }

@@ -63,6 +63,7 @@ export const HELP_TOPIC_SOURCES: Readonly<Record<string, readonly string[]>> = {
     "ui/useTabRename.ts",
     "ui/SessionStatusFooter.tsx",
     "ui/SessionInfoToolbar.tsx",
+    "ui/SessionInfoPane.tsx",
     "ui/SessionInfoModal.tsx",
     "ui/useSessionInfoTab.ts",
     "ui/SessionInfoSection.tsx",

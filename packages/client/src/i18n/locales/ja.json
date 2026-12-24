@@ -904,6 +904,13 @@
     "commits": "コミット",
     "stats": "統計",
     "timeline": "タイムライン",
-    "notPushed": "まだpushしていないコミットがあります"
+    "notPushed": "まだpushしていないコミットがあります",
+    "pane": {
+      "label": "セッションが動かしているもの",
+      "quiet": "出力なし {{age}}",
+      "repeat": "同じ行 ×{{count}}",
+      "launchAge": "起動から {{age}}",
+      "more": "ほか{{count}}件のシェル"
+    }
   }
 }
