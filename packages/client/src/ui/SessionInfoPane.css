@@ -52,11 +52,38 @@
   font-variant-numeric: tabular-nums;
 }
 
-.sip-stalled .sip-icon,
-.sip-stalled .sip-meta {
+.sip-attention .sip-icon,
+.sip-attention .sip-meta {
   color: var(--status-attention);
 }
 
 .sip-more {
   color: var(--ui-text-dim);
+}
+
+.sip-progress-label {
+  flex: none;
+}
+
+.sip-progress {
+  flex: none;
+  width: 72px;
+  height: 3px;
+  border: 0;
+  border-radius: 2px;
+  appearance: none;
+  background: var(--ui-hover-strong);
+  overflow: hidden;
+}
+
+.sip-progress::-webkit-progress-bar {
+  background: var(--ui-hover-strong);
+}
+
+.sip-progress::-webkit-progress-value {
+  background: var(--ui-text-soft);
+}
+
+.sip-progress::-moz-progress-bar {
+  background: var(--ui-text-soft);
 }

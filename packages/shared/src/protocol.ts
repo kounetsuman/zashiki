@@ -135,6 +135,23 @@ export const startupStepSchema = z.enum(["shell", "claude", "connect"]);
 
 export type StartupStep = z.infer<typeof startupStepSchema>;
 
+/** How many of a session's current batch of subagents are done, and which running ones are quiet. */
+export const subagentProgressSchema = z.object({
+  done: z.number().int().min(0),
+  total: z.number().int().min(0),
+  /** Longest quiet first; `quietSince` is the epoch ms of its last write. */
+  quiet: z
+    .array(
+      z.object({
+        label: z.string().optional(),
+        quietSince: z.number().int(),
+      }),
+    )
+    .default([]),
+});
+
+export type SubagentProgress = z.infer<typeof subagentProgressSchema>;
+
 /** Per-window snapshot distributed via state.sync. */
 export const cockpitTerminalInfoSchema = z.object({
   cockpitTerminalId: cockpitTerminalIdSchema,
@@ -216,6 +233,11 @@ export const cockpitTerminalInfoSchema = z.object({
    * for old servers.
    */
   startupStep: startupStepSchema.optional(),
+  /**
+   * The current batch of subagents (those started this turn plus any still running from before it),
+   * while any of them is still running. Absent otherwise, and for old servers.
+   */
+  subagentProgress: subagentProgressSchema.optional(),
 });
 
 export type CockpitTerminalInfo = z.infer<typeof cockpitTerminalInfoSchema>;

@@ -48,11 +48,9 @@ describe("sessionInfoPaneLines", () => {
       row("c", { kind: "ended", exitCode: 0 }),
       row("d", { kind: "disconnected" }),
     ];
-    expect(
-      sessionInfoPaneLines(rows, "w1", NOW).map((l) =>
-        l.kind === "more" ? l.kind : l.taskId,
-      ),
-    ).toEqual(["a"]);
+    expect(sessionInfoPaneLines(rows, "w1", NOW).map((l) => l.key)).toEqual([
+      "shell-a",
+    ]);
   });
 
   it("puts a stalled shell before a running one, with the command's first line", () => {
@@ -63,11 +61,16 @@ describe("sessionInfoPaneLines", () => {
     expect(sessionInfoPaneLines(rows, "w1", NOW)).toEqual([
       {
         kind: "stalledShell",
-        taskId: "stuck",
+        key: "shell-stuck",
         command: "pnpm e2e",
         reason: { kind: "quiet", limitMin: 5, quietMs: 360_000 },
       },
-      { kind: "shell", taskId: "run", command: "cmd run", runningMs: 120_000 },
+      {
+        kind: "shell",
+        key: "shell-run",
+        command: "cmd run",
+        runningMs: 120_000,
+      },
     ]);
   });
 
@@ -100,7 +103,7 @@ describe("sessionInfoPaneLines", () => {
       "w1",
       NOW,
     );
-    expect(line).toEqual({ kind: "shell", taskId: "a", command: "cmd a" });
+    expect(line).toEqual({ kind: "shell", key: "shell-a", command: "cmd a" });
   });
 
   it("shows three shells as they are", () => {
@@ -116,6 +119,51 @@ describe("sessionInfoPaneLines", () => {
     const rows = ["a", "b", "c", "d", "e"].map((id) => row(id, running));
     const lines = sessionInfoPaneLines(rows, "w1", NOW);
     expect(lines).toHaveLength(3);
-    expect(lines[2]).toEqual({ kind: "more", count: 3 });
+    expect(lines[2]).toEqual({ kind: "more", key: "more", count: 3 });
+  });
+
+  it("leads with quiet subagents, then stalled shells, the batch progress and running shells", () => {
+    const rows = [row("run", running), row("stuck", quiet)];
+    const lines = sessionInfoPaneLines(rows, "w1", NOW, {
+      done: 1,
+      total: 3,
+      quiet: [{ label: "Fix the tests", quietSince: NOW - 180_000 }],
+    });
+    expect(lines.map((l) => l.kind)).toEqual([
+      "quietSubagent",
+      "stalledShell",
+      "more",
+    ]);
+    expect(lines[0]).toEqual({
+      kind: "quietSubagent",
+      key: "quiet-0",
+      label: "Fix the tests",
+      quietSince: NOW - 180_000,
+    });
+    expect(lines[2]).toEqual({ kind: "more", key: "more", count: 2 });
+  });
+
+  it("shows the batch progress before running shells", () => {
+    const lines = sessionInfoPaneLines([row("run", running)], "w1", NOW, {
+      done: 3,
+      total: 8,
+      quiet: [],
+    });
+    expect(lines).toEqual([
+      { kind: "subagentProgress", key: "progress", done: 3, total: 8 },
+      {
+        kind: "shell",
+        key: "shell-run",
+        command: "cmd run",
+        runningMs: 120_000,
+      },
+    ]);
+  });
+
+  it("shows nothing for subagents without a running batch", () => {
+    expect(sessionInfoPaneLines([], "w1", NOW, undefined)).toEqual([]);
+    expect(
+      sessionInfoPaneLines([], null, NOW, { done: 1, total: 2, quiet: [] }),
+    ).toEqual([]);
   });
 });

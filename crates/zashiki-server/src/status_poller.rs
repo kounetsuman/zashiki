@@ -20,7 +20,11 @@ use zashiki_core::session_state::{
 
 use crate::jsonl::{last_user_or_assistant_event, loop_wakeup_pending, TranscriptTitle};
 use crate::hooks::NotifyEvent;
-use crate::protocol::{CockpitTerminalInfo, NotifyKind, SessionUsage, UsageBeforeCompaction};
+use crate::protocol::{
+    CockpitTerminalInfo, NotifyKind, QuietSubagent, SessionUsage, SubagentProgress,
+    UsageBeforeCompaction,
+};
+use zashiki_core::subagent_progress::{subagent_progress as batch_progress, LIVE_WITHIN_MS};
 use crate::shells::{
     count_running_shells_for_sid, parse_lsof_fd_outputs, parse_lsof_socket_stdout_pids, ShellOutput,
 };
@@ -574,6 +578,18 @@ impl StatusPoller {
             d.model.clone().map(|model| ModelReading { model, at_ms: d.model_at_ms })
         });
         let model = resolve_model(reported_model, transcript_model);
+        let turn_started_ms = usage_data.as_ref().map(|d| d.turn_started_at_ms);
+        let subagent_progress = match footer_sid {
+            Some(sid) => {
+                let now_ms = ports.now_ms();
+                let since_ms = turn_started_ms
+                    .unwrap_or(now_ms)
+                    .min(now_ms.saturating_sub(LIVE_WITHIN_MS));
+                let records = ports.subagent_records(&cwd, sid, since_ms).await;
+                batch_progress(&records, now_ms, turn_started_ms).map(subagent_progress_wire)
+            }
+            None => None,
+        };
         let usage = usage_data.map(|d| SessionUsage {
             turn_tokens: d.turn_tokens,
             session_tokens: d.session_tokens,
@@ -624,7 +640,20 @@ impl StatusPoller {
             model,
             usage,
             startup_step,
+            subagent_progress,
         })
+    }
+}
+
+fn subagent_progress_wire(p: zashiki_core::subagent_progress::SubagentProgress) -> SubagentProgress {
+    SubagentProgress {
+        done: p.done,
+        total: p.total,
+        quiet: p
+            .quiet
+            .into_iter()
+            .map(|q| QuietSubagent { label: q.label, quiet_since: q.quiet_since_ms })
+            .collect(),
     }
 }
 
@@ -676,11 +705,29 @@ mod tests {
         reported_sessions: HashMap<(String, i64), String>,
         remembered_sessions: std::sync::Mutex<Vec<(String, String)>>,
         kept_status_scans: std::sync::Mutex<Vec<Vec<(String, String)>>>,
+        subagent_records: HashMap<String, Vec<zashiki_core::subagent_progress::SubagentRecord>>,
+        subagent_record_since: std::sync::Mutex<Vec<u64>>,
+        now_ms: Option<u64>,
     }
 
     impl PollerPorts for FakePorts {
         async fn list_work_windows(&self) -> Vec<CockpitTerminal> {
             self.windows.clone()
+        }
+        fn now_ms(&self) -> u64 {
+            self.now_ms.unwrap_or(0)
+        }
+        async fn subagent_records(
+            &self,
+            cwd: &str,
+            sid: &str,
+            since_ms: u64,
+        ) -> Vec<zashiki_core::subagent_progress::SubagentRecord> {
+            self.subagent_record_since.lock().unwrap().push(since_ms);
+            self.subagent_records
+                .get(&format!("{cwd}\u{0}{sid}"))
+                .cloned()
+                .unwrap_or_default()
         }
         async fn capture_pane(&self, target: &str) -> String {
             self.captures.get(target).cloned().unwrap_or_default()
@@ -964,6 +1011,47 @@ mod tests {
         let mut poller = StatusPoller::new();
         let (snap, _) = poller.evaluate(&ports, &config()).await;
         assert_eq!(snap.sessions[0].model.as_deref(), Some("claude-opus-5"));
+    }
+
+    /// A live subagent batch is reported with its done count and the quiet ones; the files are read
+    /// back to the earlier of the turn start and the live limit.
+    #[tokio::test]
+    async fn subagent_batch_progress_is_reported_for_a_live_claude() {
+        use zashiki_core::subagent_progress::SubagentRecord;
+        let cwd = "/repos/charlie/app";
+        let now = 100 * 60_000;
+        let rec = |label: &str, finished: bool, last_write_ms: u64| SubagentRecord {
+            label: Some(label.to_string()),
+            finished,
+            started_ms: 2_000,
+            last_write_ms,
+        };
+        let ports = FakePorts {
+            windows: vec![window("@1", "work", vec![pane("%1", 100, 0, cwd)])],
+            ps: ps_with_claude(100),
+            captures: HashMap::from([("%1".to_string(), RUN_CAPTURE.to_string())]),
+            session_usages: HashMap::from([(
+                format!("{cwd}\u{0}{SID}"),
+                transcript_usage(None, 0),
+            )]),
+            subagent_records: HashMap::from([(
+                format!("{cwd}\u{0}{SID}"),
+                vec![rec("done", true, now - 60_000), rec("quiet", false, now - 5 * 60_000), rec("busy", false, now)],
+            )]),
+            now_ms: Some(now),
+            ..Default::default()
+        };
+        let mut poller = StatusPoller::new();
+        let (snap, _) = poller.evaluate(&ports, &config()).await;
+        assert_eq!(
+            snap.sessions[0].subagent_progress,
+            Some(SubagentProgress {
+                done: 1,
+                total: 3,
+                quiet: vec![QuietSubagent { label: Some("quiet".to_string()), quiet_since: now - 5 * 60_000 }],
+            })
+        );
+        assert_eq!(*ports.subagent_record_since.lock().unwrap(), vec![1000]);
     }
 
     /// Without a statusLine reading (no bridge in place) the transcript model still shows.
@@ -2266,6 +2354,7 @@ mod tests {
             model: None,
             usage: None,
             startup_step: None,
+            subagent_progress: None,
         }
     }
 

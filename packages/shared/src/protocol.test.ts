@@ -167,6 +167,32 @@ describe("cockpitTerminalInfoSchema", () => {
       }).success,
     ).toBe(false);
   });
+  it("optionally accepts the subagent batch progress", () => {
+    const info = {
+      cockpitTerminalId: "@3",
+      name: "zashiki",
+      org: "kilo",
+      repo: "zashiki",
+      state: "running",
+      title: null,
+      active: true,
+      subagentProgress: {
+        done: 3,
+        total: 8,
+        quiet: [
+          { label: "Fix the tests", quietSince: 1_700_000_000_000 },
+          { quietSince: 1 },
+        ],
+      },
+    };
+    expect(cockpitTerminalInfoSchema.parse(info)).toEqual(info);
+    expect(
+      cockpitTerminalInfoSchema.parse({
+        ...info,
+        subagentProgress: { done: 0, total: 1 },
+      }).subagentProgress,
+    ).toEqual({ done: 0, total: 1, quiet: [] });
+  });
   it("rejects an unknown state", () => {
     expect(
       cockpitTerminalInfoSchema.safeParse({

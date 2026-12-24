@@ -13,6 +13,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::background_tasks::{BackgroundTaskScan, TaskRecord};
 use crate::jsonl::{
+    parse_iso8601_ms,
     background_task_id, claude_project_dir_name, subagent_tokens, SessionUsageData,
     SessionUsageScan, SubagentTokens, TitleScan, user_prompt_ms, TranscriptTitle,
 };
@@ -28,6 +29,7 @@ use crate::session_tasks::session_tasks;
 use crate::status_poller::Slices;
 use crate::transcript_history::{conversation, READ_CHUNK_BYTES};
 use zashiki_core::session_state::SubagentTranscript;
+use zashiki_core::subagent_progress::SubagentRecord;
 
 const DEFAULT_MAX_SLICE_BYTES: u64 = 64 * 1024;
 
@@ -259,6 +261,20 @@ impl ClaudeProjectsAdapter {
             .join("subagents");
         let now = (self.now_ms)();
         tokio::task::spawn_blocking(move || subagent_transcripts_sync(&dir, now))
+            .await
+            .unwrap_or_default()
+    }
+
+    /// Each subagent whose transcript changed at or after `since_ms`: whether it has finished and
+    /// what it was started for (from its `.meta.json`), when it started (its first event), and when
+    /// it last wrote.
+    pub async fn subagent_records(&self, cwd: &str, sid: &str, since_ms: u64) -> Vec<SubagentRecord> {
+        let dir = self
+            .root_dir
+            .join(claude_project_dir_name(cwd))
+            .join(sid)
+            .join("subagents");
+        tokio::task::spawn_blocking(move || subagent_records_sync(&dir, since_ms))
             .await
             .unwrap_or_default()
     }
@@ -896,6 +912,54 @@ fn subagent_transcripts_sync(dir: &Path, now_ms_val: u64) -> Vec<SubagentTranscr
         }
     }
     transcripts
+}
+
+/// The metadata Claude Code writes next to a subagent's transcript.
+#[derive(Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SubagentMeta {
+    #[serde(default)]
+    finished: bool,
+    description: Option<String>,
+    name: Option<String>,
+    agent_type: Option<String>,
+}
+
+impl SubagentMeta {
+    fn label(self) -> Option<String> {
+        [self.description, self.name, self.agent_type]
+            .into_iter()
+            .flatten()
+            .map(|s| s.trim().to_string())
+            .find(|s| !s.is_empty())
+    }
+}
+
+fn first_event_ms(path: &Path) -> Option<u64> {
+    let file = fs::File::open(path).ok()?;
+    let mut line = String::new();
+    BufReader::new(file).read_line(&mut line).ok()?;
+    let event: serde_json::Value = serde_json::from_str(&line).ok()?;
+    parse_iso8601_ms(event.get("timestamp")?.as_str()?)
+}
+
+fn subagent_records_sync(dir: &Path, since_ms: u64) -> Vec<SubagentRecord> {
+    subagent_transcript_files(dir)
+        .into_iter()
+        .filter(|(_, _, mtime)| *mtime >= since_ms)
+        .map(|(path, _, mtime)| {
+            let meta: SubagentMeta = fs::read(path.with_extension("meta.json"))
+                .ok()
+                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+                .unwrap_or_default();
+            SubagentRecord {
+                finished: meta.finished,
+                label: meta.label(),
+                started_ms: first_event_ms(&path).unwrap_or(mtime),
+                last_write_ms: mtime,
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -1918,6 +1982,73 @@ mod tests {
             BASE_SEC * 1000,
         )
         .is_none());
+    }
+
+    #[test]
+    fn subagent_records_read_the_meta_first_event_and_mtime() {
+        let tmp = tempfile::tempdir().unwrap();
+        let sid = "33333333-2222-3333-4444-555555555555";
+        write_subagent_content(
+            tmp.path(),
+            sid,
+            "agent-aaa.jsonl",
+            "{\"type\":\"user\",\"timestamp\":\"2023-11-14T22:13:00.000Z\"}\n{}\n",
+        );
+        write_subagent_content(
+            tmp.path(),
+            sid,
+            "agent-aaa.meta.json",
+            r#"{"agentType":"general-purpose","description":"Fix the tests","name":"fixer","finished":true}"#,
+        );
+        write_subagent_content(tmp.path(), sid, "agent-bbb.jsonl", "{}\n");
+        write_subagent_content(
+            tmp.path(),
+            sid,
+            "agent-bbb.meta.json",
+            r#"{"agentType":"Explore","description":"  "}"#,
+        );
+        write_subagent_content(tmp.path(), sid, "agent-ccc.jsonl", "{}\n");
+        let dir = tmp.path().join(PROJ_DIR).join(sid).join("subagents");
+        for (name, sec) in [("agent-aaa.jsonl", BASE_SEC), ("agent-bbb.jsonl", BASE_SEC - 60), ("agent-ccc.jsonl", BASE_SEC - 30)] {
+            set_file_mtime(dir.join(name), FileTime::from_unix_time(sec as i64, 0)).unwrap();
+        }
+        let mut found = subagent_records_sync(&dir, 0);
+        found.sort_by_key(|r| std::cmp::Reverse(r.last_write_ms));
+        assert_eq!(
+            found,
+            vec![
+                SubagentRecord {
+                    label: Some("Fix the tests".to_string()),
+                    finished: true,
+                    started_ms: 1_699_999_980_000,
+                    last_write_ms: BASE_SEC * 1000,
+                },
+                SubagentRecord {
+                    label: None,
+                    finished: false,
+                    started_ms: (BASE_SEC - 30) * 1000,
+                    last_write_ms: (BASE_SEC - 30) * 1000,
+                },
+                SubagentRecord {
+                    label: Some("Explore".to_string()),
+                    finished: false,
+                    started_ms: (BASE_SEC - 60) * 1000,
+                    last_write_ms: (BASE_SEC - 60) * 1000,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn subagent_records_skip_transcripts_unchanged_since() {
+        let tmp = tempfile::tempdir().unwrap();
+        let sid = "44444444-2222-3333-4444-555555555555";
+        write_subagent(tmp.path(), sid, "agent-old.jsonl", BASE_SEC - 3600);
+        write_subagent(tmp.path(), sid, "agent-new.jsonl", BASE_SEC);
+        let dir = tmp.path().join(PROJ_DIR).join(sid).join("subagents");
+        let found = subagent_records_sync(&dir, (BASE_SEC - 60) * 1000);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].last_write_ms, BASE_SEC * 1000);
     }
 
     #[test]

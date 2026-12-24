@@ -1,4 +1,4 @@
-import type { StallReason } from "@zashiki/shared";
+import type { StallReason, SubagentProgress } from "@zashiki/shared";
 
 import { type BackgroundTaskRow, commandHead } from "./background-task-rows.js";
 
@@ -6,14 +6,16 @@ import { type BackgroundTaskRow, commandHead } from "./background-task-rows.js";
 export const SESSION_INFO_PANE_LINES = 3;
 
 export type SessionInfoPaneLine =
+  | { kind: "quietSubagent"; key: string; label?: string; quietSince: number }
   | {
       kind: "stalledShell";
-      taskId: string;
+      key: string;
       command: string;
       reason: StallReason;
     }
-  | { kind: "shell"; taskId: string; command: string; runningMs?: number }
-  | { kind: "more"; count: number };
+  | { kind: "subagentProgress"; key: string; done: number; total: number }
+  | { kind: "shell"; key: string; command: string; runningMs?: number }
+  | { kind: "more"; key: string; count: number };
 
 const REASON_ORDER: Record<StallReason["kind"], number> = {
   quiet: 0,
@@ -29,30 +31,59 @@ function leadingReason(reasons: readonly StallReason[]): StallReason {
 
 function shellLine(row: BackgroundTaskRow, nowMs: number): SessionInfoPaneLine {
   const { task, status } = row;
+  const key = `shell-${task.taskId}`;
   const command = commandHead(task.command);
   if (status.kind === "stalled")
     return {
       kind: "stalledShell",
-      taskId: task.taskId,
+      key,
       command,
       reason: leadingReason(status.reasons),
     };
   return {
     kind: "shell",
-    taskId: task.taskId,
+    key,
     command,
     ...(task.startedAt !== undefined && { runningMs: nowMs - task.startedAt }),
   };
 }
 
+function quietSubagentLines(
+  progress: SubagentProgress | undefined,
+): SessionInfoPaneLine[] {
+  return (progress?.quiet ?? []).map((q, i) => ({
+    kind: "quietSubagent",
+    key: `quiet-${i}`,
+    ...(q.label !== undefined && { label: q.label }),
+    quietSince: q.quietSince,
+  }));
+}
+
+function progressLines(
+  progress: SubagentProgress | undefined,
+): SessionInfoPaneLine[] {
+  return progress === undefined
+    ? []
+    : [
+        {
+          kind: "subagentProgress",
+          key: "progress",
+          done: progress.done,
+          total: progress.total,
+        },
+      ];
+}
+
 /**
- * What the pane under the session list shows for the active Cockpit Terminal: its background shells
- * that are still going, stalled ones first. Past three, the third line counts the rest.
+ * What the pane under the session list shows for the active Cockpit Terminal, most urgent first:
+ * quiet subagents, stalled background shells, the subagent batch's progress, then the shells still
+ * running. Past three lines, the third counts the rest.
  */
 export function sessionInfoPaneLines(
   rows: readonly BackgroundTaskRow[],
   cockpitTerminalId: string | null,
   nowMs: number,
+  subagentProgress?: SubagentProgress,
 ): SessionInfoPaneLine[] {
   if (cockpitTerminalId === null) return [];
   const shells = rows
@@ -61,13 +92,17 @@ export function sessionInfoPaneLines(
         r.task.cockpitTerminalId === cockpitTerminalId &&
         (r.status.kind === "stalled" || r.status.kind === "running"),
     )
-    .sort(
-      (a, b) =>
-        Number(b.status.kind === "stalled") -
-        Number(a.status.kind === "stalled"),
-    )
     .map((r) => shellLine(r, nowMs));
-  if (shells.length <= SESSION_INFO_PANE_LINES) return shells;
-  const shown = shells.slice(0, SESSION_INFO_PANE_LINES - 1);
-  return [...shown, { kind: "more", count: shells.length - shown.length }];
+  const lines = [
+    ...quietSubagentLines(subagentProgress),
+    ...shells.filter((l) => l.kind === "stalledShell"),
+    ...progressLines(subagentProgress),
+    ...shells.filter((l) => l.kind === "shell"),
+  ];
+  if (lines.length <= SESSION_INFO_PANE_LINES) return lines;
+  const shown = lines.slice(0, SESSION_INFO_PANE_LINES - 1);
+  return [
+    ...shown,
+    { kind: "more", key: "more", count: lines.length - shown.length },
+  ];
 }

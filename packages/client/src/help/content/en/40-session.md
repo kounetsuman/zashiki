@@ -31,7 +31,12 @@ The main area shows the terminal (Claude's output) and conversation header for t
 
 - While a session is selected, a toolbar shows under the SESSION LIST with the **links**, **images**, **pasted texts**, **commits**, **stats** and **timeline** icons.
 - The links, images, pasted texts and commits icons show a count at their bottom right (none at zero). While a commit is not pushed yet, the commits count stands out in the attention color.
-- Under the toolbar, a pane three lines tall lists the background shells the selected session is still running. A shell that looks stuck comes first in the attention color, with why: no output for a while, the same last line over and over, or running for a long time. The others show how long they have run. Past three, the third line counts the rest. The pane keeps its height when it is empty, so the list above it does not move.
+- Under the toolbar, a pane three lines tall shows what the selected session is doing that its row cannot, most urgent first:
+  - A subagent that has not finished and has written nothing for two minutes, by its description, with how long it has been quiet (attention color).
+  - A background shell that looks stuck, with why: no output for a while, the same last line over and over, or running for a long time (attention color).
+  - While subagents are running, how many of this turn's subagents are done, with a progress bar.
+  - The other background shells, with how long they have run.
+- Past three lines, the third line counts the rest. The pane keeps its height when it is empty, so the list above it does not move.
 - Clicking an icon opens the **Session info** dialog with that icon's tab selected. The tabs at its top move between the lists without closing it. `Escape`, the close button, or a click outside the dialog closes it and returns focus to the terminal.
 - **Links**: the URLs that came up in the conversation, by tab.
 - **Images**: the session's images as thumbnails. **Pasted** holds the images you pasted (captioned `#N` and the time); **Seen by AI** holds the images that came back to Claude from a tool, such as a file it read or a screenshot it took (captioned with the file or tool name). Click a thumbnail to open the image full size in the Viewer.
