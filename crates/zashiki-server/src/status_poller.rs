@@ -15,7 +15,7 @@ use zashiki_core::session_state::{
     detect_state, fleet_view_counts, has_api_error, has_bg_agent, hook_event_fresh_within_sec,
     is_limit_reached,
     is_menu_open, open_tasks_remaining, resolve_state, skill_agents_running, startup_grace_polls,
-    all_subagents_stopped, subagent_fresh_within_sec, CockpitTerminalState, DetectStateOptions,
+    all_subagents_stopped, stopped_since_last_write, subagent_fresh_within_sec, CockpitTerminalState, DetectStateOptions,
 };
 
 use crate::jsonl::{last_user_or_assistant_event, loop_wakeup_pending, TranscriptTitle};
@@ -586,10 +586,14 @@ impl StatusPoller {
                     .unwrap_or(now_ms)
                     .min(now_ms.saturating_sub(LIVE_WITHIN_MS));
                 let mut records = ports.subagent_records(&cwd, sid, since_ms).await;
-                // A foreground subagent's metadata never says it finished; its SubagentStop does.
+                // A foreground subagent's metadata never says it finished; a SubagentStop it has not
+                // written past does.
                 let stopped = ports.stopped_subagent_ages_sec(sid).await;
                 for record in &mut records {
-                    record.finished |= stopped.contains_key(&record.agent_id);
+                    let write_age_sec = (now_ms.saturating_sub(record.last_write_ms) / 1000) as f64;
+                    record.finished |= stopped
+                        .get(&record.agent_id)
+                        .is_some_and(|stop_age| stopped_since_last_write(*stop_age, write_age_sec));
                 }
                 batch_progress(&records, now_ms, prompt_sent_ms).map(subagent_progress_wire)
             }
@@ -1020,7 +1024,7 @@ mod tests {
     }
 
     /// A live subagent batch is reported with its done count and the quiet ones, a foreground agent
-    /// counting as done once it reported stopping; the files are read back to the earlier of the
+    /// counting as done once it reported stopping and wrote nothing after; the files are read back to the earlier of the
     /// user's last prompt and the live limit.
     #[tokio::test]
     async fn subagent_batch_progress_is_reported_for_a_live_claude() {
@@ -1047,11 +1051,12 @@ mod tests {
                 vec![
                     rec("done", true, now - 60_000),
                     rec("stopped", false, now - 3 * 60_000),
+                    rec("continued", false, now),
                     rec("quiet", false, now - 5 * 60_000),
                     rec("busy", false, now),
                 ],
             )]),
-            subagent_stops: HashMap::from([(SID.to_string(), HashMap::from([("stopped".to_string(), 180.0)]))]),
+            subagent_stops: HashMap::from([(SID.to_string(), HashMap::from([("stopped".to_string(), 180.0), ("continued".to_string(), 120.0)]))]),
             now_ms: Some(now),
             ..Default::default()
         };
@@ -1061,7 +1066,7 @@ mod tests {
             snap.sessions[0].subagent_progress,
             Some(SubagentProgress {
                 done: 2,
-                total: 4,
+                total: 5,
                 quiet: vec![QuietSubagent { label: Some("quiet".to_string()), quiet_since: now - 5 * 60_000 }],
             })
         );
