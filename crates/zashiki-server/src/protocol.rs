@@ -447,7 +447,7 @@ pub struct CockpitTerminalInfo {
     /// old servers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subagent_progress: Option<SubagentProgress>,
-    /// What a terminal waiting for input is waiting on: the newest tool call in its transcript with no
+    /// What a terminal waiting for input is waiting on: the oldest tool call since its last prompt with no
     /// result yet. Absent otherwise, and for old servers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_prompt: Option<PendingPrompt>,

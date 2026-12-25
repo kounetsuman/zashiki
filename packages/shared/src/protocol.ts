@@ -254,7 +254,7 @@ export const cockpitTerminalInfoSchema = z.object({
    */
   subagentProgress: subagentProgressSchema.optional(),
   /**
-   * What a terminal waiting for input is waiting on: the newest tool call in its transcript with no
+   * What a terminal waiting for input is waiting on: the oldest tool call since its last prompt with no
    * result yet. Absent otherwise, and for old servers.
    */
   pendingPrompt: pendingPromptSchema.optional(),

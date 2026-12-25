@@ -82,14 +82,24 @@ pub fn last_user_or_assistant_event(jsonl_tail: &str) -> Option<TranscriptEvent>
 /// The longest command, path or question kept for the session info pane, in characters.
 const PENDING_TEXT_MAX_CHARS: usize = 200;
 
-/// The newest tool call in the transcript tail that has no result yet, as what it waits on: the
-/// question an `AskUserQuestion` asks, or else an approval of the tool with what it would act on.
-/// Paths under `cwd` are shown relative to it. None when every call in the tail has its result.
+/// Tools whose call stays without a result while it runs, not while it waits on the user: a
+/// foreground subagent, or a wait on a background task.
+const RUNNING_WITHOUT_RESULT: [&str; 4] = ["Agent", "Task", "TaskOutput", "Monitor"];
+
+/// The oldest tool call since the user's last prompt that has no result yet, as what it waits on:
+/// the question an `AskUserQuestion` asks, or else an approval of the tool with what it would act
+/// on. Claude Code asks about parallel calls in order, so the oldest is the one on screen; a call
+/// left without a result before the last prompt (the session was killed while asking) is not.
+/// Paths under `cwd` are shown relative to it. None when every such call has its result.
 pub fn pending_prompt(jsonl_tail: &str, cwd: &str) -> Option<PendingPrompt> {
     let mut calls: Vec<(String, String, Value)> = Vec::new();
     let mut answered: std::collections::HashSet<String> = std::collections::HashSet::new();
     for event in jsonl_tail.split('\n').filter_map(parse_line) {
         if event.get("isSidechain").and_then(Value::as_bool) == Some(true) {
+            continue;
+        }
+        if is_user_sent_prompt(&event) {
+            calls.clear();
             continue;
         }
         let Some(Value::Array(blocks)) = content_of(&event) else {
@@ -110,7 +120,9 @@ pub fn pending_prompt(jsonl_tail: &str, cwd: &str) -> Option<PendingPrompt> {
             }
         }
     }
-    let (_, name, input) = calls.into_iter().rev().find(|(id, _, _)| !answered.contains(id))?;
+    let (_, name, input) = calls.into_iter().find(|(id, name, _)| {
+        !answered.contains(id) && !RUNNING_WITHOUT_RESULT.contains(&name.as_str())
+    })?;
     let text = |pointer: &str| {
         input
             .pointer(pointer)
@@ -794,7 +806,34 @@ mod tests {
     }
 
     #[test]
-    fn pending_prompt_is_the_newest_call_without_a_result() {
+    fn pending_prompt_is_the_oldest_parallel_call_and_skips_running_subagents() {
+        let tail = [
+            tool_use_line("a1", "Agent", json!({"description": "x"})),
+            tool_use_line("t1", "Bash", json!({"command": "rm -rf dist"})),
+            tool_use_line("t2", "Bash", json!({"command": "pnpm build"})),
+        ]
+        .join("\n");
+        let target = |tail: &str| match pending_prompt(tail, "/r") {
+            Some(PendingPrompt::Approval { target, .. }) => target,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(target(&tail), Some("rm -rf dist".into()));
+        assert_eq!(target(&format!("{tail}\n{}", tool_result_line("t1"))), Some("pnpm build".into()));
+        assert_eq!(pending_prompt(&tool_use_line("a1", "Agent", json!({})), "/r"), None);
+    }
+
+    #[test]
+    fn pending_prompt_leaves_out_a_call_from_before_the_last_prompt() {
+        let tail = [
+            tool_use_line("t1", "Bash", json!({"command": "rm -rf build"})),
+            user_line(json!("続けて")),
+        ]
+        .join("\n");
+        assert_eq!(pending_prompt(&tail, "/r"), None);
+    }
+
+    #[test]
+    fn pending_prompt_clears_once_the_call_has_a_result() {
         let tail = [
             tool_use_line("t1", "Read", json!({"file_path": "/r/app/a.ts"})),
             tool_result_line("t1"),
