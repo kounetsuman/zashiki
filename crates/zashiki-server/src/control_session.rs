@@ -462,6 +462,7 @@ fn created_row(
         usage: None,
         startup_step: Some(crate::protocol::StartupStep::Shell),
         subagent_progress: None,
+        pending_prompt: None,
     }
 }
 

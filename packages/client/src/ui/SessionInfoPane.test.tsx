@@ -47,6 +47,38 @@ describe("SessionInfoPane", () => {
     );
   });
 
+  it("leads with the approval or the question the session waits on", () => {
+    render(
+      <SessionInfoPane
+        lines={[
+          {
+            kind: "approval",
+            key: "a",
+            tool: "Bash",
+            target: "pnpm add -D vitest",
+          },
+          {
+            kind: "approval",
+            key: "b",
+            tool: "Edit",
+            target: "src/migrate.ts",
+          },
+          {
+            kind: "question",
+            key: "c",
+            text: "表とカードのどちらで並べますか？",
+          },
+        ]}
+      />,
+    );
+    expect(items()).toEqual([
+      "lockBash の実行の許可を待っていますpnpm add -D vitest",
+      "lockEdit の許可を待っていますsrc/migrate.ts",
+      "help質問に答えを待っています「表とカードのどちらで並べますか？」",
+    ]);
+    expect(pane().querySelectorAll(".sip-attention")).toHaveLength(3);
+  });
+
   it("names a repeated line and a long run", () => {
     render(
       <SessionInfoPane

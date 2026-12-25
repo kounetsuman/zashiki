@@ -64,6 +64,34 @@ export function SessionInfoPane({ lines, nowMs }: SessionInfoPaneProps) {
   const reasonText = useReasonText();
   const render = (line: SessionInfoPaneLine) => {
     switch (line.kind) {
+      case "approval":
+        return (
+          <Line key={line.key} icon="lock" variant="attention">
+            <span className="sip-label">
+              {line.tool === "Bash"
+                ? t("sessionInfo.pane.approvalBash")
+                : t("sessionInfo.pane.approval", { tool: line.tool })}
+            </span>
+            {line.target !== undefined && (
+              <code className="sip-command" title={line.target}>
+                {line.target}
+              </code>
+            )}
+          </Line>
+        );
+      case "question": {
+        const question = t("sessionInfo.pane.questionText", {
+          text: line.text,
+        });
+        return (
+          <Line key={line.key} icon="help" variant="attention">
+            <span className="sip-label">{t("sessionInfo.pane.question")}</span>
+            <span className="sip-text" title={question}>
+              {question}
+            </span>
+          </Line>
+        );
+      }
       case "quietSubagent": {
         const label = line.label ?? t("sessionInfo.pane.unnamedSubagent");
         return (

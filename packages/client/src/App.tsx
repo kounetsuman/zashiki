@@ -671,13 +671,17 @@ export function App({
         backgroundRows,
         activeSess,
         backgroundTasks.fetchedAt,
-        activeSession?.subagentProgress,
+        {
+          subagentProgress: activeSession?.subagentProgress,
+          pendingPrompt: activeSession?.pendingPrompt,
+        },
       ),
     [
       backgroundRows,
       activeSess,
       backgroundTasks.fetchedAt,
       activeSession?.subagentProgress,
+      activeSession?.pendingPrompt,
     ],
   );
   const sessionInfoTabs = useMemo(

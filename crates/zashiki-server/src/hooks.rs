@@ -205,7 +205,7 @@ pub fn hook_event_of(kind: HookKind) -> Option<zashiki_core::session_state::Hook
         HookKind::Done => Some(HookEvent::Done),
         HookKind::Prompt => Some(HookEvent::Prompt),
         HookKind::Tool => Some(HookEvent::Tool),
-        HookKind::SubagentEnd | HookKind::SessionStart => None,
+        HookKind::SubagentEnd | HookKind::SessionStart | HookKind::Permission => None,
     }
 }
 

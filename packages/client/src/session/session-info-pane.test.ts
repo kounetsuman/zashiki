@@ -125,9 +125,11 @@ describe("sessionInfoPaneLines", () => {
   it("leads with quiet subagents, then stalled shells, the batch progress and running shells", () => {
     const rows = [row("run", running), row("stuck", quiet)];
     const lines = sessionInfoPaneLines(rows, "w1", NOW, {
-      done: 1,
-      total: 3,
-      quiet: [{ label: "Fix the tests", quietSince: NOW - 180_000 }],
+      subagentProgress: {
+        done: 1,
+        total: 3,
+        quiet: [{ label: "Fix the tests", quietSince: NOW - 180_000 }],
+      },
     });
     expect(lines.map((l) => l.kind)).toEqual([
       "quietSubagent",
@@ -145,9 +147,7 @@ describe("sessionInfoPaneLines", () => {
 
   it("shows the batch progress before running shells", () => {
     const lines = sessionInfoPaneLines([row("run", running)], "w1", NOW, {
-      done: 3,
-      total: 8,
-      quiet: [],
+      subagentProgress: { done: 3, total: 8, quiet: [] },
     });
     expect(lines).toEqual([
       { kind: "subagentProgress", key: "progress", done: 3, total: 8 },
@@ -161,9 +161,41 @@ describe("sessionInfoPaneLines", () => {
   });
 
   it("shows nothing for subagents without a running batch", () => {
-    expect(sessionInfoPaneLines([], "w1", NOW, undefined)).toEqual([]);
+    expect(sessionInfoPaneLines([], "w1", NOW, {})).toEqual([]);
     expect(
-      sessionInfoPaneLines([], null, NOW, { done: 1, total: 2, quiet: [] }),
+      sessionInfoPaneLines([], null, NOW, {
+        subagentProgress: { done: 1, total: 2, quiet: [] },
+      }),
     ).toEqual([]);
+  });
+
+  it("leads with the approval the session waits on", () => {
+    const lines = sessionInfoPaneLines([row("stuck", quiet)], "w1", NOW, {
+      pendingPrompt: {
+        kind: "approval",
+        tool: "Edit",
+        target: "src/migrate.ts",
+      },
+      subagentProgress: { done: 3, total: 8, quiet: [] },
+    });
+    expect(lines.map((l) => l.kind)).toEqual([
+      "approval",
+      "stalledShell",
+      "subagentProgress",
+    ]);
+    expect(lines[0]).toEqual({
+      kind: "approval",
+      key: "pending",
+      tool: "Edit",
+      target: "src/migrate.ts",
+    });
+  });
+
+  it("shows the question a session waits on", () => {
+    expect(
+      sessionInfoPaneLines([], "w1", NOW, {
+        pendingPrompt: { kind: "question", text: "Table or cards?" },
+      }),
+    ).toEqual([{ kind: "question", key: "pending", text: "Table or cards?" }]);
   });
 });

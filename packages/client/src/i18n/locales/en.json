@@ -914,7 +914,11 @@
       "subagentProgress": "Subagents {{done}}/{{total}} done",
       "subagentLabel": "“{{label}}”",
       "unnamedSubagent": "a subagent",
-      "subagentQuiet": "no writes {{age}}"
+      "subagentQuiet": "no writes {{age}}",
+      "approval": "Waiting for approval: {{tool}}",
+      "approvalBash": "Waiting for approval to run Bash",
+      "question": "Waiting for your answer",
+      "questionText": "“{{text}}”"
     }
   }
 }

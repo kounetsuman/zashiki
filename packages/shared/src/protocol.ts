@@ -152,6 +152,21 @@ export const subagentProgressSchema = z.object({
 
 export type SubagentProgress = z.infer<typeof subagentProgressSchema>;
 
+/**
+ * A tool call waiting on the user: an approval to run it (with the command, file, URL or pattern it
+ * would act on, when the tool has one), or an answer to the question it asks.
+ */
+export const pendingPromptSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("approval"),
+    tool: z.string(),
+    target: z.string().optional(),
+  }),
+  z.object({ kind: z.literal("question"), text: z.string() }),
+]);
+
+export type PendingPrompt = z.infer<typeof pendingPromptSchema>;
+
 /** Per-window snapshot distributed via state.sync. */
 export const cockpitTerminalInfoSchema = z.object({
   cockpitTerminalId: cockpitTerminalIdSchema,
@@ -238,6 +253,11 @@ export const cockpitTerminalInfoSchema = z.object({
    * while any of them is still running. Absent otherwise, and for old servers.
    */
   subagentProgress: subagentProgressSchema.optional(),
+  /**
+   * What a terminal waiting for input is waiting on: the tool call its PermissionRequest hook asked to
+   * approve, or else the question left unanswered in its transcript. Absent otherwise, and for old servers.
+   */
+  pendingPrompt: pendingPromptSchema.optional(),
 });
 
 export type CockpitTerminalInfo = z.infer<typeof cockpitTerminalInfoSchema>;
@@ -1015,13 +1035,14 @@ export type RuntimeUpdateState = RuntimeUpdateStatusMessage["state"];
 /**
  * Hook event kind (hooks/notify-event.sh maps it from Claude Code's hook name).
  * session_start=SessionStart / prompt=UserPromptSubmit / tool=PostToolUse /
- * waiting=Notification / done=Stop / subagent_end=SubagentStop.
+ * waiting=Notification / permission=PermissionRequest / done=Stop / subagent_end=SubagentStop.
  */
 export const hookEventKindSchema = z.enum([
   "session_start",
   "prompt",
   "tool",
   "waiting",
+  "permission",
   "done",
   "subagent_end",
 ]);
@@ -1043,6 +1064,12 @@ export const hookEventRequestSchema = z.object({
   cockpit_terminal_id: z.string().max(256).optional(),
   /** The parent of the hook command's process, from which the server finds the claude that fired it. */
   hook_parent_pid: z.number().int().nullable().optional(),
+  /** The tool a permission asks to run, or a tool event ran; absent on every other kind. */
+  tool_name: z.string().max(256).optional(),
+  /** The few fields of that call's input the session info pane shows, cut short by the script. */
+  tool_input: z.record(z.string(), z.string()).nullable().optional(),
+  /** What a waiting event puts on screen (`permission_prompt`, `elicitation_dialog`). */
+  notification_type: z.string().max(64).optional(),
 });
 
 export type HookEventRequest = z.infer<typeof hookEventRequestSchema>;
