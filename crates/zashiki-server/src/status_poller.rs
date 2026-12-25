@@ -1866,6 +1866,7 @@ mod tests {
                         tool: "Edit".into(),
                         input: serde_json::json!({"file_path": "/repos/charlie/app/src/migrate.ts"}),
                         at_ms: 0,
+                        shown: false,
                     },
                 )])
             } else {

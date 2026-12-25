@@ -80,6 +80,9 @@ pub struct PendingApproval {
     pub tool: String,
     pub input: serde_json::Value,
     pub at_ms: u64,
+    /// Whether a dialog went up while it was held: the user has seen it, and answers it before
+    /// Claude Code can ask anything new.
+    pub shown: bool,
 }
 
 #[derive(Default)]
@@ -99,8 +102,14 @@ impl HookEventStore {
     /// lowercased to match the poller's process-tree-derived sid.
     /// A prompt or a turn end also means the session moved past every approval it asked for.
     pub fn record(&self, sid: &str, event: HookEvent, now_ms: u64) {
-        if matches!(event, HookEvent::Prompt | HookEvent::Done) {
-            self.clear_approvals(sid);
+        match event {
+            HookEvent::Prompt | HookEvent::Done => self.clear_approvals(sid),
+            HookEvent::Waiting => {
+                if let Some(asked) = self.pending_approvals.lock().unwrap().get_mut(&sid.to_lowercase()) {
+                    asked.iter_mut().for_each(|a| a.shown = true);
+                }
+            }
+            HookEvent::Tool => {}
         }
         let mut map = self.inner.lock().unwrap();
         map.retain(|_, r| now_ms.saturating_sub(r.at_ms) <= RETAIN_MS);
@@ -108,13 +117,15 @@ impl HookEventStore {
     }
 
     /// Records that `sid` asks the user to approve a call to `tool`, behind any it is still asking
-    /// about, until that call runs or the session moves on.
+    /// about, until that call runs or the session moves on. Approvals already shown are dropped: a
+    /// new request means they were answered, a turned-down one too, though it never runs.
     pub fn record_approval(&self, sid: &str, tool: &str, input: serde_json::Value, now_ms: u64) {
         let mut map = self.pending_approvals.lock().unwrap();
         map.retain(|_, asked| asked.iter().any(|a| now_ms.saturating_sub(a.at_ms) <= APPROVAL_RETAIN_MS));
         let asked = map.entry(sid.to_lowercase()).or_default();
+        asked.retain(|a| !a.shown);
         if asked.len() < MAX_APPROVALS_PER_SID {
-            asked.push(PendingApproval { tool: tool.to_string(), input, at_ms: now_ms });
+            asked.push(PendingApproval { tool: tool.to_string(), input, at_ms: now_ms, shown: false });
         }
     }
 
@@ -262,6 +273,15 @@ mod tests {
         assert_eq!(store.pending_approval("abc").map(|a| a.input), Some(ls.clone()));
         store.record_tool_ran("abc", Some("Bash"), &ls);
         assert_eq!(store.pending_approval("abc"), None);
+    }
+
+    #[test]
+    fn a_new_request_drops_an_approval_already_shown_such_as_a_turned_down_one() {
+        let store = HookEventStore::new();
+        store.record_approval("abc", "Bash", json!({"command": "rm -rf dist"}), 1_000);
+        store.record("abc", HookEvent::Waiting, 1_100);
+        store.record_approval("abc", "Bash", json!({"command": "ls"}), 2_000);
+        assert_eq!(store.pending_approval("abc").map(|a| a.input), Some(json!({"command": "ls"})));
     }
 
     #[test]
