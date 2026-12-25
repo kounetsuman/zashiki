@@ -13,7 +13,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::background_tasks::{BackgroundTaskScan, TaskRecord};
 use crate::jsonl::{
-    background_task_id, claude_project_dir_name, subagent_tokens, SessionUsageData,
+    background_task_id, claude_project_dir_name, ended_agent_result, subagent_tokens, SessionUsageData,
     SessionUsageScan, SubagentTokens, TitleScan, user_prompt_ms, TranscriptTitle,
 };
 use crate::protocol::{ConversationItem, PastedText, SessionEvent, SessionImage, SessionLink, SessionTask};
@@ -175,6 +175,7 @@ pub struct ClaudeProjectsAdapter {
     prompt_scans: LineScans<Option<u64>>,
     usage_scans: LineScans<SessionUsageScan>,
     task_id_scans: LineScans<HashSet<String>>,
+    ended_agent_scans: LineScans<HashMap<String, u64>>,
     prompt_history_scans: LineScans<PastedTextScan>,
     paste_summaries: PasteSummaries,
     link_cache: TranscriptCache<Vec<SessionLink>>,
@@ -217,6 +218,7 @@ impl ClaudeProjectsAdapter {
             prompt_scans: LineScans::default(),
             usage_scans: LineScans::default(),
             task_id_scans: LineScans::default(),
+            ended_agent_scans: LineScans::default(),
             prompt_history_scans: LineScans::default(),
             paste_summaries: PasteSummaries::default(),
             link_cache: TranscriptCache::default(),
@@ -288,9 +290,19 @@ impl ClaudeProjectsAdapter {
             .join("subagents");
         let live_after_ms = (self.now_ms)().saturating_sub(LIVE_WITHIN_MS);
         let cache = Arc::clone(&self.subagent_records);
-        tokio::task::spawn_blocking(move || subagent_records_sync(&dir, since_ms, live_after_ms, &cache))
-            .await
-            .unwrap_or_default()
+        let transcript = self.transcript_path(cwd, sid);
+        let ended_scans = Arc::clone(&self.ended_agent_scans);
+        tokio::task::spawn_blocking(move || {
+            let mut records = subagent_records_sync(&dir, since_ms, live_after_ms, &cache);
+            if !records.is_empty() {
+                let ended = scan_appended_lines_sync(&transcript, &ended_scans, remember_ended_agent, HashMap::clone)
+                    .unwrap_or_default();
+                mark_ended_agents(&mut records, &ended);
+            }
+            records
+        })
+        .await
+        .unwrap_or_default()
     }
 
     /// Token/timing rollup for the session status footer (None when the file is missing/unreadable or
@@ -469,7 +481,8 @@ impl ClaudeProjectsAdapter {
     /// these `(cwd, sid)` pairs.
     pub fn keep_status_scans<'a>(&self, sessions: impl IntoIterator<Item = (&'a str, &'a str)> + Clone) {
         self.keep_scans(&self.usage_scans, sessions.clone());
-        self.keep_scans(&self.task_id_scans, sessions);
+        self.keep_scans(&self.task_id_scans, sessions.clone());
+        self.keep_scans(&self.ended_agent_scans, sessions);
     }
 
     fn keep_scans<'a, S>(&self, scans: &LineScans<S>, sessions: impl IntoIterator<Item = (&'a str, &'a str)>) {
@@ -534,6 +547,26 @@ impl ClaudeProjectsAdapter {
         .ok()
         .flatten()
         .unwrap_or_default()
+    }
+}
+
+fn remember_ended_agent(ended: &mut HashMap<String, u64>, line: &str) {
+    if let Some((agent_id, at_ms)) = ended_agent_result(line) {
+        ended.insert(agent_id, at_ms);
+    }
+}
+
+/// Slack (ms) on "the result came after the agent's last write": the result line's timestamp and the
+/// transcript's mtime come from different clocks. An agent sent back to work writes again well
+/// outside this.
+const RESULT_ORDERING_SLACK_MS: u64 = 2_000;
+
+/// Marks done each agent whose tool result in the session transcript came after its last write.
+fn mark_ended_agents(records: &mut [SubagentRecord], ended: &HashMap<String, u64>) {
+    for record in records {
+        record.finished |= ended
+            .get(&record.agent_id)
+            .is_some_and(|at_ms| at_ms + RESULT_ORDERING_SLACK_MS >= record.last_write_ms);
     }
 }
 
@@ -934,6 +967,7 @@ fn subagent_transcripts_sync(dir: &Path, now_ms_val: u64) -> Vec<SubagentTranscr
 struct SubagentMeta {
     #[serde(default)]
     finished: bool,
+    stopped_by_user: Option<bool>,
     description: Option<String>,
     name: Option<String>,
     agent_type: Option<String>,
@@ -1008,7 +1042,7 @@ fn read_subagent_record(path: &Path, meta_path: &Path, mtime: u64) -> SubagentRe
             .file_name()
             .and_then(|name| transcript_agent_id(&name.to_string_lossy()).map(str::to_string))
             .unwrap_or_default(),
-        finished: meta.finished,
+        finished: meta.finished || meta.stopped_by_user == Some(true),
         label: meta.label(),
         started_ms: created_ms(path, mtime),
         last_write_ms: mtime,
@@ -2118,6 +2152,45 @@ mod tests {
         assert!(found[0].started_ms < later_sec * 1000, "{found:?}");
     }
 
+    /// A foreground agent is done once the session transcript holds its result, unless it wrote again
+    /// after; an interrupted one is done by its metadata. Neither needs the server to have been up.
+    #[tokio::test]
+    async fn subagent_records_end_by_the_session_transcript_and_by_an_interrupt() {
+        let tmp = tempfile::tempdir().unwrap();
+        let result = |id: &str, at: &str| {
+            format!("{{\"type\":\"user\",\"timestamp\":\"{at}\",\"toolUseResult\":{{\"status\":\"forked\",\"agentId\":\"{id}\"}}}}\n")
+        };
+        write_jsonl(
+            tmp.path(),
+            SID,
+            &format!("{}{}", result("done", "2023-11-14T22:13:20Z"), result("again", "2023-11-14T22:11:20Z")),
+            BASE_SEC,
+        );
+        for name in ["agent-done.jsonl", "agent-again.jsonl", "agent-stopped.jsonl", "agent-busy.jsonl"] {
+            write_subagent(tmp.path(), SID, name, BASE_SEC);
+        }
+        let dir = tmp.path().join(PROJ_DIR).join(SID).join("subagents");
+        fs::write(dir.join("agent-stopped.meta.json"), r#"{"stoppedByUser":true}"#).unwrap();
+        let mut adapter = ClaudeProjectsAdapter::new(tmp.path().to_path_buf());
+        adapter.now_ms = Box::new(|| BASE_SEC * 1000);
+        let mut finished: Vec<(String, bool)> = adapter
+            .subagent_records(CWD, SID, 0)
+            .await
+            .into_iter()
+            .map(|r| (r.agent_id, r.finished))
+            .collect();
+        finished.sort();
+        assert_eq!(
+            finished,
+            vec![
+                ("again".to_string(), false),
+                ("busy".to_string(), false),
+                ("done".to_string(), true),
+                ("stopped".to_string(), true),
+            ]
+        );
+    }
+
     #[test]
     fn subagent_records_are_empty_when_none_was_written_within_the_live_limit() {
         let tmp = tempfile::tempdir().unwrap();
@@ -2228,6 +2301,7 @@ mod tests {
             prompt_scans: LineScans::default(),
             usage_scans: LineScans::default(),
             task_id_scans: LineScans::default(),
+            ended_agent_scans: LineScans::default(),
             prompt_history_scans: LineScans::default(),
             paste_summaries: PasteSummaries::default(),
             link_cache: TranscriptCache::default(),

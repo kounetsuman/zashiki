@@ -671,6 +671,24 @@ pub fn background_task_id(line: &str) -> Option<String> {
         .map(str::to_string)
 }
 
+/// The agent whose end a transcript line reports, and the line's epoch ms. A foreground subagent's
+/// tool result arrives only once it is done; a background one's arrives at launch (`isAsync`,
+/// `background`) and says nothing about its end.
+pub fn ended_agent_result(line: &str) -> Option<(String, u64)> {
+    if !line.contains("\"agentId\"") {
+        return None;
+    }
+    let event = parse_line(line)?;
+    let result = event.get("toolUseResult").filter(|r| r.is_object())?;
+    let flagged = |key: &str| result.get(key).and_then(Value::as_bool) == Some(true);
+    if flagged("isAsync") || flagged("background") {
+        return None;
+    }
+    let agent_id = result.get("agentId").and_then(Value::as_str).filter(|id| !id.is_empty())?;
+    let at_ms = parse_iso8601_ms(event.get("timestamp")?.as_str()?)?;
+    Some((agent_id.to_string(), at_ms))
+}
+
 /// Every [`background_task_id`] in the transcript, deduplicated.
 pub fn background_task_ids(content: &str) -> std::collections::HashSet<String> {
     content.split('\n').filter_map(background_task_id).collect()
@@ -680,6 +698,21 @@ pub fn background_task_ids(content: &str) -> std::collections::HashSet<String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn ended_agent_result_reads_a_foreground_result_and_skips_a_background_launch() {
+        let line = |result: Value| {
+            json!({"type": "user", "timestamp": "2000-01-01T00:00:00Z", "toolUseResult": result}).to_string()
+        };
+        assert_eq!(
+            ended_agent_result(&line(json!({"status": "forked", "agentId": "a1", "result": "done"}))),
+            Some(("a1".to_string(), 946_684_800_000))
+        );
+        assert_eq!(ended_agent_result(&line(json!({"status": "completed", "agentId": "a2"}))).map(|r| r.0), Some("a2".to_string()));
+        assert_eq!(ended_agent_result(&line(json!({"isAsync": true, "status": "async_launched", "agentId": "a3"}))), None);
+        assert_eq!(ended_agent_result(&line(json!({"status": "forked", "background": true, "agentId": "a4"}))), None);
+        assert_eq!(ended_agent_result(&line(json!({"backgroundTaskId": "b1"}))), None);
+    }
 
     fn user_line(content: Value) -> String {
         json!({"type": "user", "message": {"content": content}}).to_string()
