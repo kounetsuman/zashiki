@@ -92,6 +92,16 @@ describe("codeSpansOn", () => {
     expect(codeSpansOn(rowAt, 0, 30)[0]?.text).toBe("x".repeat(28));
   });
 
+  it("joins code cut at the edge of a tool's output, short of the terminal width", () => {
+    const path = "/tmp/probe/aaaaaaaaaaaaaaaa/x.ts";
+    const tool = (r: StyledRow): StyledRow => ({ ...r, inToolOutput: true });
+    const rowAt = screen(
+      tool(row(`     [${path.slice(0, 20)}]`, 30)),
+      tool(row(`     [${path.slice(20)}]`, 30)),
+    );
+    expect(codeSpansOn(rowAt, 0, 30)[0]?.text).toBe(path);
+  });
+
   it("counts a wide character as two columns", () => {
     const rowAt = screen(row("日本 [語.md]", 20));
     expect(codeSpansOn(rowAt, 0, 20)).toEqual([

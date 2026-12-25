@@ -122,6 +122,18 @@ function toolOutputAfter(row: string, carried: boolean | null): boolean | null {
   return carried;
 }
 
+/** Whether row `y` is part of a tool's output, looking above it for the `⎿` that opens one. */
+export function isInToolOutput(
+  rowAt: (y: number) => string,
+  y: number,
+): boolean {
+  for (let at = y; at >= Math.max(0, y - LOOK_BACK_ROWS); at--) {
+    const settled = toolOutputAfter(rowAt(at), null);
+    if (settled !== null) return settled;
+  }
+  return false;
+}
+
 /** What {@link selectedRowsOf} reads of a terminal. */
 export interface SelectionSource {
   cols: number;
@@ -146,18 +158,7 @@ export function selectedRowsOf(term: SelectionSource): SelectedRow[] | null {
   const rows: SelectedRow[] = [];
   const rowAt = (y: number): string =>
     term.buffer.active.getLine(y)?.translateToString(true) ?? "";
-  let inToolOutput = false;
-  for (
-    let y = range.start.y;
-    y >= Math.max(0, range.start.y - LOOK_BACK_ROWS);
-    y--
-  ) {
-    const settled = toolOutputAfter(rowAt(y), null);
-    if (settled !== null) {
-      inToolOutput = settled;
-      break;
-    }
-  }
+  let inToolOutput = isInToolOutput(rowAt, range.start.y);
   for (let y = range.start.y; y <= range.end.y; y++) {
     const line = term.buffer.active.getLine(y);
     if (!line) continue;

@@ -2,6 +2,7 @@ import type { IBufferCell, ILink } from "@xterm/xterm";
 
 import {
   cellAt,
+  isInToolOutput,
   joinHardWraps,
   type SelectedRow,
 } from "./terminal-hard-wrap.js";
@@ -19,6 +20,8 @@ export interface StyledRow {
   cells: StyledCell[];
   /** Whether the terminal itself wrapped onto this row from the one above. */
   softWrapped: boolean;
+  /** Whether the row is part of a tool's output, which Claude Code cuts short of the terminal width. */
+  inToolOutput?: boolean;
 }
 
 /** Inline code found on a row: the columns it covers there, and its whole text. */
@@ -99,7 +102,7 @@ function selectedRowOf(p: Piece): SelectedRow {
     row: textOf(p.row, rowFrom, to).trimEnd(),
     end: used - rowFrom,
     softWrapped: !inTable && p.row.softWrapped,
-    inToolOutput: false,
+    inToolOutput: !inTable && p.row.inToolOutput === true,
   };
 }
 
@@ -228,6 +231,7 @@ export interface StyledSource {
         | {
             isWrapped: boolean;
             getCell(x: number): StyledSourceCell | undefined;
+            translateToString(trimRight?: boolean): string;
           }
         | undefined;
     };
@@ -252,7 +256,13 @@ function styledRowAt(term: StyledSource, y: number): StyledRow | undefined {
       style: plain ? null : `${cell.getFgColorMode()}:${cell.getFgColor()}`,
     });
   }
-  return { cells, softWrapped: line.isWrapped };
+  const textAt = (at: number): string =>
+    term.buffer.active.getLine(at)?.translateToString(true) ?? "";
+  return {
+    cells,
+    softWrapped: line.isWrapped,
+    inToolOutput: isInToolOutput(textAt, y),
+  };
 }
 
 /**
