@@ -3,7 +3,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import type { WebglAddon } from "@xterm/addon-webgl";
-import { Terminal } from "@xterm/xterm";
+import { type ILink, Terminal } from "@xterm/xterm";
 import {
   type RefObject,
   useCallback,
@@ -204,6 +204,8 @@ export function useXtermTerminal({
     const term = new Terminal(buildTerminalOptions(fontSizeRef.current));
     termRef.current = term;
     const copyClicked = (text: string): void => {
+      // A Shift+click extends the selection, whose own copy would then overwrite this one.
+      term.clearSelection();
       void navigator.clipboard?.writeText(text).then(
         () => onTextCopiedRef.current?.(),
         () => undefined,
@@ -214,21 +216,21 @@ export function useXtermTerminal({
       copyClicked,
     );
     let cmdHeld = false;
-    const trackCmd = (e: KeyboardEvent): void => {
-      cmdHeld = e.metaKey;
+    let codeLinks: ILink[] = [];
+    const setCmdHeld = (held: boolean): void => {
+      if (held === cmdHeld) return;
+      cmdHeld = held;
+      for (const link of codeLinks) {
+        if (!link.decorations) continue;
+        link.decorations.underline = held;
+        link.decorations.pointerCursor = held;
+      }
     };
-    const releaseCmd = (): void => {
-      cmdHeld = false;
-    };
+    const trackCmd = (e: KeyboardEvent): void => setCmdHeld(e.metaKey);
+    const releaseCmd = (): void => setCmdHeld(false);
     window.addEventListener("keydown", trackCmd, true);
     window.addEventListener("keyup", trackCmd, true);
     window.addEventListener("blur", releaseCmd);
-    const codeSpanLinks = term.registerLinkProvider({
-      provideLinks: (y, callback) => {
-        const links = codeSpanLinksOn(term, y, copyClicked, cmdHeld);
-        callback(links.length > 0 ? links : undefined);
-      },
-    });
     const linkTargets = trackLinkTargets(term);
     const selectionToCopy = (): string =>
       copyTextOfSelection(term, linkTargets);
@@ -315,6 +317,13 @@ export function useXtermTerminal({
 
     if (rendererRef.current === "webgl") enableWebgl(term);
     const detachPastePreview = pastePreview.attach(term);
+    // Registered after the paste preview's, so a colored paste placeholder keeps its preview.
+    const codeSpanLinks = term.registerLinkProvider({
+      provideLinks: (y, callback) => {
+        codeLinks = codeSpanLinksOn(term, y, copyClicked, cmdHeld);
+        callback(codeLinks.length > 0 ? codeLinks : undefined);
+      },
+    });
     const detachPastScreen = pastScreen.attach(term, () => {
       restoreRef.current = null;
       if (replaysInFlight.current > 0) followLatest = true;
