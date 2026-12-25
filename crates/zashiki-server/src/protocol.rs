@@ -443,6 +443,30 @@ pub struct CockpitTerminalInfo {
     /// old servers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub startup_step: Option<StartupStep>,
+    /// The current batch of subagents while any of them is still running. Absent otherwise, and for
+    /// old servers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subagent_progress: Option<SubagentProgress>,
+}
+
+/// How many of the current batch of subagents are done, and which still-running ones are quiet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubagentProgress {
+    pub done: u32,
+    pub total: u32,
+    /// Longest quiet first.
+    #[serde(default)]
+    pub quiet: Vec<QuietSubagent>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuietSubagent {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// Epoch ms of its last write.
+    pub quiet_since: u64,
 }
 
 /// The step a starting Cockpit Terminal is on, in order.
@@ -1505,6 +1529,7 @@ mod tests {
                 model: None,
                 usage: None,
                 startup_step: None,
+                subagent_progress: None,
             }],
             orgs: vec!["org1".into()],
             org_colors: BTreeMap::from([("org1".to_string(), "#7ec699".to_string())]),
@@ -1646,6 +1671,7 @@ mod tests {
                 model: None,
                 usage: None,
                 startup_step: None,
+                subagent_progress: None,
             }],
             orgs: vec![],
             org_colors: BTreeMap::new(),
@@ -1673,6 +1699,24 @@ mod tests {
     }
 
     #[test]
+    fn session_info_round_trips_the_subagent_progress() {
+        let json = r#"{"cockpitTerminalId":"@1","name":"repo","org":"o","repo":"repo","state":"running","title":null,"active":true,"subagentProgress":{"done":3,"total":8,"quiet":[{"label":"Fix the tests","quietSince":1700000000000},{"quietSince":1}]}}"#;
+        let info = serde_json::from_str::<CockpitTerminalInfo>(json).unwrap();
+        assert_eq!(
+            info.subagent_progress,
+            Some(SubagentProgress {
+                done: 3,
+                total: 8,
+                quiet: vec![
+                    QuietSubagent { label: Some("Fix the tests".to_string()), quiet_since: 1_700_000_000_000 },
+                    QuietSubagent { label: None, quiet_since: 1 },
+                ],
+            })
+        );
+        assert_eq!(to_json(&info), json);
+    }
+
+    #[test]
     fn session_info_serializes_cwd_when_present() {
         let info = CockpitTerminalInfo {
             cockpit_terminal_id: "@1".into(),
@@ -1694,6 +1738,7 @@ mod tests {
             model: None,
             usage: None,
             startup_step: None,
+            subagent_progress: None,
         };
         let json = r#"{"cockpitTerminalId":"@1","name":"repo","org":"o","repo":"client","cwd":"/ws/o/repo/packages/client","state":"idle","title":null,"active":false}"#;
         assert_eq!(to_json(&info), json);
@@ -1722,6 +1767,7 @@ mod tests {
             model: None,
             usage: None,
             startup_step: None,
+            subagent_progress: None,
         };
         let json = r#"{"cockpitTerminalId":"@1","name":"repo","org":"o","repo":"repo","state":"idle","title":null,"active":false,"shellsRunning":2}"#;
         assert_eq!(to_json(&info), json);
@@ -1758,6 +1804,7 @@ mod tests {
             model: None,
             usage: None,
             startup_step: None,
+            subagent_progress: None,
         };
         let json = r#"{"cockpitTerminalId":"@1","name":"repo","org":"o","repo":"repo","state":"running","title":null,"active":true,"vitestRunning":4}"#;
         assert_eq!(to_json(&info), json);
@@ -1787,6 +1834,7 @@ mod tests {
             model: None,
             usage: None,
             startup_step: None,
+            subagent_progress: None,
         };
         let json = r#"{"cockpitTerminalId":"@1","name":"repo","org":"o","repo":"repo","state":"running","title":null,"active":false}"#;
         assert_eq!(to_json(&info), json);
@@ -1816,6 +1864,7 @@ mod tests {
             model: None,
             usage: None,
             startup_step: None,
+            subagent_progress: None,
         };
         let json = r#"{"cockpitTerminalId":"@1","name":"repo","org":"o","repo":"repo","state":"running","title":null,"sid":"0b6cbc45-83a9-4f2e-9c3d-1a2b3c4d5e6f","active":true}"#;
         assert_eq!(to_json(&info), json);
@@ -1875,6 +1924,7 @@ mod tests {
                 before_compaction: None,
             }),
             startup_step: None,
+            subagent_progress: None,
         };
         let json = r#"{"cockpitTerminalId":"@1","name":"repo","org":"o","repo":"repo","state":"idle","title":null,"active":false,"usage":{"turnTokens":0,"sessionTokens":500,"subagentTokens":300,"turnStartedAt":10,"sessionStartedAt":10}}"#;
         assert_eq!(to_json(&info), json);
@@ -1929,6 +1979,7 @@ mod tests {
             model: Some("claude-opus-5".into()),
             usage: None,
             startup_step: None,
+            subagent_progress: None,
         };
         let json = r#"{"cockpitTerminalId":"@1","name":"repo","org":"o","repo":"repo","state":"idle","title":null,"active":false,"model":"claude-opus-5"}"#;
         assert_eq!(to_json(&info), json);

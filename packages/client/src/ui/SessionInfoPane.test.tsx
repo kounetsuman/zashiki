@@ -23,26 +23,26 @@ describe("SessionInfoPane", () => {
         lines={[
           {
             kind: "stalledShell",
-            taskId: "a",
+            key: "shell-a",
             command: "pnpm e2e",
             reason: { kind: "quiet", limitMin: 5, quietMs: 360_000 },
           },
           {
             kind: "shell",
-            taskId: "b",
+            key: "shell-b",
             command: "pnpm dev",
             runningMs: 540_000,
           },
-          { kind: "more", count: 2 },
+          { kind: "more", key: "more", count: 2 },
         ]}
       />,
     );
     expect(items()).toEqual([
       "terminalpnpm e2e出力なし 6m",
       "terminalpnpm dev9m",
-      "more_horizほか2件のシェル",
+      "more_horizほか2件",
     ]);
-    expect(pane().querySelector(".sip-stalled")?.textContent).toContain(
+    expect(pane().querySelector(".sip-attention")?.textContent).toContain(
       "pnpm e2e",
     );
   });
@@ -53,17 +53,17 @@ describe("SessionInfoPane", () => {
         lines={[
           {
             kind: "stalledShell",
-            taskId: "a",
+            key: "shell-a",
             command: "retry",
             reason: { kind: "repeat", line: "waiting", count: 6 },
           },
           {
             kind: "stalledShell",
-            taskId: "b",
+            key: "shell-b",
             command: "build",
             reason: { kind: "launch_age", limitMin: 20, ageMs: 1_500_000 },
           },
-          { kind: "shell", taskId: "c", command: "watch" },
+          { kind: "shell", key: "shell-c", command: "watch" },
         ]}
       />,
     );
@@ -72,5 +72,30 @@ describe("SessionInfoPane", () => {
       "terminalbuild起動から 25m",
       "terminalwatch",
     ]);
+  });
+
+  it("names a quiet subagent and shows the batch progress", () => {
+    render(
+      <SessionInfoPane
+        nowMs={1_000_000}
+        lines={[
+          {
+            kind: "quietSubagent",
+            key: "quiet-0",
+            label: "Fix the tests",
+            quietSince: 1_000_000 - 180_000,
+          },
+          { kind: "quietSubagent", key: "quiet-1", quietSince: 1_000_000 },
+          { kind: "subagentProgress", key: "progress", done: 3, total: 8 },
+        ]}
+      />,
+    );
+    expect(items()).toEqual([
+      "hourglass_empty「Fix the tests」記録なし 3m",
+      "hourglass_empty「サブエージェント」記録なし 0s",
+      "robot_2サブエージェント 3/8 完了",
+    ]);
+    const bar = pane().querySelector("progress");
+    expect([bar?.value, bar?.max]).toEqual([3, 8]);
   });
 });

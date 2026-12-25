@@ -910,7 +910,11 @@
       "quiet": "出力なし {{age}}",
       "repeat": "同じ行 ×{{count}}",
       "launchAge": "起動から {{age}}",
-      "more": "ほか{{count}}件のシェル"
+      "more": "ほか{{count}}件",
+      "subagentProgress": "サブエージェント {{done}}/{{total}} 完了",
+      "subagentLabel": "「{{label}}」",
+      "unnamedSubagent": "サブエージェント",
+      "subagentQuiet": "記録なし {{age}}"
     }
   }
 }

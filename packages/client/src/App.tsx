@@ -671,8 +671,14 @@ export function App({
         backgroundRows,
         activeSess,
         backgroundTasks.fetchedAt,
+        activeSession?.subagentProgress,
       ),
-    [backgroundRows, activeSess, backgroundTasks.fetchedAt],
+    [
+      backgroundRows,
+      activeSess,
+      backgroundTasks.fetchedAt,
+      activeSession?.subagentProgress,
+    ],
   );
   const sessionInfoTabs = useMemo(
     () => availableSessionInfoTabs(cockpitTerminalsApi !== undefined),

@@ -910,7 +910,11 @@
       "quiet": "no output {{age}}",
       "repeat": "same line ×{{count}}",
       "launchAge": "running {{age}}",
-      "more": "{{count}} more shells"
+      "more": "{{count}} more",
+      "subagentProgress": "Subagents {{done}}/{{total}} done",
+      "subagentLabel": "“{{label}}”",
+      "unnamedSubagent": "a subagent",
+      "subagentQuiet": "no writes {{age}}"
     }
   }
 }

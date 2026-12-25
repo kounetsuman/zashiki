@@ -21,6 +21,7 @@ use crate::hook_event_store::HookEventStore;
 use crate::lsof::LsofAdapter;
 use crate::poller_types::{HookEventAge, ModelReading};
 use zashiki_core::session_state::SubagentTranscript;
+use zashiki_core::subagent_progress::SubagentRecord;
 use crate::ps::PsAdapter;
 use crate::session_model_store::SessionModelStore;
 use crate::session_registry::SessionRegistry;
@@ -112,6 +113,10 @@ impl PollerPorts for PtyPollerPorts {
 
     async fn subagent_transcripts(&self, cwd: &str, sid: &str) -> Vec<SubagentTranscript> {
         self.projects.subagent_transcripts(cwd, sid).await
+    }
+
+    async fn subagent_records(&self, cwd: &str, sid: &str, since_ms: u64) -> Vec<SubagentRecord> {
+        self.projects.subagent_records(cwd, sid, since_ms).await
     }
 
     async fn lsof_fd_outputs(&self, pids: &[i64]) -> String {

@@ -6,6 +6,7 @@ use std::future::Future;
 use crate::jsonl::{SessionUsageData, TranscriptTitle};
 use crate::protocol::CockpitTerminalInfo;
 use zashiki_core::session_state::SubagentTranscript;
+use zashiki_core::subagent_progress::SubagentRecord;
 
 /// Pane material for a work window (material for the poller's decisions).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -85,6 +86,22 @@ pub trait PollerPorts {
         cwd: &str,
         sid: &str,
     ) -> impl Future<Output = Vec<SubagentTranscript>> + Send;
+    /// The wall clock in epoch ms, for ages measured against file times.
+    fn now_ms(&self) -> u64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis() as u64)
+    }
+    /// Each subagent whose transcript changed at or after `since_ms`, for the batch progress.
+    /// Defaulted to none so stubs that do not exercise it need not implement it.
+    fn subagent_records(
+        &self,
+        _cwd: &str,
+        _sid: &str,
+        _since_ms: u64,
+    ) -> impl Future<Output = Vec<SubagentRecord>> + Send {
+        async { Vec::new() }
+    }
     /// The pid the process subtree that lsof looks at is rooted at: the server itself, under which
     /// every Cockpit Terminal's shell, claude, and tool shells run.
     fn server_pid(&self) -> i64 {

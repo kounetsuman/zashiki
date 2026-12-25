@@ -822,6 +822,11 @@ pub struct SubagentTranscript {
 /// later, well outside this.
 const STOP_ORDERING_SLACK_SEC: f64 = 1.0;
 
+/// Whether an agent's `SubagentStop` came after its transcript's last write, both given as ages.
+pub fn stopped_since_last_write(stop_age_sec: f64, write_age_sec: f64) -> bool {
+    stop_age_sec <= write_age_sec + STOP_ORDERING_SLACK_SEC
+}
+
 /// Whether every background agent this session ever ran has reported stopping and stayed stopped.
 ///
 /// A drawn agent tray is proof of a live agent, so the poller floors the running count at 1 while
@@ -854,9 +859,7 @@ pub fn all_subagents_stopped(
         && transcripts.iter().all(|transcript| {
             stopped_agent_ages_sec
                 .get(&transcript.agent_id)
-                .is_some_and(|stop_age| {
-                    *stop_age <= transcript.age_sec + STOP_ORDERING_SLACK_SEC
-                })
+                .is_some_and(|stop_age| stopped_since_last_write(*stop_age, transcript.age_sec))
         })
 }
 

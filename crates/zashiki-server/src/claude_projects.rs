@@ -28,6 +28,7 @@ use crate::session_tasks::session_tasks;
 use crate::status_poller::Slices;
 use crate::transcript_history::{conversation, READ_CHUNK_BYTES};
 use zashiki_core::session_state::SubagentTranscript;
+use zashiki_core::subagent_progress::{SubagentRecord, LIVE_WITHIN_MS};
 
 const DEFAULT_MAX_SLICE_BYTES: u64 = 64 * 1024;
 
@@ -51,6 +52,17 @@ struct CachedTotal {
 
 /// Per-subagents-directory file totals, so a poll re-reads only the transcripts that grew.
 type SubagentTotals = Arc<Mutex<HashMap<PathBuf, HashMap<PathBuf, CachedTotal>>>>;
+
+/// A subagent record and the mtimes of the two files it was read from.
+#[derive(Clone)]
+struct CachedRecord {
+    mtime_ms: u64,
+    meta_mtime_ms: Option<u64>,
+    record: SubagentRecord,
+}
+
+/// Per-subagents-directory records, so a poll re-reads a `.meta.json` only when one of its files changed.
+type SubagentRecords = Arc<Mutex<HashMap<PathBuf, HashMap<PathBuf, CachedRecord>>>>;
 
 /// How far a transcript has been scanned for its title. Transcripts only grow, so the next pass
 /// resumes at `offset` instead of re-reading the file until Claude Code writes its title.
@@ -157,6 +169,7 @@ pub struct ClaudeProjectsAdapter {
     max_slice_bytes: u64,
     now_ms: NowMs,
     subagent_totals: SubagentTotals,
+    subagent_records: SubagentRecords,
     title_scans: TitleScans,
     task_scans: LineScans<BackgroundTaskScan>,
     prompt_scans: LineScans<Option<u64>>,
@@ -198,6 +211,7 @@ impl ClaudeProjectsAdapter {
         Self {
             root_dir,
             subagent_totals: SubagentTotals::default(),
+            subagent_records: SubagentRecords::default(),
             title_scans: TitleScans::default(),
             task_scans: LineScans::default(),
             prompt_scans: LineScans::default(),
@@ -259,6 +273,22 @@ impl ClaudeProjectsAdapter {
             .join("subagents");
         let now = (self.now_ms)();
         tokio::task::spawn_blocking(move || subagent_transcripts_sync(&dir, now))
+            .await
+            .unwrap_or_default()
+    }
+
+    /// Each subagent whose transcript changed at or after `since_ms`: whether it has finished and
+    /// what it was started for (from its `.meta.json`), when it started, and when it last wrote.
+    /// Empty when no transcript was written within [`LIVE_WITHIN_MS`], as none of them can be live.
+    pub async fn subagent_records(&self, cwd: &str, sid: &str, since_ms: u64) -> Vec<SubagentRecord> {
+        let dir = self
+            .root_dir
+            .join(claude_project_dir_name(cwd))
+            .join(sid)
+            .join("subagents");
+        let live_after_ms = (self.now_ms)().saturating_sub(LIVE_WITHIN_MS);
+        let cache = Arc::clone(&self.subagent_records);
+        tokio::task::spawn_blocking(move || subagent_records_sync(&dir, since_ms, live_after_ms, &cache))
             .await
             .unwrap_or_default()
     }
@@ -896,6 +926,93 @@ fn subagent_transcripts_sync(dir: &Path, now_ms_val: u64) -> Vec<SubagentTranscr
         }
     }
     transcripts
+}
+
+/// The metadata Claude Code writes next to a subagent's transcript.
+#[derive(Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SubagentMeta {
+    #[serde(default)]
+    finished: bool,
+    description: Option<String>,
+    name: Option<String>,
+    agent_type: Option<String>,
+}
+
+impl SubagentMeta {
+    fn label(self) -> Option<String> {
+        [self.description, self.name, self.agent_type]
+            .into_iter()
+            .flatten()
+            .map(|s| s.trim().to_string())
+            .find(|s| !s.is_empty())
+    }
+}
+
+/// When the transcript file was created, capped by its mtime. The first line is no start time: a
+/// forked subagent's transcript opens with a copy of the parent's history.
+fn created_ms(path: &Path, mtime: u64) -> u64 {
+    fs::metadata(path)
+        .and_then(|meta| meta.created())
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map_or(mtime, |d| (d.as_millis() as u64).min(mtime))
+}
+
+fn subagent_records_sync(
+    dir: &Path,
+    since_ms: u64,
+    live_after_ms: u64,
+    cache: &Mutex<HashMap<PathBuf, HashMap<PathBuf, CachedRecord>>>,
+) -> Vec<SubagentRecord> {
+    let files = subagent_transcript_files(dir);
+    if !files.iter().any(|(_, _, mtime)| *mtime >= live_after_ms) {
+        if let Ok(mut records) = cache.lock() {
+            records.remove(dir);
+        }
+        return Vec::new();
+    }
+    let known = cache
+        .lock()
+        .ok()
+        .and_then(|records| records.get(dir).cloned())
+        .unwrap_or_default();
+    let mut fresh = HashMap::new();
+    for (path, _, mtime) in files.into_iter().filter(|(_, _, mtime)| *mtime >= since_ms) {
+        let meta_path = path.with_extension("meta.json");
+        let meta_mtime_ms = fs::metadata(&meta_path).ok().map(|meta| mtime_ms(&meta));
+        let entry = match known.get(&path) {
+            Some(c) if c.mtime_ms == mtime && c.meta_mtime_ms == meta_mtime_ms => c.clone(),
+            _ => CachedRecord {
+                mtime_ms: mtime,
+                meta_mtime_ms,
+                record: read_subagent_record(&path, &meta_path, mtime),
+            },
+        };
+        fresh.insert(path, entry);
+    }
+    let records = fresh.values().map(|c| c.record.clone()).collect();
+    if let Ok(mut cached) = cache.lock() {
+        cached.insert(dir.to_path_buf(), fresh);
+    }
+    records
+}
+
+fn read_subagent_record(path: &Path, meta_path: &Path, mtime: u64) -> SubagentRecord {
+    let meta: SubagentMeta = fs::read(meta_path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default();
+    SubagentRecord {
+        agent_id: path
+            .file_name()
+            .and_then(|name| transcript_agent_id(&name.to_string_lossy()).map(str::to_string))
+            .unwrap_or_default(),
+        finished: meta.finished,
+        label: meta.label(),
+        started_ms: created_ms(path, mtime),
+        last_write_ms: mtime,
+    }
 }
 
 #[cfg(test)]
@@ -1921,6 +2038,129 @@ mod tests {
     }
 
     #[test]
+    fn subagent_records_read_the_meta_and_mtime() {
+        let tmp = tempfile::tempdir().unwrap();
+        let sid = "33333333-2222-3333-4444-555555555555";
+        write_subagent_content(
+            tmp.path(),
+            sid,
+            "agent-aaa.jsonl",
+            "{\"type\":\"user\",\"timestamp\":\"2023-11-14T22:13:00.000Z\"}\n{}\n",
+        );
+        write_subagent_content(
+            tmp.path(),
+            sid,
+            "agent-aaa.meta.json",
+            r#"{"agentType":"general-purpose","description":"Fix the tests","name":"fixer","finished":true}"#,
+        );
+        write_subagent_content(tmp.path(), sid, "agent-bbb.jsonl", "{}\n");
+        write_subagent_content(
+            tmp.path(),
+            sid,
+            "agent-bbb.meta.json",
+            r#"{"agentType":"Explore","description":"  "}"#,
+        );
+        write_subagent_content(tmp.path(), sid, "agent-ccc.jsonl", "{}\n");
+        let dir = tmp.path().join(PROJ_DIR).join(sid).join("subagents");
+        for (name, sec) in [("agent-aaa.jsonl", BASE_SEC), ("agent-bbb.jsonl", BASE_SEC - 60), ("agent-ccc.jsonl", BASE_SEC - 30)] {
+            set_file_mtime(dir.join(name), FileTime::from_unix_time(sec as i64, 0)).unwrap();
+        }
+        let mut found = subagent_records_sync(&dir, 0, 0, &Mutex::default());
+        found.sort_by_key(|r| std::cmp::Reverse(r.last_write_ms));
+        assert_eq!(
+            found,
+            vec![
+                SubagentRecord {
+                    agent_id: "aaa".to_string(),
+                    label: Some("Fix the tests".to_string()),
+                    finished: true,
+                    started_ms: BASE_SEC * 1000,
+                    last_write_ms: BASE_SEC * 1000,
+                },
+                SubagentRecord {
+                    agent_id: "ccc".to_string(),
+                    label: None,
+                    finished: false,
+                    started_ms: (BASE_SEC - 30) * 1000,
+                    last_write_ms: (BASE_SEC - 30) * 1000,
+                },
+                SubagentRecord {
+                    agent_id: "bbb".to_string(),
+                    label: Some("Explore".to_string()),
+                    finished: false,
+                    started_ms: (BASE_SEC - 60) * 1000,
+                    last_write_ms: (BASE_SEC - 60) * 1000,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn subagent_record_starts_when_its_file_was_created_not_at_its_first_line() {
+        let tmp = tempfile::tempdir().unwrap();
+        let sid = "55555555-2222-3333-4444-555555555555";
+        let before_ms = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as u64;
+        write_subagent_content(
+            tmp.path(),
+            sid,
+            "agent-fork.jsonl",
+            "{\"type\":\"user\",\"timestamp\":\"2023-11-14T22:13:00.000Z\"}\n",
+        );
+        let dir = tmp.path().join(PROJ_DIR).join(sid).join("subagents");
+        let path = dir.join("agent-fork.jsonl");
+        if fs::metadata(&path).and_then(|m| m.created()).is_err() {
+            return;
+        }
+        let later_sec = before_ms / 1000 + 600;
+        set_file_mtime(&path, FileTime::from_unix_time(later_sec as i64, 0)).unwrap();
+        let found = subagent_records_sync(&dir, 0, 0, &Mutex::default());
+        assert!(found[0].started_ms + 2_000 >= before_ms, "{found:?}");
+        assert!(found[0].started_ms < later_sec * 1000, "{found:?}");
+    }
+
+    #[test]
+    fn subagent_records_are_empty_when_none_was_written_within_the_live_limit() {
+        let tmp = tempfile::tempdir().unwrap();
+        let sid = "66666666-2222-3333-4444-555555555555";
+        write_subagent(tmp.path(), sid, "agent-old.jsonl", BASE_SEC - 3600);
+        let dir = tmp.path().join(PROJ_DIR).join(sid).join("subagents");
+        assert!(subagent_records_sync(&dir, 0, (BASE_SEC - 60) * 1000, &Mutex::default()).is_empty());
+    }
+
+    #[test]
+    fn subagent_meta_is_read_again_only_when_a_file_changed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let sid = "77777777-2222-3333-4444-555555555555";
+        write_subagent(tmp.path(), sid, "agent-aaa.jsonl", BASE_SEC);
+        let dir = tmp.path().join(PROJ_DIR).join(sid).join("subagents");
+        let meta = dir.join("agent-aaa.meta.json");
+        let write_meta = |content: &str, sec: u64| {
+            fs::write(&meta, content).unwrap();
+            set_file_mtime(&meta, FileTime::from_unix_time(sec as i64, 0)).unwrap();
+        };
+        let cache = Mutex::default();
+        let read = || subagent_records_sync(&dir, 0, 0, &cache)[0].label.clone();
+        write_meta(r#"{"description":"first"}"#, BASE_SEC);
+        assert_eq!(read().as_deref(), Some("first"));
+        write_meta(r#"{"description":"second"}"#, BASE_SEC);
+        assert_eq!(read().as_deref(), Some("first"));
+        write_meta(r#"{"description":"second"}"#, BASE_SEC + 1);
+        assert_eq!(read().as_deref(), Some("second"));
+    }
+
+    #[test]
+    fn subagent_records_skip_transcripts_unchanged_since() {
+        let tmp = tempfile::tempdir().unwrap();
+        let sid = "44444444-2222-3333-4444-555555555555";
+        write_subagent(tmp.path(), sid, "agent-old.jsonl", BASE_SEC - 3600);
+        write_subagent(tmp.path(), sid, "agent-new.jsonl", BASE_SEC);
+        let dir = tmp.path().join(PROJ_DIR).join(sid).join("subagents");
+        let found = subagent_records_sync(&dir, (BASE_SEC - 60) * 1000, 0, &Mutex::default());
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].last_write_ms, BASE_SEC * 1000);
+    }
+
+    #[test]
     fn subagent_transcripts_name_their_agent_and_mtime_age() {
         let tmp = tempfile::tempdir().unwrap();
         let sub_sid = "11111111-2222-3333-4444-555555555555";
@@ -1982,6 +2222,7 @@ mod tests {
         let adapter = ClaudeProjectsAdapter {
             root_dir: tmp.path().to_path_buf(),
             subagent_totals: SubagentTotals::default(),
+            subagent_records: SubagentRecords::default(),
             title_scans: TitleScans::default(),
             task_scans: LineScans::default(),
             prompt_scans: LineScans::default(),
