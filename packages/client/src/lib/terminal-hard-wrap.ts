@@ -186,6 +186,108 @@ export function selectedRowsOf(term: SelectionSource): SelectedRow[] | null {
   return rows;
 }
 
+/** A table cell, by the columns of the borders on each side. */
+export interface TableCell {
+  left: number;
+  right: number;
+}
+
+const BORDER = /[│┃]/u;
+const TABLE_RULE = /^\s*[├└┌╭╰]/u;
+
+const isRuleOrBlank = (row: string): boolean =>
+  row.trim() === "" || TABLE_RULE.test(row);
+
+/** Each character of `row` with the column it starts at. */
+function placed(row: string): { ch: string; col: number }[] {
+  const out: { ch: string; col: number }[] = [];
+  let col = 0;
+  for (const ch of row) {
+    out.push({ ch, col });
+    col += charWidth(ch);
+  }
+  return out;
+}
+
+/** The columns of the borders of a row Claude Code draws inside a table, or null for any other row. */
+function bordersOf(row: string): number[] | null {
+  const chars = placed(row);
+  const first = chars.find((c) => c.ch !== " ");
+  if (first === undefined || !BORDER.test(first.ch)) return null;
+  const borders = chars.filter((c) => BORDER.test(c.ch)).map((c) => c.col);
+  return borders.length >= 2 ? borders : null;
+}
+
+/** The cell of a table row that `col` falls in; a border counts as the start of the cell to its right. */
+export function cellAt(row: string, col: number): TableCell | null {
+  const borders = bordersOf(row);
+  if (borders === null) return null;
+  for (let i = 0; i + 1 < borders.length; i++) {
+    const left = borders[i] as number;
+    const right = borders[i + 1] as number;
+    if (left <= col && col < right) return { left, right };
+  }
+  return null;
+}
+
+/** The text of `row` between the columns `from` (inclusive) and `to` (exclusive). */
+function between(row: string, from: number, to: number): string {
+  return placed(row)
+    .filter((c) => c.col >= from && c.col < to)
+    .map((c) => c.ch)
+    .join("");
+}
+
+/**
+ * The rows of a selection inside one table cell, each cut down to its part of the cell, with the
+ * width the cell's text wraps at. `start` is the column the selection starts at on the first row,
+ * `end` the column it stops before on the last one. A drag that runs on onto the table's next rule
+ * or a blank row ends at the cell's last row. Null unless the selection spans two or more rows of one
+ * table row and stays in the cell it starts in.
+ */
+export function tableCellRowsOf(
+  selectedRows: string[],
+  start: number,
+  selectionEnd: number,
+): { rows: SelectedRow[]; cols: number } | null {
+  const rows = [...selectedRows];
+  let end = selectionEnd;
+  while (rows.length > 1 && isRuleOrBlank(rows.at(-1) as string)) {
+    rows.pop();
+    end = Number.POSITIVE_INFINITY;
+  }
+  if (rows.length < 2) return null;
+  const cell = cellAt(rows[0] as string, start);
+  if (cell === null) return null;
+  // Claude Code pads a cell's text with one space on each side.
+  const textFrom = cell.left + 2;
+  const textWidth = cell.right - cell.left - 3;
+  const parts: SelectedRow[] = [];
+  for (const [i, row] of rows.entries()) {
+    const borders = bordersOf(row);
+    if (
+      borders === null ||
+      !borders.includes(cell.left) ||
+      !borders.includes(cell.right)
+    )
+      return null;
+    const text = between(row, textFrom, textFrom + textWidth);
+    const from = i === 0 ? Math.max(start, textFrom) : textFrom;
+    const to =
+      i === rows.length - 1
+        ? Math.min(end, textFrom + textWidth)
+        : textFrom + textWidth;
+    parts.push({
+      text: between(row, from, to),
+      row: text,
+      end: widthOf(text.trimEnd()),
+      softWrapped: false,
+      inToolOutput: false,
+    });
+  }
+  return { rows: parts, cols: textWidth };
+}
+
 /** The rows as the terminal copies a selection running from row to row. */
 const copiedTextOf = (rows: SelectedRow[]): string =>
   rows.map((r, i) => (i > 0 && !r.softWrapped ? "\n" : "") + r.text).join("");
@@ -193,7 +295,8 @@ const copiedTextOf = (rows: SelectedRow[]): string =>
 /**
  * The terminal's selection with Claude Code's wraps joined back, or null when that changes nothing,
  * `copied` is not the plain selection (a wrapped link already copied whole), or the selection does
- * not run from row to row (a column selection made with Alt+drag).
+ * not run from row to row (a column selection made with Alt+drag). A selection inside one table cell
+ * keeps only that cell's text.
  */
 export function joinedSelectionOf(
   term: SelectionSource & Pick<Terminal, "getSelection">,
@@ -201,8 +304,22 @@ export function joinedSelectionOf(
 ): string | null {
   if (copied !== term.getSelection()) return null;
   const rows = selectedRowsOf(term);
-  if (rows === null || rows.length < 2 || copiedTextOf(rows) !== copied)
+  const range = term.getSelectionPosition();
+  if (
+    rows === null ||
+    range === undefined ||
+    rows.length < 2 ||
+    copiedTextOf(rows) !== copied
+  )
     return null;
-  const joined = joinHardWraps(rows, term.cols);
+  const cell = tableCellRowsOf(
+    rows.map((r) => r.row),
+    range.start.x,
+    range.end.x,
+  );
+  const joined =
+    cell === null
+      ? joinHardWraps(rows, term.cols)
+      : joinHardWraps(cell.rows, cell.cols).trim();
   return joined === copied ? null : joined;
 }
