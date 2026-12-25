@@ -3,14 +3,29 @@ import type { ILinkHandler, Terminal } from "@xterm/xterm";
 const OSC_HYPERLINK = 8;
 const DEFAULT_LINK_TARGET_LIMIT = 2_000;
 
-/** Opens a link only on Cmd+click, so clicking the terminal to type never sends you to the browser. */
-export function linkHandlerOpeningWith(
+type Modifiers = Pick<
+  MouseEvent,
+  "metaKey" | "ctrlKey" | "altKey" | "shiftKey"
+>;
+
+export const isCmdClick = (e: Modifiers): boolean =>
+  e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey;
+
+const isCmdShiftClick = (e: Modifiers): boolean =>
+  e.metaKey && e.shiftKey && !e.ctrlKey && !e.altKey;
+
+/**
+ * Opens a link on Cmd+click and copies where it points on Cmd+Shift+click, so clicking the terminal
+ * to type never sends you to the browser.
+ */
+export function terminalLinkHandler(
   open: (uri: string) => void,
+  copy: (uri: string) => void,
 ): ILinkHandler {
   return {
     activate: (event, uri) => {
-      if (event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey)
-        open(uri);
+      if (isCmdClick(event)) open(uri);
+      else if (isCmdShiftClick(event)) copy(uri);
     },
   };
 }
