@@ -1064,10 +1064,12 @@ export const hookEventRequestSchema = z.object({
   cockpit_terminal_id: z.string().max(256).optional(),
   /** The parent of the hook command's process, from which the server finds the claude that fired it. */
   hook_parent_pid: z.number().int().nullable().optional(),
-  /** The tool a permission asks to run; absent on every other kind. */
+  /** The tool a permission asks to run, or a tool event ran; absent on every other kind. */
   tool_name: z.string().max(256).optional(),
   /** The few fields of that call's input the session info pane shows, cut short by the script. */
   tool_input: z.record(z.string(), z.string()).nullable().optional(),
+  /** What a waiting event puts on screen (`permission_prompt`, `elicitation_dialog`). */
+  notification_type: z.string().max(64).optional(),
 });
 
 export type HookEventRequest = z.infer<typeof hookEventRequestSchema>;

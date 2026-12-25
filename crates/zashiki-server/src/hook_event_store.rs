@@ -71,6 +71,9 @@ type ReportingClaudes = HashMap<i64, ReportedSession>;
 /// bounds memory for sessions that ended while asking.
 const APPROVAL_RETAIN_MS: u64 = 24 * 60 * 60 * 1000;
 
+/// The most approvals held for one Claude Session at a time.
+const MAX_APPROVALS_PER_SID: usize = 64;
+
 /// A tool call Claude Code asked the user to approve.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PendingApproval {
@@ -82,7 +85,7 @@ pub struct PendingApproval {
 #[derive(Default)]
 pub struct HookEventStore {
     inner: Mutex<HashMap<String, Recorded>>,
-    pending_approvals: Mutex<HashMap<String, PendingApproval>>,
+    pending_approvals: Mutex<HashMap<String, Vec<PendingApproval>>>,
     stopped_agents: Mutex<HashMap<String, StoppedAgents>>,
     reported_sessions: Mutex<HashMap<String, ReportingClaudes>>,
 }
@@ -94,27 +97,52 @@ impl HookEventStore {
 
     /// Records `event` for `sid` (latest wins) and prunes entries older than `RETAIN_MS`. `sid` is
     /// lowercased to match the poller's process-tree-derived sid.
-    /// Any event but `Waiting` also means the session moved past an approval it asked for.
+    /// A prompt or a turn end also means the session moved past every approval it asked for.
     pub fn record(&self, sid: &str, event: HookEvent, now_ms: u64) {
-        if event != HookEvent::Waiting {
-            self.pending_approvals.lock().unwrap().remove(&sid.to_lowercase());
+        if matches!(event, HookEvent::Prompt | HookEvent::Done) {
+            self.clear_approvals(sid);
         }
         let mut map = self.inner.lock().unwrap();
         map.retain(|_, r| now_ms.saturating_sub(r.at_ms) <= RETAIN_MS);
         map.insert(sid.to_lowercase(), Recorded { event, at_ms: now_ms });
     }
 
-    /// Records that `sid` asks the user to approve a call to `tool` (latest wins), until a later
-    /// prompt, tool run or turn end under `sid` shows it moved on.
+    /// Records that `sid` asks the user to approve a call to `tool`, behind any it is still asking
+    /// about, until that call runs or the session moves on.
     pub fn record_approval(&self, sid: &str, tool: &str, input: serde_json::Value, now_ms: u64) {
         let mut map = self.pending_approvals.lock().unwrap();
-        map.retain(|_, a| now_ms.saturating_sub(a.at_ms) <= APPROVAL_RETAIN_MS);
-        map.insert(sid.to_lowercase(), PendingApproval { tool: tool.to_string(), input, at_ms: now_ms });
+        map.retain(|_, asked| asked.iter().any(|a| now_ms.saturating_sub(a.at_ms) <= APPROVAL_RETAIN_MS));
+        let asked = map.entry(sid.to_lowercase()).or_default();
+        if asked.len() < MAX_APPROVALS_PER_SID {
+            asked.push(PendingApproval { tool: tool.to_string(), input, at_ms: now_ms });
+        }
     }
 
-    /// The approval `sid` is asking for, if nothing has followed it.
+    /// Takes the approval a finished or failed call under `sid` was asked about off the list: the
+    /// oldest with the same tool and input. A call nobody asked about, such as a parallel one that
+    /// needed no approval or a subagent's, leaves the list alone. Without a tool to match (an older
+    /// hook script) every approval goes, as before.
+    pub fn record_tool_ran(&self, sid: &str, tool: Option<&str>, input: &serde_json::Value) {
+        let Some(tool) = tool else {
+            self.clear_approvals(sid);
+            return;
+        };
+        let mut map = self.pending_approvals.lock().unwrap();
+        if let Some(asked) = map.get_mut(&sid.to_lowercase()) {
+            if let Some(i) = asked.iter().position(|a| a.tool == tool && &a.input == input) {
+                asked.remove(i);
+            }
+        }
+    }
+
+    /// Forgets every approval `sid` asked for: it moved on, or put up a dialog that is not one.
+    pub fn clear_approvals(&self, sid: &str) {
+        self.pending_approvals.lock().unwrap().remove(&sid.to_lowercase());
+    }
+
+    /// The oldest approval `sid` is still asking for: Claude Code asks about calls in order.
     pub fn pending_approval(&self, sid: &str) -> Option<PendingApproval> {
-        self.pending_approvals.lock().unwrap().get(&sid.to_lowercase()).cloned()
+        self.pending_approvals.lock().unwrap().get(&sid.to_lowercase())?.first().cloned()
     }
 
     /// The last event for `sid` with its age in seconds (None if never recorded). A clock that went
@@ -220,17 +248,33 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn an_approval_holds_until_the_session_moves_on() {
+    fn an_approval_holds_until_its_own_call_runs() {
         let store = HookEventStore::new();
-        store.record_approval("ABC", "Bash", json!({"command": "ls"}), 1_000);
+        let ls = json!({"command": "ls"});
+        let rm = json!({"command": "rm -rf dist"});
+        store.record_approval("ABC", "Bash", rm.clone(), 1_000);
+        store.record_approval("abc", "Bash", ls.clone(), 1_100);
         store.record("abc", HookEvent::Waiting, 2_000);
-        let held = store.pending_approval("abc").unwrap();
-        assert_eq!((held.tool.as_str(), held.input), ("Bash", json!({"command": "ls"})));
-        for event in [HookEvent::Tool, HookEvent::Prompt, HookEvent::Done] {
-            store.record_approval("abc", "Bash", json!({}), 3_000);
-            store.record("abc", event, 4_000);
+        store.record("abc", HookEvent::Tool, 2_100);
+        store.record_tool_ran("abc", Some("Read"), &json!({"file_path": "/a"}));
+        assert_eq!(store.pending_approval("abc").map(|a| a.input), Some(rm.clone()));
+        store.record_tool_ran("abc", Some("Bash"), &rm);
+        assert_eq!(store.pending_approval("abc").map(|a| a.input), Some(ls.clone()));
+        store.record_tool_ran("abc", Some("Bash"), &ls);
+        assert_eq!(store.pending_approval("abc"), None);
+    }
+
+    #[test]
+    fn a_prompt_a_turn_end_or_an_old_script_clears_every_approval() {
+        let store = HookEventStore::new();
+        for event in [HookEvent::Prompt, HookEvent::Done] {
+            store.record_approval("abc", "Bash", json!({}), 1_000);
+            store.record("abc", event, 2_000);
             assert_eq!(store.pending_approval("abc"), None, "{event:?}");
         }
+        store.record_approval("abc", "Bash", json!({}), 1_000);
+        store.record_tool_ran("abc", None, &serde_json::Value::Null);
+        assert_eq!(store.pending_approval("abc"), None);
     }
 
     use super::*;

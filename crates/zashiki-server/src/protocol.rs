@@ -790,13 +790,19 @@ pub struct HookEventRequest {
     /// it — the terminal's own, or one it started such as `claude -p`.
     #[serde(default)]
     pub hook_parent_pid: Option<i64>,
-    /// The tool a `permission` asks to run. Absent on every other kind.
+    /// The tool a `permission` asks to run, or a `tool` ran. Absent on every other kind, and from an
+    /// older hook script.
     #[serde(default)]
     pub tool_name: Option<String>,
     /// The few fields of that call's input the session info pane can show (command, path, URL, …),
-    /// already cut short by the hook script. Absent on every other kind.
+    /// already cut short by the hook script; a `tool` carries them so the approval it ends can be
+    /// matched. Absent on every other kind.
     #[serde(default)]
     pub tool_input: Option<serde_json::Value>,
+    /// What a `waiting` puts on screen (`permission_prompt`, `elicitation_dialog`). Absent on every
+    /// other kind, and from an older Claude Code.
+    #[serde(default)]
+    pub notification_type: Option<String>,
 }
 
 /// Response for `POST /api/hooks/event`. `ok` is always true.

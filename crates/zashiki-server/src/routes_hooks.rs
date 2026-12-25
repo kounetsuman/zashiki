@@ -86,6 +86,19 @@ pub(crate) async fn hooks_event(State(state): State<AppState>, body: axum::body:
                 }
             }
             kind => {
+                match kind {
+                    crate::protocol::HookKind::Tool => control.hook_events.record_tool_ran(
+                        sid,
+                        req.tool_name.as_deref().filter(|s| !s.is_empty()),
+                        req.tool_input.as_ref().unwrap_or(&serde_json::Value::Null),
+                    ),
+                    crate::protocol::HookKind::Waiting
+                        if req.notification_type.as_deref().is_some_and(|t| t != "permission_prompt") =>
+                    {
+                        control.hook_events.clear_approvals(sid);
+                    }
+                    _ => {}
+                }
                 if let Some(event) = hooks::hook_event_of(kind) {
                     control.hook_events.record(sid, event, now_ms());
                 }

@@ -4,7 +4,7 @@
 # 使い方（~/.claude/settings.json の hooks から。詳細は hooks/README.md）:
 #   notify-event.sh <kind>
 #   kind: session_start|prompt|tool|waiting|permission|done|subagent_end（Claude Code の hook 名
-#         SessionStart|UserPromptSubmit|PostToolUse|Notification|PermissionRequest|Stop|SubagentStop でも可）
+#         SessionStart|UserPromptSubmit|PostToolUse|PostToolUseFailure|Notification|PermissionRequest|Stop|SubagentStop でも可）
 #
 # 鉄則: サーバ停止中でも Claude Code を絶対にブロック・失敗させない。
 # - curl は --max-time 1 + `|| true`（接続不可は即失敗して抜ける）
@@ -28,6 +28,7 @@ case "$kind" in
   SessionStart | session_start) kind=session_start ;;
   UserPromptSubmit | prompt) kind=prompt ;;
   PostToolUse | tool) kind=tool ;;
+  PostToolUseFailure | tool) kind=tool ;;
   Notification | waiting)
     kind=waiting
     # notification_type gates waiting (see hooks/README.md); "" also covers older Claude Code / no jq.
@@ -60,11 +61,15 @@ if [ -n "$input" ] && command -v jq >/dev/null 2>&1; then
   # SubagentStop の session_id は親セッションのもの。終わったエージェント自身は agent_id で判る。
   agent_id="$(printf '%s' "$input" | jq -r '.agent_id // ""' 2>/dev/null || true)"
 fi
-# PermissionRequest だけ、許可を求めているツール名と、欄に出す入力の一部（コマンド・パス・URL 等）を送る。
-# ファイルの中身などは送らない。各値は 500 文字までに切る。
+# PermissionRequest と PostToolUse(Failure) は、ツール名と、欄に出す入力の一部（コマンド・パス・URL 等）を送る。
+# サーバはこれで、許可を求めた呼び出しが終わったかを照らし合わせる。ファイルの中身などは送らない。各値は 500 文字までに切る。
 tool_name=""
 tool_input="null"
-if [ "$kind" = permission ] && [ -n "$input" ] && command -v jq >/dev/null 2>&1; then
+ntype=""
+if [ "$kind" = waiting ] && [ -n "$input" ] && command -v jq >/dev/null 2>&1; then
+  ntype="$(printf '%s' "$input" | jq -r '.notification_type // ""' 2>/dev/null || true)"
+fi
+if { [ "$kind" = permission ] || [ "$kind" = tool ]; } && [ -n "$input" ] && command -v jq >/dev/null 2>&1; then
   tool_name="$(printf '%s' "$input" | jq -r '.tool_name // ""' 2>/dev/null || true)"
   tool_input="$(printf '%s' "$input" | jq -c '(.tool_input // {})
     | {command, file_path, notebook_path, url, query, pattern, skill, question: (.questions[0].question? // null)}
@@ -81,12 +86,13 @@ if [ -r "$token_file" ]; then
       # 親 pid からサーバがこの hook を発火した claude を辿る（ターミナルの claude か、それが起動した claude -p か）。
       body="$(jq -cn --arg kind "$kind" --arg sid "$sid" --arg cwd "$cwd" --arg agent "$agent_id" \
         --arg terminal "${ZK_COCKPIT_TERMINAL_ID:-}" --arg ppid "${PPID:-}" \
-        --arg tool "$tool_name" --argjson tool_input "${tool_input:-null}" \
+        --arg tool "$tool_name" --argjson tool_input "${tool_input:-null}" --arg ntype "$ntype" \
         '{kind: $kind}
          + (if $sid != "" then {sid: $sid} else {} end)
          + (if $cwd != "" then {cwd: $cwd} else {} end)
          + (if $agent != "" then {agent_id: $agent} else {} end)
          + (if $tool != "" then {tool_name: $tool, tool_input: $tool_input} else {} end)
+         + (if $ntype != "" then {notification_type: $ntype} else {} end)
          + (if $terminal != "" then {cockpit_terminal_id: $terminal, hook_parent_pid: ($ppid | tonumber? // null)} else {} end)' 2>/dev/null)" ||
       body="{\"kind\":\"$kind\"}"
     else
