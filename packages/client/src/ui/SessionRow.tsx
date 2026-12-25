@@ -130,7 +130,7 @@ export function SessionRow({
           <button
             type="button"
             ref={isFocused ? focusedRef : undefined}
-            className={`view-row view-row-hover session-row-main${
+            className={`view-row session-row-main${
               isFocused ? " session-row-focused" : ""
             }`}
             style={
