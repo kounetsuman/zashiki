@@ -193,6 +193,35 @@ describe("cockpitTerminalInfoSchema", () => {
       }).subagentProgress,
     ).toEqual({ done: 0, total: 1, quiet: [] });
   });
+  it("optionally accepts what a waiting terminal waits on", () => {
+    const info = {
+      cockpitTerminalId: "@3",
+      name: "zashiki",
+      org: "kilo",
+      repo: "zashiki",
+      state: "waiting_input",
+      title: null,
+      active: true,
+    };
+    for (const pendingPrompt of [
+      { kind: "approval", tool: "Bash", target: "pnpm add -D vitest" },
+      { kind: "approval", tool: "mcp__x__y" },
+      { kind: "question", text: "Table or cards?" },
+    ]) {
+      expect(
+        cockpitTerminalInfoSchema.parse({ ...info, pendingPrompt }),
+      ).toEqual({
+        ...info,
+        pendingPrompt,
+      });
+    }
+    expect(
+      cockpitTerminalInfoSchema.safeParse({
+        ...info,
+        pendingPrompt: { kind: "question" },
+      }).success,
+    ).toBe(false);
+  });
   it("rejects an unknown state", () => {
     expect(
       cockpitTerminalInfoSchema.safeParse({

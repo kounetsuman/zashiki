@@ -914,7 +914,11 @@
       "subagentProgress": "サブエージェント {{done}}/{{total}} 完了",
       "subagentLabel": "「{{label}}」",
       "unnamedSubagent": "サブエージェント",
-      "subagentQuiet": "記録なし {{age}}"
+      "subagentQuiet": "記録なし {{age}}",
+      "approval": "{{tool}} の許可を待っています",
+      "approvalBash": "Bash の実行の許可を待っています",
+      "question": "質問に答えを待っています",
+      "questionText": "「{{text}}」"
     }
   }
 }

@@ -447,6 +447,23 @@ pub struct CockpitTerminalInfo {
     /// old servers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subagent_progress: Option<SubagentProgress>,
+    /// What a terminal waiting for input is waiting on: the newest tool call in its transcript with no
+    /// result yet. Absent otherwise, and for old servers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_prompt: Option<PendingPrompt>,
+}
+
+/// A tool call waiting on the user: an approval to run it, or an answer to the question it asks.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum PendingPrompt {
+    Approval {
+        tool: String,
+        /// The command, file, URL or pattern the call would act on, when the tool has one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target: Option<String>,
+    },
+    Question { text: String },
 }
 
 /// How many of the current batch of subagents are done, and which still-running ones are quiet.
@@ -1530,6 +1547,7 @@ mod tests {
                 usage: None,
                 startup_step: None,
                 subagent_progress: None,
+                pending_prompt: None,
             }],
             orgs: vec!["org1".into()],
             org_colors: BTreeMap::from([("org1".to_string(), "#7ec699".to_string())]),
@@ -1672,6 +1690,7 @@ mod tests {
                 usage: None,
                 startup_step: None,
                 subagent_progress: None,
+                pending_prompt: None,
             }],
             orgs: vec![],
             org_colors: BTreeMap::new(),
@@ -1717,6 +1736,25 @@ mod tests {
     }
 
     #[test]
+    fn session_info_round_trips_the_pending_prompt() {
+        for (wire, prompt) in [
+            (
+                r#"{"kind":"approval","tool":"Bash","target":"pnpm add -D vitest"}"#,
+                PendingPrompt::Approval { tool: "Bash".into(), target: Some("pnpm add -D vitest".into()) },
+            ),
+            (r#"{"kind":"approval","tool":"mcp__x__y"}"#, PendingPrompt::Approval { tool: "mcp__x__y".into(), target: None }),
+            (r#"{"kind":"question","text":"Table or cards?"}"#, PendingPrompt::Question { text: "Table or cards?".into() }),
+        ] {
+            let json = format!(
+                r#"{{"cockpitTerminalId":"@1","name":"repo","org":"o","repo":"repo","state":"waiting_input","title":null,"active":true,"pendingPrompt":{wire}}}"#
+            );
+            let info = serde_json::from_str::<CockpitTerminalInfo>(&json).unwrap();
+            assert_eq!(info.pending_prompt, Some(prompt));
+            assert_eq!(to_json(&info), json);
+        }
+    }
+
+    #[test]
     fn session_info_serializes_cwd_when_present() {
         let info = CockpitTerminalInfo {
             cockpit_terminal_id: "@1".into(),
@@ -1739,6 +1777,7 @@ mod tests {
             usage: None,
             startup_step: None,
             subagent_progress: None,
+            pending_prompt: None,
         };
         let json = r#"{"cockpitTerminalId":"@1","name":"repo","org":"o","repo":"client","cwd":"/ws/o/repo/packages/client","state":"idle","title":null,"active":false}"#;
         assert_eq!(to_json(&info), json);
@@ -1768,6 +1807,7 @@ mod tests {
             usage: None,
             startup_step: None,
             subagent_progress: None,
+            pending_prompt: None,
         };
         let json = r#"{"cockpitTerminalId":"@1","name":"repo","org":"o","repo":"repo","state":"idle","title":null,"active":false,"shellsRunning":2}"#;
         assert_eq!(to_json(&info), json);
@@ -1805,6 +1845,7 @@ mod tests {
             usage: None,
             startup_step: None,
             subagent_progress: None,
+            pending_prompt: None,
         };
         let json = r#"{"cockpitTerminalId":"@1","name":"repo","org":"o","repo":"repo","state":"running","title":null,"active":true,"vitestRunning":4}"#;
         assert_eq!(to_json(&info), json);
@@ -1835,6 +1876,7 @@ mod tests {
             usage: None,
             startup_step: None,
             subagent_progress: None,
+            pending_prompt: None,
         };
         let json = r#"{"cockpitTerminalId":"@1","name":"repo","org":"o","repo":"repo","state":"running","title":null,"active":false}"#;
         assert_eq!(to_json(&info), json);
@@ -1865,6 +1907,7 @@ mod tests {
             usage: None,
             startup_step: None,
             subagent_progress: None,
+            pending_prompt: None,
         };
         let json = r#"{"cockpitTerminalId":"@1","name":"repo","org":"o","repo":"repo","state":"running","title":null,"sid":"0b6cbc45-83a9-4f2e-9c3d-1a2b3c4d5e6f","active":true}"#;
         assert_eq!(to_json(&info), json);
@@ -1925,6 +1968,7 @@ mod tests {
             }),
             startup_step: None,
             subagent_progress: None,
+            pending_prompt: None,
         };
         let json = r#"{"cockpitTerminalId":"@1","name":"repo","org":"o","repo":"repo","state":"idle","title":null,"active":false,"usage":{"turnTokens":0,"sessionTokens":500,"subagentTokens":300,"turnStartedAt":10,"sessionStartedAt":10}}"#;
         assert_eq!(to_json(&info), json);
@@ -1980,6 +2024,7 @@ mod tests {
             usage: None,
             startup_step: None,
             subagent_progress: None,
+            pending_prompt: None,
         };
         let json = r#"{"cockpitTerminalId":"@1","name":"repo","org":"o","repo":"repo","state":"idle","title":null,"active":false,"model":"claude-opus-5"}"#;
         assert_eq!(to_json(&info), json);

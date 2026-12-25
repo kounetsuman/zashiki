@@ -152,6 +152,21 @@ export const subagentProgressSchema = z.object({
 
 export type SubagentProgress = z.infer<typeof subagentProgressSchema>;
 
+/**
+ * A tool call waiting on the user: an approval to run it (with the command, file, URL or pattern it
+ * would act on, when the tool has one), or an answer to the question it asks.
+ */
+export const pendingPromptSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("approval"),
+    tool: z.string(),
+    target: z.string().optional(),
+  }),
+  z.object({ kind: z.literal("question"), text: z.string() }),
+]);
+
+export type PendingPrompt = z.infer<typeof pendingPromptSchema>;
+
 /** Per-window snapshot distributed via state.sync. */
 export const cockpitTerminalInfoSchema = z.object({
   cockpitTerminalId: cockpitTerminalIdSchema,
@@ -238,6 +253,11 @@ export const cockpitTerminalInfoSchema = z.object({
    * while any of them is still running. Absent otherwise, and for old servers.
    */
   subagentProgress: subagentProgressSchema.optional(),
+  /**
+   * What a terminal waiting for input is waiting on: the newest tool call in its transcript with no
+   * result yet. Absent otherwise, and for old servers.
+   */
+  pendingPrompt: pendingPromptSchema.optional(),
 });
 
 export type CockpitTerminalInfo = z.infer<typeof cockpitTerminalInfoSchema>;

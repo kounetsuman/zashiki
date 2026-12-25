@@ -10,6 +10,8 @@ use serde_json::Value;
 
 use zashiki_core::session_state::{TranscriptEvent, TranscriptKind};
 
+use crate::protocol::PendingPrompt;
+
 /// Tail window of 50: still picks up user/assistant events even when noise like attachment/ai-title fills the end.
 const LAST_EVENT_TAIL_LINES: usize = 50;
 
@@ -75,6 +77,73 @@ pub fn last_user_or_assistant_event(jsonl_tail: &str) -> Option<TranscriptEvent>
         });
     }
     None
+}
+
+/// The longest command, path or question kept for the session info pane, in characters.
+const PENDING_TEXT_MAX_CHARS: usize = 200;
+
+/// The newest tool call in the transcript tail that has no result yet, as what it waits on: the
+/// question an `AskUserQuestion` asks, or else an approval of the tool with what it would act on.
+/// Paths under `cwd` are shown relative to it. None when every call in the tail has its result.
+pub fn pending_prompt(jsonl_tail: &str, cwd: &str) -> Option<PendingPrompt> {
+    let mut calls: Vec<(String, String, Value)> = Vec::new();
+    let mut answered: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for event in jsonl_tail.split('\n').filter_map(parse_line) {
+        if event.get("isSidechain").and_then(Value::as_bool) == Some(true) {
+            continue;
+        }
+        let Some(Value::Array(blocks)) = content_of(&event) else {
+            continue;
+        };
+        for block in blocks {
+            let id = |key: &str| block.get(key).and_then(Value::as_str).map(str::to_string);
+            match block.get("type").and_then(Value::as_str) {
+                Some("tool_use") => {
+                    if let (Some(id), Some(name)) = (id("id"), id("name")) {
+                        calls.push((id, name, block.get("input").cloned().unwrap_or(Value::Null)));
+                    }
+                }
+                Some("tool_result") => {
+                    answered.extend(id("tool_use_id"));
+                }
+                _ => {}
+            }
+        }
+    }
+    let (_, name, input) = calls.into_iter().rev().find(|(id, _, _)| !answered.contains(id))?;
+    let text = |pointer: &str| {
+        input
+            .pointer(pointer)
+            .and_then(Value::as_str)
+            .map(|s| s.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim())
+            .filter(|s| !s.is_empty())
+            .map(|s| s.chars().take(PENDING_TEXT_MAX_CHARS).collect::<String>())
+    };
+    if name == "AskUserQuestion" {
+        if let Some(question) = text("/questions/0/question") {
+            return Some(PendingPrompt::Question { text: question });
+        }
+    }
+    let path = |pointer: &str| text(pointer).map(|p| relative_to(&p, cwd));
+    let target = match name.as_str() {
+        "Bash" => text("/command"),
+        "Edit" | "MultiEdit" | "Write" | "Read" => path("/file_path"),
+        "NotebookEdit" => path("/notebook_path"),
+        "WebFetch" => text("/url"),
+        "WebSearch" => text("/query"),
+        "Glob" | "Grep" => text("/pattern"),
+        "Skill" => text("/skill"),
+        _ => None,
+    };
+    Some(PendingPrompt::Approval { tool: name, target })
+}
+
+fn relative_to(path: &str, cwd: &str) -> String {
+    path.strip_prefix(cwd.trim_end_matches('/'))
+        .and_then(|rest| rest.strip_prefix('/'))
+        .filter(|rest| !rest.is_empty())
+        .unwrap_or(path)
+        .to_string()
 }
 
 /// Whether the transcript tail shows a pending self-paced `/loop` wakeup: the newest turn boundary
@@ -712,6 +781,62 @@ mod tests {
         assert_eq!(ended_agent_result(&line(json!({"isAsync": true, "status": "async_launched", "agentId": "a3"}))), None);
         assert_eq!(ended_agent_result(&line(json!({"status": "forked", "background": true, "agentId": "a4"}))), None);
         assert_eq!(ended_agent_result(&line(json!({"backgroundTaskId": "b1"}))), None);
+    }
+
+    fn tool_use_line(id: &str, name: &str, input: Value) -> String {
+        json!({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": id, "name": name, "input": input}]}})
+            .to_string()
+    }
+
+    fn tool_result_line(id: &str) -> String {
+        json!({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": id, "content": "ok"}]}})
+            .to_string()
+    }
+
+    #[test]
+    fn pending_prompt_is_the_newest_call_without_a_result() {
+        let tail = [
+            tool_use_line("t1", "Read", json!({"file_path": "/r/app/a.ts"})),
+            tool_result_line("t1"),
+            tool_use_line("t2", "Bash", json!({"command": "\n  pnpm add -D vitest\n  && pnpm test"})),
+        ]
+        .join("\n");
+        assert_eq!(
+            pending_prompt(&tail, "/r/app"),
+            Some(PendingPrompt::Approval { tool: "Bash".into(), target: Some("pnpm add -D vitest".into()) })
+        );
+        assert_eq!(pending_prompt(&format!("{tail}\n{}", tool_result_line("t2")), "/r/app"), None);
+    }
+
+    #[test]
+    fn pending_prompt_names_the_file_relative_to_the_cwd_and_leaves_others_whole() {
+        let at = |path: &str| pending_prompt(&tool_use_line("t1", "Edit", json!({"file_path": path})), "/r/app/");
+        let target = |p: Option<PendingPrompt>| match p {
+            Some(PendingPrompt::Approval { target, .. }) => target,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(target(at("/r/app/src/migrate.ts")), Some("src/migrate.ts".into()));
+        assert_eq!(target(at("/r/application/x.ts")), Some("/r/application/x.ts".into()));
+        assert_eq!(
+            pending_prompt(&tool_use_line("t1", "mcp__x__y", json!({"a": 1})), "/r"),
+            Some(PendingPrompt::Approval { tool: "mcp__x__y".into(), target: None })
+        );
+    }
+
+    #[test]
+    fn pending_prompt_reads_the_first_question_and_skips_subagent_calls() {
+        let question = tool_use_line(
+            "q1",
+            "AskUserQuestion",
+            json!({"questions": [{"question": "表とカードのどちらで並べますか？", "header": "x"}, {"question": "2"}]}),
+        );
+        let sidechain = json!({"type": "assistant", "isSidechain": true, "message": {"content": [
+            {"type": "tool_use", "id": "s1", "name": "Bash", "input": {"command": "ls"}}]}})
+        .to_string();
+        assert_eq!(
+            pending_prompt(&format!("{question}\n{sidechain}"), "/r"),
+            Some(PendingPrompt::Question { text: "表とカードのどちらで並べますか？".into() })
+        );
     }
 
     fn user_line(content: Value) -> String {

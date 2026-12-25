@@ -1,4 +1,8 @@
-import type { StallReason, SubagentProgress } from "@zashiki/shared";
+import type {
+  PendingPrompt,
+  StallReason,
+  SubagentProgress,
+} from "@zashiki/shared";
 
 import { type BackgroundTaskRow, commandHead } from "./background-task-rows.js";
 
@@ -6,6 +10,8 @@ import { type BackgroundTaskRow, commandHead } from "./background-task-rows.js";
 export const SESSION_INFO_PANE_LINES = 3;
 
 export type SessionInfoPaneLine =
+  | { kind: "approval"; key: string; tool: string; target?: string }
+  | { kind: "question"; key: string; text: string }
   | { kind: "quietSubagent"; key: string; label?: string; quietSince: number }
   | {
       kind: "stalledShell";
@@ -74,16 +80,38 @@ function progressLines(
       ];
 }
 
+function pendingLines(
+  prompt: PendingPrompt | undefined,
+): SessionInfoPaneLine[] {
+  if (prompt === undefined) return [];
+  if (prompt.kind === "question")
+    return [{ kind: "question", key: "pending", text: prompt.text }];
+  return [
+    {
+      kind: "approval",
+      key: "pending",
+      tool: prompt.tool,
+      ...(prompt.target !== undefined && { target: prompt.target }),
+    },
+  ];
+}
+
+/** What the active Cockpit Terminal itself reports for the pane. */
+export interface SessionInfoPaneSession {
+  subagentProgress?: SubagentProgress | undefined;
+  pendingPrompt?: PendingPrompt | undefined;
+}
+
 /**
  * What the pane under the session list shows for the active Cockpit Terminal, most urgent first:
- * quiet subagents, stalled background shells, the subagent batch's progress, then the shells still
- * running. Past three lines, the third counts the rest.
+ * the approval or answer it waits on, quiet subagents, stalled background shells, the subagent
+ * batch's progress, then the shells still running. Past three lines, the third counts the rest.
  */
 export function sessionInfoPaneLines(
   rows: readonly BackgroundTaskRow[],
   cockpitTerminalId: string | null,
   nowMs: number,
-  subagentProgress?: SubagentProgress,
+  { subagentProgress, pendingPrompt }: SessionInfoPaneSession = {},
 ): SessionInfoPaneLine[] {
   if (cockpitTerminalId === null) return [];
   const shells = rows
@@ -94,6 +122,7 @@ export function sessionInfoPaneLines(
     )
     .map((r) => shellLine(r, nowMs));
   const lines = [
+    ...pendingLines(pendingPrompt),
     ...quietSubagentLines(subagentProgress),
     ...shells.filter((l) => l.kind === "stalledShell"),
     ...progressLines(subagentProgress),

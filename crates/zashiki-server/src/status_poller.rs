@@ -18,7 +18,9 @@ use zashiki_core::session_state::{
     all_subagents_stopped, stopped_since_last_write, subagent_fresh_within_sec, CockpitTerminalState, DetectStateOptions,
 };
 
-use crate::jsonl::{last_user_or_assistant_event, loop_wakeup_pending, TranscriptTitle};
+use crate::jsonl::{
+    last_user_or_assistant_event, loop_wakeup_pending, pending_prompt as pending_prompt_of, TranscriptTitle,
+};
 use crate::hooks::NotifyEvent;
 use crate::protocol::{
     CockpitTerminalInfo, NotifyKind, QuietSubagent, SessionUsage, SubagentProgress,
@@ -599,6 +601,15 @@ impl StatusPoller {
             }
             None => None,
         };
+        let pending_prompt = match (&sid, state) {
+            (Some(sid), CockpitTerminalState::WaitingInput) => {
+                if slices.is_none() {
+                    slices = ports.read_slices(&cwd, sid).await;
+                }
+                slices.as_ref().and_then(|s| pending_prompt_of(&s.tail, &cwd))
+            }
+            _ => None,
+        };
         let usage = usage_data.map(|d| SessionUsage {
             turn_tokens: d.turn_tokens,
             session_tokens: d.session_tokens,
@@ -650,6 +661,7 @@ impl StatusPoller {
             usage,
             startup_step,
             subagent_progress,
+            pending_prompt,
         })
     }
 }
@@ -1824,6 +1836,32 @@ mod tests {
         assert_eq!(snap.sessions[0].state, "running");
     }
 
+    /// A terminal waiting on an approval reports the tool call it waits on; a running one does not.
+    #[tokio::test]
+    async fn a_waiting_terminal_reports_the_call_it_waits_on() {
+        use crate::protocol::PendingPrompt;
+        let cwd = "/repos/charlie/app";
+        let tail = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Edit","input":{"file_path":"/repos/charlie/app/src/migrate.ts"}}]}}"#;
+        let ports_with = |capture: &str| FakePorts {
+            windows: vec![window("@1", "work", vec![pane("%1", 100, 0, cwd)])],
+            ps: ps_with_claude(100),
+            captures: HashMap::from([("%1".to_string(), capture.to_string())]),
+            slices: HashMap::from([(
+                format!("{cwd}\u{0}{SID}"),
+                Slices { head: tail.to_string(), tail: tail.to_string(), mtime_age_sec: 1.0 },
+            )]),
+            ..Default::default()
+        };
+        let (snap, _) = StatusPoller::new().evaluate(&ports_with("Do you want to make this edit?\n❯ 1. Yes\n  2. No"), &config()).await;
+        assert_eq!(snap.sessions[0].state, "waiting_input");
+        assert_eq!(
+            snap.sessions[0].pending_prompt,
+            Some(PendingPrompt::Approval { tool: "Edit".into(), target: Some("src/migrate.ts".into()) })
+        );
+        let (snap, _) = StatusPoller::new().evaluate(&ports_with(RUN_CAPTURE), &config()).await;
+        assert_eq!(snap.sessions[0].pending_prompt, None);
+    }
+
     #[tokio::test]
     async fn idle_stays_idle_when_event_is_stale() {
         let user_tail = r#"{"type":"user","message":{"content":"作業して"}}"#;
@@ -2374,6 +2412,7 @@ mod tests {
             usage: None,
             startup_step: None,
             subagent_progress: None,
+            pending_prompt: None,
         }
     }
 

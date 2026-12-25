@@ -61,7 +61,8 @@
   color: var(--ui-text-dim);
 }
 
-.sip-progress-label {
+.sip-progress-label,
+.sip-label {
   flex: none;
 }
 

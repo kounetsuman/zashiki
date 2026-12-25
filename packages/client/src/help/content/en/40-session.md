@@ -32,9 +32,10 @@ The main area shows the terminal (Claude's output) and conversation header for t
 - While a session is selected, a toolbar shows under the SESSION LIST with the **links**, **images**, **pasted texts**, **commits**, **stats** and **timeline** icons.
 - The links, images, pasted texts and commits icons show a count at their bottom right (none at zero). While a commit is not pushed yet, the commits count stands out in the attention color.
 - Under the toolbar, a pane three lines tall shows what the selected session is doing that its row cannot, most urgent first:
+  - What the session is waiting for you on: the tool it asks to run with the command or file, or the question it asks (attention color).
   - A subagent that has not finished and has written nothing for two minutes, by its description, with how long it has been quiet (attention color).
   - A background shell that looks stuck, with why: no output for a while, the same last line over and over, or running for a long time (attention color).
-  - While subagents are running, how many of this turn's subagents are done, with a progress bar.
+  - While subagents are running, how many of the subagents started since your last message are done, with a progress bar.
   - The other background shells, with how long they have run.
 - Past three lines, the third line counts the rest. The pane keeps its height when it is empty, so the list above it does not move.
 - Clicking an icon opens the **Session info** dialog with that icon's tab selected. The tabs at its top move between the lists without closing it. `Escape`, the close button, or a click outside the dialog closes it and returns focus to the terminal.

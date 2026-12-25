@@ -81,6 +81,7 @@ mod ws_control_tests {
                 usage: None,
                 startup_step: None,
                 subagent_progress: None,
+                pending_prompt: None,
             }],
             orgs: vec!["org".to_string()],
             org_colors: BTreeMap::new(),
@@ -196,6 +197,7 @@ mod ws_control_tests {
             usage: None,
             startup_step: None,
             subagent_progress: None,
+            pending_prompt: None,
         }
     }
 
