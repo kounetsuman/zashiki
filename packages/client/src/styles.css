@@ -308,10 +308,6 @@ textarea {
   background: var(--ui-hover-strong);
 }
 
-.session-row:has(.session-row-close-armed) {
-  background: var(--status-failure-bg);
-}
-
 /* Trash button at the right end of each row: the first click turns it into a red "Delete", the
  * second closes the row. Muted by default, red on hover (same hue as the confirm OK button). */
 .session-row-close {
@@ -402,6 +398,12 @@ textarea {
   color: var(--ui-text-strong);
   border-left: 3px solid var(--org-color, transparent);
   padding-left: 5px;
+}
+
+/* An armed row turns red across its whole width, even when it is the selected row. */
+.session-row:has(.session-row-close.session-row-close-armed),
+.session-row:has(.session-row-close.session-row-close-armed) .session-row-main {
+  background: var(--status-failure-bg);
 }
 
 /* ↑↓ のフォーカス枠（選択＝背景ハイライトと区別できるよう内側ボーダーで示す）。 */
