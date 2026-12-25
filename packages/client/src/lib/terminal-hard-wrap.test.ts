@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { Unicode11Addon } from "@xterm/addon-unicode11";
+import { Terminal } from "@xterm/xterm";
+import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  type CellRow,
   cellAt,
   joinedSelectionOf,
   joinHardWraps,
@@ -457,28 +460,42 @@ const table = [
 const pathStart = table[3]?.indexOf("/") ?? -1;
 const rowEnd = (row: string | undefined): number => row?.length ?? 0;
 
+/** A row by its cells, a wide character taking two. */
+function cellRow(text: string | undefined): CellRow {
+  const cells: CellRow = [];
+  for (const ch of text ?? "") {
+    cells.push(ch);
+    if (/[　-鿿]/.test(ch)) cells.push("");
+  }
+  return cells;
+}
+
 describe("cellAt", () => {
   it("finds the borders around a column of a table row", () => {
-    expect(cellAt(table[3] ?? "", pathStart)).toEqual({ left: 8, right: 97 });
+    expect(cellAt(cellRow(table[3]), pathStart)).toEqual({
+      left: 8,
+      right: 97,
+    });
   });
 
   it("takes the cell to the right of a border", () => {
-    expect(cellAt(table[3] ?? "", 8)).toEqual({ left: 8, right: 97 });
+    expect(cellAt(cellRow(table[3]), 8)).toEqual({ left: 8, right: 97 });
   });
 
   it("counts a wide character as two columns", () => {
-    expect(cellAt("│ 名前 │ x │", 8)).toEqual({ left: 7, right: 11 });
+    expect(cellAt(cellRow("│ 名前 │ x │"), 8)).toEqual({ left: 7, right: 11 });
   });
 
   it("is null outside a table row", () => {
-    expect(cellAt("  - a list item │ with a bar", 4)).toBeNull();
-    expect(cellAt(table[2] ?? "", 10)).toBeNull();
+    expect(cellAt(cellRow("  - a list item │ with a bar"), 4)).toBeNull();
+    expect(cellAt(cellRow(table[2]), 10)).toBeNull();
+    expect(cellAt(cellRow("     │   │   ├── a.ts"), 5)).toBeNull();
   });
 });
 
 describe("tableCellRowsOf", () => {
   const joinedCell = (rows: string[], start: number, end: number) => {
-    const cell = tableCellRowsOf(rows, start, end);
+    const cell = tableCellRowsOf(rows.map(cellRow), start, end);
     return cell === null ? null : joinHardWraps(cell.rows, cell.cols).trim();
   };
 
@@ -499,6 +516,11 @@ describe("tableCellRowsOf", () => {
     expect(joinedCell(rows, 6, rowEnd(rows[1]))).toBe("the quick brown fox");
   });
 
+  it("keeps a space between words a centered cell moved down", () => {
+    const rows = ["│ alpha beta │", "│   gamma    │"];
+    expect(joinedCell(rows, 2, rowEnd(rows[1]))).toBe("alpha beta gamma");
+  });
+
   it("ends at the cell's last row when the drag runs on onto the rule below or a blank row", () => {
     expect(joinedCell(table.slice(3, 6), pathStart, 4)).toBe(path);
     expect(joinedCell([...table.slice(3, 5), ""], pathStart, 0)).toBe(path);
@@ -516,5 +538,59 @@ describe("tableCellRowsOf", () => {
 
   it("is null for a single row", () => {
     expect(joinedCell(table.slice(3, 4), pathStart, 98)).toBeNull();
+  });
+});
+
+describe("joinedSelectionOf on a real terminal", () => {
+  let term: Terminal | null = null;
+  afterEach(() => {
+    term?.dispose();
+    term = null;
+  });
+
+  async function terminalShowing(rows: string[], cols: number) {
+    const t = new Terminal({ cols, rows: 8, allowProposedApi: true });
+    t.loadAddon(new Unicode11Addon());
+    t.unicode.activeVersion = "11";
+    await new Promise<void>((resolve) => t.write(rows.join("\r\n"), resolve));
+    term = t;
+    return t;
+  }
+
+  /** The terminal with a selection from `start` on the first row to the end of the second one. */
+  function selecting(t: Terminal, start: number) {
+    const line = (y: number) => t.buffer.active.getLine(y);
+    const end = t.cols;
+    const copied = `${line(0)?.translateToString(true, start)}\n${line(1)?.translateToString(true, 0, end)}`;
+    return {
+      cols: t.cols,
+      buffer: t.buffer,
+      getSelectionPosition: () => ({
+        start: { x: start, y: 0 },
+        end: { x: end, y: 1 },
+      }),
+      getSelection: () => copied,
+    };
+  }
+
+  it("finds the cell after an emoji the terminal draws two cells wide", async () => {
+    const shown = [
+      `│ ✅ │ ${path.slice(0, 50)} │`,
+      `│    │ ${path.slice(50, 100).padEnd(50)} │`,
+    ];
+    const t = await terminalShowing(shown, 60);
+    const selected = selecting(t, 7);
+    expect(joinedSelectionOf(selected, selected.getSelection())).toBe(
+      path.slice(0, 100),
+    );
+  });
+
+  it("leaves a tree drawn with bars to the plain join", async () => {
+    const t = await terminalShowing(
+      ["     │   │   ├── a.ts", "     │   │   └── b.ts"],
+      30,
+    );
+    const selected = selecting(t, 5);
+    expect(joinedSelectionOf(selected, selected.getSelection())).not.toBe("");
   });
 });
