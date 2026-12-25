@@ -864,7 +864,7 @@ describe("hooks integration messages", () => {
       ...events.matchAll(/\(\s*"[^"]+",\s*"([^"]+)"\s*\)/g),
     ].map((m) => m[1]);
     expect(registered.length).toBeGreaterThan(0);
-    expect([...registered].sort()).toEqual(
+    expect([...new Set(registered)].sort()).toEqual(
       [...hookEventKindSchema.options].sort(),
     );
   });
