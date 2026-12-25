@@ -579,7 +579,7 @@ impl SessionUsageScan {
         }
         if is_human_prompt(&event) {
             if is_user_sent_prompt(&event) {
-                self.last_prompt_at_ms = ts.or(self.last_prompt_at_ms);
+                self.last_prompt_at_ms = self.last_prompt_at_ms.max(ts);
             }
             self.turn_tokens = 0;
             self.turn_replies = ReplyUsage::default();
@@ -1286,6 +1286,16 @@ mod tests {
         let u = session_usage(&jsonl).unwrap();
         assert_eq!(u.turn_started_at_ms, 946_684_800_000 + 60_000);
         assert_eq!(u.last_prompt_at_ms, Some(946_684_800_000));
+    }
+
+    #[test]
+    fn last_prompt_stays_on_the_newest_when_an_older_one_reappears() {
+        let jsonl = [
+            user_at("2000-01-01T00:01:00Z", json!("次")),
+            user_at("2000-01-01T00:00:00Z", json!("最初")),
+        ]
+        .join("\n");
+        assert_eq!(session_usage(&jsonl).unwrap().last_prompt_at_ms, Some(946_684_800_000 + 60_000));
     }
 
     fn assistant_reply_block(id: &str, ts: &str, block: &str, input: u64, output: u64) -> String {
