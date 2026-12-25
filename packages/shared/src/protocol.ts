@@ -254,8 +254,8 @@ export const cockpitTerminalInfoSchema = z.object({
    */
   subagentProgress: subagentProgressSchema.optional(),
   /**
-   * What a terminal waiting for input is waiting on: the oldest tool call since its last prompt with no
-   * result yet. Absent otherwise, and for old servers.
+   * What a terminal waiting for input is waiting on: the tool call its PermissionRequest hook asked to
+   * approve, or else the question left unanswered in its transcript. Absent otherwise, and for old servers.
    */
   pendingPrompt: pendingPromptSchema.optional(),
 });
@@ -1035,13 +1035,14 @@ export type RuntimeUpdateState = RuntimeUpdateStatusMessage["state"];
 /**
  * Hook event kind (hooks/notify-event.sh maps it from Claude Code's hook name).
  * session_start=SessionStart / prompt=UserPromptSubmit / tool=PostToolUse /
- * waiting=Notification / done=Stop / subagent_end=SubagentStop.
+ * waiting=Notification / permission=PermissionRequest / done=Stop / subagent_end=SubagentStop.
  */
 export const hookEventKindSchema = z.enum([
   "session_start",
   "prompt",
   "tool",
   "waiting",
+  "permission",
   "done",
   "subagent_end",
 ]);
@@ -1063,6 +1064,10 @@ export const hookEventRequestSchema = z.object({
   cockpit_terminal_id: z.string().max(256).optional(),
   /** The parent of the hook command's process, from which the server finds the claude that fired it. */
   hook_parent_pid: z.number().int().nullable().optional(),
+  /** The tool a permission asks to run; absent on every other kind. */
+  tool_name: z.string().max(256).optional(),
+  /** The few fields of that call's input the session info pane shows, cut short by the script. */
+  tool_input: z.record(z.string(), z.string()).nullable().optional(),
 });
 
 export type HookEventRequest = z.infer<typeof hookEventRequestSchema>;

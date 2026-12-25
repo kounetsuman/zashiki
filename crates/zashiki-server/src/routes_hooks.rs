@@ -70,6 +70,12 @@ pub(crate) async fn hooks_event(State(state): State<AppState>, body: axum::body:
     }
     if let Some(sid) = req.sid.as_deref().filter(|s| !s.is_empty()) {
         match req.kind {
+            crate::protocol::HookKind::Permission => {
+                if let Some(tool) = req.tool_name.as_deref().filter(|s| !s.is_empty()) {
+                    let input = req.tool_input.clone().unwrap_or(serde_json::Value::Null);
+                    control.hook_events.record_approval(sid, tool, input, now_ms());
+                }
+            }
             crate::protocol::HookKind::SubagentEnd => {
                 // Two stops cannot be told apart without an agent to name, and an agent tray taken
                 // down on a miscount is worse than one left up.

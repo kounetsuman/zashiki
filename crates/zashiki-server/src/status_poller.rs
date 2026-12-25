@@ -19,7 +19,7 @@ use zashiki_core::session_state::{
 };
 
 use crate::jsonl::{
-    last_user_or_assistant_event, loop_wakeup_pending, pending_prompt as pending_prompt_of, TranscriptTitle,
+    last_user_or_assistant_event, loop_wakeup_pending, pending_question, prompt_of_call, TranscriptTitle,
 };
 use crate::hooks::NotifyEvent;
 use crate::protocol::{
@@ -602,12 +602,15 @@ impl StatusPoller {
             None => None,
         };
         let pending_prompt = match (&sid, state) {
-            (Some(sid), CockpitTerminalState::WaitingInput) => {
-                if slices.is_none() {
-                    slices = ports.read_slices(&cwd, sid).await;
+            (Some(sid), CockpitTerminalState::WaitingInput) => match ports.pending_approval(sid).await {
+                Some(approval) => Some(prompt_of_call(&approval.tool, &approval.input, &cwd)),
+                None => {
+                    if slices.is_none() {
+                        slices = ports.read_slices(&cwd, sid).await;
+                    }
+                    slices.as_ref().and_then(|s| pending_question(&s.tail))
                 }
-                slices.as_ref().and_then(|s| pending_prompt_of(&s.tail, &cwd))
-            }
+            },
             _ => None,
         };
         let usage = usage_data.map(|d| SessionUsage {
@@ -727,6 +730,7 @@ mod tests {
         remembered_sessions: std::sync::Mutex<Vec<(String, String)>>,
         kept_status_scans: std::sync::Mutex<Vec<Vec<(String, String)>>>,
         subagent_records: HashMap<String, Vec<zashiki_core::subagent_progress::SubagentRecord>>,
+        approvals: HashMap<String, crate::hook_event_store::PendingApproval>,
         subagent_record_since: std::sync::Mutex<Vec<u64>>,
         now_ms: Option<u64>,
     }
@@ -774,6 +778,9 @@ mod tests {
             self.slices
                 .get(&format!("{cwd}\u{0}{sid}"))
                 .and_then(|s| transcript_title(&s.head, max_chars))
+        }
+        async fn pending_approval(&self, sid: &str) -> Option<crate::hook_event_store::PendingApproval> {
+            self.approvals.get(sid).cloned()
         }
         async fn stopped_subagent_ages_sec(&self, sid: &str) -> HashMap<String, f64> {
             self.subagent_stops.get(sid).cloned().unwrap_or_default()
@@ -1836,13 +1843,15 @@ mod tests {
         assert_eq!(snap.sessions[0].state, "running");
     }
 
-    /// A terminal waiting on an approval reports the tool call it waits on; a running one does not.
+    /// A waiting terminal reports the approval its `PermissionRequest` asked for, or else the question
+    /// left unanswered in its transcript; a running one reports neither.
     #[tokio::test]
-    async fn a_waiting_terminal_reports_the_call_it_waits_on() {
+    async fn a_waiting_terminal_reports_what_it_waits_on() {
+        use crate::hook_event_store::PendingApproval;
         use crate::protocol::PendingPrompt;
         let cwd = "/repos/charlie/app";
-        let tail = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Edit","input":{"file_path":"/repos/charlie/app/src/migrate.ts"}}]}}"#;
-        let ports_with = |capture: &str| FakePorts {
+        let tail = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"q1","name":"AskUserQuestion","input":{"questions":[{"question":"Table or cards?"}]}}]}}"#;
+        let ports_with = |capture: &str, approval: bool| FakePorts {
             windows: vec![window("@1", "work", vec![pane("%1", 100, 0, cwd)])],
             ps: ps_with_claude(100),
             captures: HashMap::from([("%1".to_string(), capture.to_string())]),
@@ -1850,15 +1859,30 @@ mod tests {
                 format!("{cwd}\u{0}{SID}"),
                 Slices { head: tail.to_string(), tail: tail.to_string(), mtime_age_sec: 1.0 },
             )]),
+            approvals: if approval {
+                HashMap::from([(
+                    SID.to_string(),
+                    PendingApproval {
+                        tool: "Edit".into(),
+                        input: serde_json::json!({"file_path": "/repos/charlie/app/src/migrate.ts"}),
+                        at_ms: 0,
+                    },
+                )])
+            } else {
+                HashMap::new()
+            },
             ..Default::default()
         };
-        let (snap, _) = StatusPoller::new().evaluate(&ports_with("Do you want to make this edit?\n❯ 1. Yes\n  2. No"), &config()).await;
+        let waiting = "Do you want to make this edit?\n❯ 1. Yes\n  2. No";
+        let (snap, _) = StatusPoller::new().evaluate(&ports_with(waiting, true), &config()).await;
         assert_eq!(snap.sessions[0].state, "waiting_input");
         assert_eq!(
             snap.sessions[0].pending_prompt,
             Some(PendingPrompt::Approval { tool: "Edit".into(), target: Some("src/migrate.ts".into()) })
         );
-        let (snap, _) = StatusPoller::new().evaluate(&ports_with(RUN_CAPTURE), &config()).await;
+        let (snap, _) = StatusPoller::new().evaluate(&ports_with(waiting, false), &config()).await;
+        assert_eq!(snap.sessions[0].pending_prompt, Some(PendingPrompt::Question { text: "Table or cards?".into() }));
+        let (snap, _) = StatusPoller::new().evaluate(&ports_with(RUN_CAPTURE, true), &config()).await;
         assert_eq!(snap.sessions[0].pending_prompt, None);
     }
 

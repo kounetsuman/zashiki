@@ -161,6 +161,14 @@ pub trait PollerPorts {
     /// How long ago each agent under `sid` reported stopping, matched against the subagent
     /// transcripts so a tray left drawn after its agents finished stops counting as one. Defaulted to
     /// nothing heard so stubs that do not exercise the event layer need not implement it.
+    /// The tool call `sid` asks the user to approve, from its `PermissionRequest` hook, while nothing
+    /// has followed it. Defaulted to none so stubs that do not exercise it need not implement it.
+    fn pending_approval(
+        &self,
+        _sid: &str,
+    ) -> impl Future<Output = Option<crate::hook_event_store::PendingApproval>> + Send {
+        async { None }
+    }
     fn stopped_subagent_ages_sec(
         &self,
         _sid: &str,

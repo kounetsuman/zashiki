@@ -20,11 +20,12 @@ const MARKER_PREFIX: &str = "ZK_ZASHIKI=";
 const MARKER_ASSIGNMENT: &str = "ZK_ZASHIKI=1";
 
 /// (Claude Code hook event name, the `kind` arg passed to notify-event.sh).
-const EVENTS: [(&str, &str); 6] = [
+const EVENTS: [(&str, &str); 7] = [
     ("SessionStart", "session_start"),
     ("UserPromptSubmit", "prompt"),
     ("PostToolUse", "tool"),
     ("Notification", "waiting"),
+    ("PermissionRequest", "permission"),
     ("Stop", "done"),
     ("SubagentStop", "subagent_end"),
 ];

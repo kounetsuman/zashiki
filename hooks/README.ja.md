@@ -2,7 +2,9 @@
 
 # hooks/ — Claude Code hook 合流点
 
-`notify-event.sh` は Claude Code の hook（SessionStart / UserPromptSubmit / PostToolUse / Notification / Stop / SubagentStop）から呼ばれ、zashiki サーバの `POST /api/hooks/event` へイベントを転送する薄いシェル。サーバはこれを受けて状態の即時再評価と通知配送を行う。
+`notify-event.sh` は Claude Code の hook（SessionStart / UserPromptSubmit / PostToolUse / Notification / PermissionRequest / Stop / SubagentStop）から呼ばれ、zashiki サーバの `POST /api/hooks/event` へイベントを転送する薄いシェル。サーバはこれを受けて状態の即時再評価と通知配送を行う。
+
+`PermissionRequest` は `permission` として転送する。`tool_name` と、セッションの情報の欄に出す入力の一部（`command`・`file_path`・`notebook_path`・`url`・`query`・`pattern`・`skill`・最初の質問）を、それぞれ500文字までに切って送る。ファイルの中身など、入力のほかの部分は送らない。スクリプトは何も出力しないので、Claude Code はいつもの許可のダイアログに進む。サーバは、そのセッションの次のプロンプト・ツールの実行・ターンの終わりまで、この呼び出しを出す。
 
 `SubagentStop` は `subagent_end` として転送する。親セッションの id に加え、終わったエージェント自身の `agent_id` を送る。これ単体では何も通知せず、終わった後も画面に残り続けるトレイと、まだ動いているトレイを区別するために使う。`agent_id` を持たないペイロード（旧 Claude Code）は数に入れず、その場合トレイは実行中のままになる。
 
@@ -42,6 +44,9 @@ hooks/statusLine を保持する（既存 statusLine は `ZK_LEGACY_STATUSLINE` 
     ],
     "Notification": [
       { "hooks": [{ "type": "command", "command": "/path/to/zashiki/hooks/notify-event.sh waiting" }] }
+    ],
+    "PermissionRequest": [
+      { "hooks": [{ "type": "command", "command": "/path/to/zashiki/hooks/notify-event.sh permission" }] }
     ],
     "Stop": [
       { "hooks": [{ "type": "command", "command": "/path/to/zashiki/hooks/notify-event.sh done" }] }

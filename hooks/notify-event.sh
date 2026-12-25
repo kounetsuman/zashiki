@@ -3,8 +3,8 @@
 #
 # 使い方（~/.claude/settings.json の hooks から。詳細は hooks/README.md）:
 #   notify-event.sh <kind>
-#   kind: session_start|prompt|tool|waiting|done|subagent_end（Claude Code の hook 名
-#         SessionStart|UserPromptSubmit|PostToolUse|Notification|Stop|SubagentStop でも可）
+#   kind: session_start|prompt|tool|waiting|permission|done|subagent_end（Claude Code の hook 名
+#         SessionStart|UserPromptSubmit|PostToolUse|Notification|PermissionRequest|Stop|SubagentStop でも可）
 #
 # 鉄則: サーバ停止中でも Claude Code を絶対にブロック・失敗させない。
 # - curl は --max-time 1 + `|| true`（接続不可は即失敗して抜ける）
@@ -42,6 +42,7 @@ case "$kind" in
       esac
     fi
     ;;
+  PermissionRequest | permission) kind=permission ;;
   Stop | done) kind=done ;;
   SubagentStop | subagent_end) kind=subagent_end ;;
   *)
@@ -59,6 +60,16 @@ if [ -n "$input" ] && command -v jq >/dev/null 2>&1; then
   # SubagentStop の session_id は親セッションのもの。終わったエージェント自身は agent_id で判る。
   agent_id="$(printf '%s' "$input" | jq -r '.agent_id // ""' 2>/dev/null || true)"
 fi
+# PermissionRequest だけ、許可を求めているツール名と、欄に出す入力の一部（コマンド・パス・URL 等）を送る。
+# ファイルの中身などは送らない。各値は 500 文字までに切る。
+tool_name=""
+tool_input="null"
+if [ "$kind" = permission ] && [ -n "$input" ] && command -v jq >/dev/null 2>&1; then
+  tool_name="$(printf '%s' "$input" | jq -r '.tool_name // ""' 2>/dev/null || true)"
+  tool_input="$(printf '%s' "$input" | jq -c '(.tool_input // {})
+    | {command, file_path, notebook_path, url, query, pattern, skill, question: (.questions[0].question? // null)}
+    | with_entries(select(.value | type == "string") | .value |= .[0:500])' 2>/dev/null || echo null)"
+fi
 
 # set -u 下でも HOME 未設定（最小環境）で死なない（その場合は POST スキップ）
 token_file="${ZK_TOKEN_FILE:-${HOME:-}/.zashiki/token}"
@@ -70,10 +81,12 @@ if [ -r "$token_file" ]; then
       # 親 pid からサーバがこの hook を発火した claude を辿る（ターミナルの claude か、それが起動した claude -p か）。
       body="$(jq -cn --arg kind "$kind" --arg sid "$sid" --arg cwd "$cwd" --arg agent "$agent_id" \
         --arg terminal "${ZK_COCKPIT_TERMINAL_ID:-}" --arg ppid "${PPID:-}" \
+        --arg tool "$tool_name" --argjson tool_input "${tool_input:-null}" \
         '{kind: $kind}
          + (if $sid != "" then {sid: $sid} else {} end)
          + (if $cwd != "" then {cwd: $cwd} else {} end)
          + (if $agent != "" then {agent_id: $agent} else {} end)
+         + (if $tool != "" then {tool_name: $tool, tool_input: $tool_input} else {} end)
          + (if $terminal != "" then {cockpit_terminal_id: $terminal, hook_parent_pid: ($ppid | tonumber? // null)} else {} end)' 2>/dev/null)" ||
       body="{\"kind\":\"$kind\"}"
     else

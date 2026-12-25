@@ -143,6 +143,10 @@ impl PollerPorts for PtyPollerPorts {
         self.hook_events.get(sid, now_ms())
     }
 
+    async fn pending_approval(&self, sid: &str) -> Option<crate::hook_event_store::PendingApproval> {
+        self.hook_events.pending_approval(sid)
+    }
+
     async fn stopped_subagent_ages_sec(&self, sid: &str) -> HashMap<String, f64> {
         self.hook_events.stopped_subagent_ages_sec(sid, now_ms())
     }

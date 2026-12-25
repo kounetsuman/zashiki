@@ -67,9 +67,22 @@ struct ReportedSession {
 /// claude pid -> what it reported, for one Cockpit Terminal.
 type ReportingClaudes = HashMap<i64, ReportedSession>;
 
+/// How long an approval that nothing followed is kept: well beyond any wait at a prompt, it only
+/// bounds memory for sessions that ended while asking.
+const APPROVAL_RETAIN_MS: u64 = 24 * 60 * 60 * 1000;
+
+/// A tool call Claude Code asked the user to approve.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PendingApproval {
+    pub tool: String,
+    pub input: serde_json::Value,
+    pub at_ms: u64,
+}
+
 #[derive(Default)]
 pub struct HookEventStore {
     inner: Mutex<HashMap<String, Recorded>>,
+    pending_approvals: Mutex<HashMap<String, PendingApproval>>,
     stopped_agents: Mutex<HashMap<String, StoppedAgents>>,
     reported_sessions: Mutex<HashMap<String, ReportingClaudes>>,
 }
@@ -81,10 +94,27 @@ impl HookEventStore {
 
     /// Records `event` for `sid` (latest wins) and prunes entries older than `RETAIN_MS`. `sid` is
     /// lowercased to match the poller's process-tree-derived sid.
+    /// Any event but `Waiting` also means the session moved past an approval it asked for.
     pub fn record(&self, sid: &str, event: HookEvent, now_ms: u64) {
+        if event != HookEvent::Waiting {
+            self.pending_approvals.lock().unwrap().remove(&sid.to_lowercase());
+        }
         let mut map = self.inner.lock().unwrap();
         map.retain(|_, r| now_ms.saturating_sub(r.at_ms) <= RETAIN_MS);
         map.insert(sid.to_lowercase(), Recorded { event, at_ms: now_ms });
+    }
+
+    /// Records that `sid` asks the user to approve a call to `tool` (latest wins), until a later
+    /// prompt, tool run or turn end under `sid` shows it moved on.
+    pub fn record_approval(&self, sid: &str, tool: &str, input: serde_json::Value, now_ms: u64) {
+        let mut map = self.pending_approvals.lock().unwrap();
+        map.retain(|_, a| now_ms.saturating_sub(a.at_ms) <= APPROVAL_RETAIN_MS);
+        map.insert(sid.to_lowercase(), PendingApproval { tool: tool.to_string(), input, at_ms: now_ms });
+    }
+
+    /// The approval `sid` is asking for, if nothing has followed it.
+    pub fn pending_approval(&self, sid: &str) -> Option<PendingApproval> {
+        self.pending_approvals.lock().unwrap().get(&sid.to_lowercase()).cloned()
     }
 
     /// The last event for `sid` with its age in seconds (None if never recorded). A clock that went
@@ -187,6 +217,22 @@ fn evict_oldest<K: Clone + Eq + std::hash::Hash, V>(
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
+    #[test]
+    fn an_approval_holds_until_the_session_moves_on() {
+        let store = HookEventStore::new();
+        store.record_approval("ABC", "Bash", json!({"command": "ls"}), 1_000);
+        store.record("abc", HookEvent::Waiting, 2_000);
+        let held = store.pending_approval("abc").unwrap();
+        assert_eq!((held.tool.as_str(), held.input), ("Bash", json!({"command": "ls"})));
+        for event in [HookEvent::Tool, HookEvent::Prompt, HookEvent::Done] {
+            store.record_approval("abc", "Bash", json!({}), 3_000);
+            store.record("abc", event, 4_000);
+            assert_eq!(store.pending_approval("abc"), None, "{event:?}");
+        }
+    }
+
     use super::*;
 
     const SID: &str = "0b6cbc45-83a9-4f2e-9c3d-1a2b3c4d5e6f";

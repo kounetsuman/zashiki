@@ -447,8 +447,9 @@ pub struct CockpitTerminalInfo {
     /// old servers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subagent_progress: Option<SubagentProgress>,
-    /// What a terminal waiting for input is waiting on: the oldest tool call since its last prompt with no
-    /// result yet. Absent otherwise, and for old servers.
+    /// What a terminal waiting for input is waiting on: the tool call its `PermissionRequest` hook asked
+    /// to approve, or else the question left unanswered in its transcript. Absent otherwise, and for
+    /// old servers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_prompt: Option<PendingPrompt>,
 }
@@ -762,6 +763,9 @@ pub enum HookKind {
     /// so it carries its own rename rather than the lowercase default.
     #[serde(rename = "subagent_end")]
     SubagentEnd,
+    /// `PermissionRequest` — Claude Code is about to ask the user to approve the tool call named by
+    /// `tool_name`, the main session's or a subagent's.
+    Permission,
 }
 
 /// Request for `POST /api/hooks/event`.
@@ -786,6 +790,13 @@ pub struct HookEventRequest {
     /// it — the terminal's own, or one it started such as `claude -p`.
     #[serde(default)]
     pub hook_parent_pid: Option<i64>,
+    /// The tool a `permission` asks to run. Absent on every other kind.
+    #[serde(default)]
+    pub tool_name: Option<String>,
+    /// The few fields of that call's input the session info pane can show (command, path, URL, …),
+    /// already cut short by the hook script. Absent on every other kind.
+    #[serde(default)]
+    pub tool_input: Option<serde_json::Value>,
 }
 
 /// Response for `POST /api/hooks/event`. `ok` is always true.

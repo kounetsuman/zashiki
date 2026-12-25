@@ -82,62 +82,51 @@ pub fn last_user_or_assistant_event(jsonl_tail: &str) -> Option<TranscriptEvent>
 /// The longest command, path or question kept for the session info pane, in characters.
 const PENDING_TEXT_MAX_CHARS: usize = 200;
 
-/// Tools whose call stays without a result while it runs, not while it waits on the user: a
-/// foreground subagent, or a wait on a background task.
-const RUNNING_WITHOUT_RESULT: [&str; 4] = ["Agent", "Task", "TaskOutput", "Monitor"];
-
-/// The oldest tool call since the user's last prompt that has no result yet, as what it waits on:
-/// the question an `AskUserQuestion` asks, or else an approval of the tool with what it would act
-/// on. Claude Code asks about parallel calls in order, so the oldest is the one on screen; a call
-/// left without a result before the last prompt (the session was killed while asking) is not.
-/// Paths under `cwd` are shown relative to it. None when every such call has its result.
-pub fn pending_prompt(jsonl_tail: &str, cwd: &str) -> Option<PendingPrompt> {
-    let mut calls: Vec<(String, String, Value)> = Vec::new();
+/// The oldest `AskUserQuestion` since the user's last prompt that has no answer yet, as the question
+/// it asks. A question never runs on its own, so a call without a result is one still being asked;
+/// one left without a result before the last prompt (the session was killed while asking) is not.
+pub fn pending_question(jsonl_tail: &str) -> Option<PendingPrompt> {
+    let mut asked: Vec<(String, Value)> = Vec::new();
     let mut answered: std::collections::HashSet<String> = std::collections::HashSet::new();
     for event in jsonl_tail.split('\n').filter_map(parse_line) {
         if event.get("isSidechain").and_then(Value::as_bool) == Some(true) {
             continue;
         }
         if is_user_sent_prompt(&event) {
-            calls.clear();
+            asked.clear();
             continue;
         }
         let Some(Value::Array(blocks)) = content_of(&event) else {
             continue;
         };
         for block in blocks {
-            let id = |key: &str| block.get(key).and_then(Value::as_str).map(str::to_string);
+            let field = |key: &str| block.get(key).and_then(Value::as_str).map(str::to_string);
             match block.get("type").and_then(Value::as_str) {
-                Some("tool_use") => {
-                    if let (Some(id), Some(name)) = (id("id"), id("name")) {
-                        calls.push((id, name, block.get("input").cloned().unwrap_or(Value::Null)));
-                    }
+                Some("tool_use") if field("name").as_deref() == Some("AskUserQuestion") => {
+                    asked.extend(field("id").map(|id| (id, block.get("input").cloned().unwrap_or(Value::Null))));
                 }
-                Some("tool_result") => {
-                    answered.extend(id("tool_use_id"));
-                }
+                Some("tool_result") => answered.extend(field("tool_use_id")),
                 _ => {}
             }
         }
     }
-    let (_, name, input) = calls.into_iter().find(|(id, name, _)| {
-        !answered.contains(id) && !RUNNING_WITHOUT_RESULT.contains(&name.as_str())
-    })?;
-    let text = |pointer: &str| {
-        input
-            .pointer(pointer)
-            .and_then(Value::as_str)
-            .map(|s| s.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim())
-            .filter(|s| !s.is_empty())
-            .map(|s| s.chars().take(PENDING_TEXT_MAX_CHARS).collect::<String>())
-    };
-    if name == "AskUserQuestion" {
-        if let Some(question) = text("/questions/0/question") {
-            return Some(PendingPrompt::Question { text: question });
+    let (_, input) = asked.into_iter().find(|(id, _)| !answered.contains(id))?;
+    let text = first_line(&input, "/questions/0/question")?;
+    Some(PendingPrompt::Question { text })
+}
+
+/// What a tool call Claude Code asks about is waiting on: the question an `AskUserQuestion` asks,
+/// or else an approval of the tool with what it would act on. Paths under `cwd` are shown relative
+/// to it.
+pub fn prompt_of_call(tool: &str, input: &Value, cwd: &str) -> PendingPrompt {
+    if tool == "AskUserQuestion" {
+        if let Some(text) = first_line(input, "/question").or_else(|| first_line(input, "/questions/0/question")) {
+            return PendingPrompt::Question { text };
         }
     }
+    let text = |pointer: &str| first_line(input, pointer);
     let path = |pointer: &str| text(pointer).map(|p| relative_to(&p, cwd));
-    let target = match name.as_str() {
+    let target = match tool {
         "Bash" => text("/command"),
         "Edit" | "MultiEdit" | "Write" | "Read" => path("/file_path"),
         "NotebookEdit" => path("/notebook_path"),
@@ -147,7 +136,16 @@ pub fn pending_prompt(jsonl_tail: &str, cwd: &str) -> Option<PendingPrompt> {
         "Skill" => text("/skill"),
         _ => None,
     };
-    Some(PendingPrompt::Approval { tool: name, target })
+    PendingPrompt::Approval { tool: tool.to_string(), target }
+}
+
+/// The first non-empty line of the string at `pointer`, trimmed and cut to [`PENDING_TEXT_MAX_CHARS`].
+fn first_line(input: &Value, pointer: &str) -> Option<String> {
+    input
+        .pointer(pointer)
+        .and_then(Value::as_str)
+        .and_then(|s| s.lines().map(str::trim).find(|l| !l.is_empty()))
+        .map(|s| s.chars().take(PENDING_TEXT_MAX_CHARS).collect())
 }
 
 fn relative_to(path: &str, cwd: &str) -> String {
@@ -806,76 +804,51 @@ mod tests {
     }
 
     #[test]
-    fn pending_prompt_is_the_oldest_parallel_call_and_skips_running_subagents() {
-        let tail = [
-            tool_use_line("a1", "Agent", json!({"description": "x"})),
-            tool_use_line("t1", "Bash", json!({"command": "rm -rf dist"})),
-            tool_use_line("t2", "Bash", json!({"command": "pnpm build"})),
-        ]
-        .join("\n");
-        let target = |tail: &str| match pending_prompt(tail, "/r") {
-            Some(PendingPrompt::Approval { target, .. }) => target,
-            other => panic!("{other:?}"),
-        };
-        assert_eq!(target(&tail), Some("rm -rf dist".into()));
-        assert_eq!(target(&format!("{tail}\n{}", tool_result_line("t1"))), Some("pnpm build".into()));
-        assert_eq!(pending_prompt(&tool_use_line("a1", "Agent", json!({})), "/r"), None);
-    }
-
-    #[test]
-    fn pending_prompt_leaves_out_a_call_from_before_the_last_prompt() {
-        let tail = [
-            tool_use_line("t1", "Bash", json!({"command": "rm -rf build"})),
-            user_line(json!("続けて")),
-        ]
-        .join("\n");
-        assert_eq!(pending_prompt(&tail, "/r"), None);
-    }
-
-    #[test]
-    fn pending_prompt_clears_once_the_call_has_a_result() {
-        let tail = [
-            tool_use_line("t1", "Read", json!({"file_path": "/r/app/a.ts"})),
-            tool_result_line("t1"),
-            tool_use_line("t2", "Bash", json!({"command": "\n  pnpm add -D vitest\n  && pnpm test"})),
-        ]
-        .join("\n");
+    fn a_call_names_its_command_or_its_file_relative_to_the_cwd() {
+        let approval = |tool: &str, input: Value| prompt_of_call(tool, &input, "/r/app/");
         assert_eq!(
-            pending_prompt(&tail, "/r/app"),
-            Some(PendingPrompt::Approval { tool: "Bash".into(), target: Some("pnpm add -D vitest".into()) })
+            approval("Bash", json!({"command": "\n  pnpm add -D vitest\n  && pnpm test"})),
+            PendingPrompt::Approval { tool: "Bash".into(), target: Some("pnpm add -D vitest".into()) }
         );
-        assert_eq!(pending_prompt(&format!("{tail}\n{}", tool_result_line("t2")), "/r/app"), None);
-    }
-
-    #[test]
-    fn pending_prompt_names_the_file_relative_to_the_cwd_and_leaves_others_whole() {
-        let at = |path: &str| pending_prompt(&tool_use_line("t1", "Edit", json!({"file_path": path})), "/r/app/");
-        let target = |p: Option<PendingPrompt>| match p {
-            Some(PendingPrompt::Approval { target, .. }) => target,
-            other => panic!("{other:?}"),
-        };
-        assert_eq!(target(at("/r/app/src/migrate.ts")), Some("src/migrate.ts".into()));
-        assert_eq!(target(at("/r/application/x.ts")), Some("/r/application/x.ts".into()));
         assert_eq!(
-            pending_prompt(&tool_use_line("t1", "mcp__x__y", json!({"a": 1})), "/r"),
-            Some(PendingPrompt::Approval { tool: "mcp__x__y".into(), target: None })
+            approval("Edit", json!({"file_path": "/r/app/src/migrate.ts"})),
+            PendingPrompt::Approval { tool: "Edit".into(), target: Some("src/migrate.ts".into()) }
+        );
+        assert_eq!(
+            approval("Write", json!({"file_path": "/r/application/x.ts"})),
+            PendingPrompt::Approval { tool: "Write".into(), target: Some("/r/application/x.ts".into()) }
+        );
+        assert_eq!(
+            approval("mcp__x__y", json!({"a": 1})),
+            PendingPrompt::Approval { tool: "mcp__x__y".into(), target: None }
+        );
+        assert_eq!(
+            approval("AskUserQuestion", json!({"question": "Table or cards?"})),
+            PendingPrompt::Question { text: "Table or cards?".into() }
         );
     }
 
     #[test]
-    fn pending_prompt_reads_the_first_question_and_skips_subagent_calls() {
-        let question = tool_use_line(
-            "q1",
-            "AskUserQuestion",
-            json!({"questions": [{"question": "表とカードのどちらで並べますか？", "header": "x"}, {"question": "2"}]}),
-        );
+    fn the_pending_question_is_the_oldest_unanswered_one_since_the_last_prompt() {
+        let ask = |id: &str, q: &str| tool_use_line(id, "AskUserQuestion", json!({"questions": [{"question": q}, {"question": "2"}]}));
         let sidechain = json!({"type": "assistant", "isSidechain": true, "message": {"content": [
-            {"type": "tool_use", "id": "s1", "name": "Bash", "input": {"command": "ls"}}]}})
+            {"type": "tool_use", "id": "s1", "name": "AskUserQuestion", "input": {"questions": [{"question": "sub"}]}}]}})
         .to_string();
+        let tail = [
+            ask("q0", "前の質問"),
+            user_line(json!("続けて")),
+            tool_use_line("t1", "Bash", json!({"command": "ls"})),
+            ask("q1", "表とカードのどちらで並べますか？"),
+            ask("q2", "後の質問"),
+            sidechain,
+        ]
+        .join("\n");
         assert_eq!(
-            pending_prompt(&format!("{question}\n{sidechain}"), "/r"),
+            pending_question(&tail),
             Some(PendingPrompt::Question { text: "表とカードのどちらで並べますか？".into() })
         );
+        let answered = format!("{tail}\n{}\n{}", tool_result_line("q1"), tool_result_line("q2"));
+        assert_eq!(pending_question(&answered), None);
     }
 
     fn user_line(content: Value) -> String {

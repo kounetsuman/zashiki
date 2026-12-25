@@ -2,7 +2,9 @@
 
 # hooks/ — Claude Code hook confluence point
 
-`notify-event.sh` is a thin shell called from Claude Code hooks (SessionStart / UserPromptSubmit / PostToolUse / Notification / Stop / SubagentStop) that forwards events to the zashiki server's `POST /api/hooks/event`. On receiving them, the server immediately re-evaluates state and delivers notifications.
+`notify-event.sh` is a thin shell called from Claude Code hooks (SessionStart / UserPromptSubmit / PostToolUse / Notification / PermissionRequest / Stop / SubagentStop) that forwards events to the zashiki server's `POST /api/hooks/event`. On receiving them, the server immediately re-evaluates state and delivers notifications.
+
+A `PermissionRequest` is forwarded as `permission`, carrying the `tool_name` and a few fields of the call's input that the session info pane shows (`command`, `file_path`, `notebook_path`, `url`, `query`, `pattern`, `skill`, and the first question), each cut to 500 characters. Nothing else of the input is sent, such as a file's contents. The script prints nothing, so Claude Code goes on to its usual approval dialog. The server shows the call until the session's next prompt, tool run or turn end.
 
 A `SubagentStop` is forwarded as `subagent_end`, carrying the `agent_id` of the agent that finished alongside the parent session's id. It notifies nothing on its own: it lets the server tell an agent tray still drawn on screen after its agents are done from one whose agents are still working. A payload without `agent_id` (older Claude Code) is not counted, and such a tray keeps reading as busy.
 
@@ -42,6 +44,9 @@ Register it in `~/.claude/settings.json` (adjust the path to your own repository
     ],
     "Notification": [
       { "hooks": [{ "type": "command", "command": "/path/to/zashiki/hooks/notify-event.sh waiting" }] }
+    ],
+    "PermissionRequest": [
+      { "hooks": [{ "type": "command", "command": "/path/to/zashiki/hooks/notify-event.sh permission" }] }
     ],
     "Stop": [
       { "hooks": [{ "type": "command", "command": "/path/to/zashiki/hooks/notify-event.sh done" }] }
