@@ -131,6 +131,61 @@ describe("CockpitTerminalListView: org collapsible group display", () => {
   });
 });
 
+describe("CockpitTerminalListView: scroll edges", () => {
+  function setScrollMetrics(
+    el: Element,
+    m: { scrollTop: number; scrollHeight: number; clientHeight: number },
+  ): void {
+    for (const [key, value] of Object.entries(m)) {
+      Object.defineProperty(el, key, { configurable: true, value });
+    }
+  }
+
+  it("marks each edge that hides rows as the list scrolls, and neither once it fits", () => {
+    renderView();
+    const frame = document.querySelector(".session-list-scroll-frame");
+    const scroller = document.querySelector(".session-list-scroll");
+    if (!frame || !scroller) throw new Error("scroll container missing");
+    expect(scroller.classList).toContain("scrollbar-persistent");
+
+    setScrollMetrics(scroller, {
+      scrollTop: 0,
+      scrollHeight: 700,
+      clientHeight: 500,
+    });
+    fireEvent.scroll(scroller);
+    expect(frame.hasAttribute("data-more-above")).toBe(false);
+    expect(frame.hasAttribute("data-more-below")).toBe(true);
+
+    setScrollMetrics(scroller, {
+      scrollTop: 100,
+      scrollHeight: 700,
+      clientHeight: 500,
+    });
+    fireEvent.scroll(scroller);
+    expect(frame.hasAttribute("data-more-above")).toBe(true);
+    expect(frame.hasAttribute("data-more-below")).toBe(true);
+
+    setScrollMetrics(scroller, {
+      scrollTop: 200,
+      scrollHeight: 700,
+      clientHeight: 500,
+    });
+    fireEvent.scroll(scroller);
+    expect(frame.hasAttribute("data-more-above")).toBe(true);
+    expect(frame.hasAttribute("data-more-below")).toBe(false);
+
+    setScrollMetrics(scroller, {
+      scrollTop: 0,
+      scrollHeight: 300,
+      clientHeight: 500,
+    });
+    fireEvent.scroll(scroller);
+    expect(frame.hasAttribute("data-more-above")).toBe(false);
+    expect(frame.hasAttribute("data-more-below")).toBe(false);
+  });
+});
+
 describe("CockpitTerminalListView: row open motion", () => {
   const opening = (): Element[] =>
     Array.from(document.querySelectorAll('[data-motion="entering"]'));

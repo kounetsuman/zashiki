@@ -45,6 +45,7 @@
   --ui-backdrop: rgb(0 0 0 / 50%);
   --ui-backdrop-strong: rgb(0 0 0 / 65%);
   --ui-radius: 6px;
+  --scrollbar-persistent-width: 12px;
 
   /* Status: normal events, things that need the user, things that could not be done. */
   --status-normal: #7aa2f7;
@@ -172,6 +173,71 @@ textarea {
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 4px 0;
+}
+
+/* Fades the edge on each side that hides rows, so a cut-off list reads as scrollable. The fade
+ * stops short of the scrollbar so the thumb stays crisp. */
+.session-list-scroll-frame {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.session-list-scroll-frame::before,
+.session-list-scroll-frame::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: var(--scrollbar-persistent-width);
+  height: 24px;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.session-list-scroll-frame::before {
+  top: 0;
+  background: linear-gradient(to bottom, var(--ui-sunken), transparent);
+}
+
+.session-list-scroll-frame::after {
+  bottom: 0;
+  background: linear-gradient(to top, var(--ui-sunken), transparent);
+}
+
+.session-list-scroll-frame[data-more-above]::before,
+.session-list-scroll-frame[data-more-below]::after {
+  opacity: 1;
+}
+
+/* Keep the scrollbar continuously visible whenever the content overflows, instead of the macOS
+ * overlay scrollbar that auto-hides and hides the fact that there is more content (same treatment
+ * as the terminal viewport, issue #41). scrollbar-gutter keeps the layout from shifting when it appears. */
+.scrollbar-persistent {
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ui-border-strong) transparent;
+}
+
+.scrollbar-persistent::-webkit-scrollbar {
+  width: var(--scrollbar-persistent-width);
+}
+
+.scrollbar-persistent::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.scrollbar-persistent::-webkit-scrollbar-thumb {
+  min-height: 24px;
+  border: 3px solid transparent;
+  border-radius: 6px;
+  background-color: var(--ui-border-strong);
+  background-clip: content-box;
+}
+
+.scrollbar-persistent::-webkit-scrollbar-thumb:hover {
+  background-color: var(--ui-border-stronger);
 }
 
 .session-empty-guide {

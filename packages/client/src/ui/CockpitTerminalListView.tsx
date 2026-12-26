@@ -4,7 +4,7 @@ import {
   resolveOrgColor,
   resolveOrgName,
 } from "@zashiki/shared";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TitleMap } from "../lib/conversation-title.js";
 import { Collapsible } from "./Collapsible.js";
@@ -24,6 +24,7 @@ import { placeGoneRows, withGoneRowOrgs } from "./trash-delete-model.js";
 import { useClosingRows } from "./useClosingRows.js";
 import { useConfirmClose } from "./useConfirmClose.js";
 import { useRowRename } from "./useRowRename.js";
+import { useScrollEdges } from "./useScrollEdges.js";
 import { useSessionContextMenu } from "./useSessionContextMenu.js";
 import { useSessionListFocus } from "./useSessionListFocus.js";
 import { useTrashDelete } from "./useTrashDelete.js";
@@ -123,6 +124,9 @@ export function CockpitTerminalListView({
 }: CockpitTerminalListViewProps) {
   const { t } = useTranslation();
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const { moreAbove, moreBelow } = useScrollEdges(scrollRef, contentRef);
   const [dragOrg, setDragOrg] = useState<string | null>(null);
   const [dropOrg, setDropOrg] = useState<string | null>(null);
   // Keep the just-dragged order on screen (the server round-trip, and orgs it cannot persist, would
@@ -317,181 +321,197 @@ export function CockpitTerminalListView({
         </div>
       </ViewHeader>
       {/* Like other views, keep the header fixed and let the inner container handle scrolling. */}
-      <div className="session-list-scroll">
-        {connected && orgList.length === 0 && <ReposConfGuide />}
-        {orgList.map((org) => {
-          const orgSessions = displayTerminals.filter((s) => s.org === org);
-          const isCollapsed = collapsed.has(org);
-          return (
-            // biome-ignore lint/a11y/noStaticElementInteractions: right-click menu for the org area (keyboard is covered by Ctrl-N)
-            <section
-              key={org}
-              className={`session-org${
-                dropOrg === org ? " session-org-drop" : ""
-              }`}
-              onContextMenu={openOrgMenu(org)}
-              onDragOver={(e) => {
-                if (dragOrg !== null && dragOrg !== org) {
-                  e.preventDefault();
-                  setDropOrg(org);
-                }
-              }}
-              onDrop={(e) => {
-                e.preventDefault();
-                dropOnOrg(org);
-              }}
-            >
-              {/* biome-ignore lint/a11y/noStaticElementInteractions: drag handle for reordering; keyboard reorder is a separate follow-up */}
-              <div
-                className="session-org-header"
-                draggable={onReorderOrgs !== undefined}
-                onDragStart={(e) => {
-                  setDragOrg(org);
-                  if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
-                }}
-                onDragEnd={() => {
-                  setDragOrg(null);
-                  setDropOrg(null);
-                }}
-              >
-                <button
-                  type="button"
-                  ref={
-                    focused?.kind === "org" && focused.org === org
-                      ? focusedRef
-                      : undefined
-                  }
-                  className={`session-org-toggle${
-                    focused?.kind === "org" && focused.org === org
-                      ? " session-org-focused"
-                      : ""
+      <div
+        className="session-list-scroll-frame"
+        data-more-above={moreAbove || undefined}
+        data-more-below={moreBelow || undefined}
+      >
+        <div
+          className="session-list-scroll scrollbar-persistent"
+          ref={scrollRef}
+        >
+          <div className="session-list-content" ref={contentRef}>
+            {connected && orgList.length === 0 && <ReposConfGuide />}
+            {orgList.map((org) => {
+              const orgSessions = displayTerminals.filter((s) => s.org === org);
+              const isCollapsed = collapsed.has(org);
+              return (
+                // biome-ignore lint/a11y/noStaticElementInteractions: right-click menu for the org area (keyboard is covered by Ctrl-N)
+                <section
+                  key={org}
+                  className={`session-org${
+                    dropOrg === org ? " session-org-drop" : ""
                   }`}
-                  style={{ color: resolveOrgColor(org, orgColors) }}
-                  aria-expanded={!isCollapsed}
-                  onClick={() => {
-                    setFocused({ kind: "org", org });
-                    toggleOrg(org);
+                  onContextMenu={openOrgMenu(org)}
+                  onDragOver={(e) => {
+                    if (dragOrg !== null && dragOrg !== org) {
+                      e.preventDefault();
+                      setDropOrg(org);
+                    }
                   }}
-                  title={t("sessionList.orgToggleTitle", { org })}
-                >
-                  <span
-                    className="view-arrow material-symbols-outlined"
-                    aria-hidden="true"
-                  >
-                    {isCollapsed ? "chevron_right" : "expand_more"}
-                  </span>{" "}
-                  <span className="session-org-label">
-                    {resolveOrgName(org, orgAliases)} ({orgSessions.length})
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  className="session-org-new"
-                  aria-label={t("sessionList.newSessionInOrg", { org })}
-                  title={t("sessionList.newSessionInOrg", { org })}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onNew(org);
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    dropOnOrg(org);
                   }}
                 >
-                  <span
-                    className="material-symbols-outlined"
-                    aria-hidden="true"
+                  {/* biome-ignore lint/a11y/noStaticElementInteractions: drag handle for reordering; keyboard reorder is a separate follow-up */}
+                  <div
+                    className="session-org-header"
+                    draggable={onReorderOrgs !== undefined}
+                    onDragStart={(e) => {
+                      setDragOrg(org);
+                      if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
+                    }}
+                    onDragEnd={() => {
+                      setDragOrg(null);
+                      setDropOrg(null);
+                    }}
                   >
-                    add
-                  </span>
-                </button>
-              </div>
-              <Collapsible open={!isCollapsed}>
-                {placeGoneRows(
-                  orgSessions,
-                  closingRows.filter((g) => g.org === org),
-                ).map((item) => {
-                  if (item.kind === "gone")
-                    return (
-                      <ClosingCockpitTerminalRow
-                        key={`gone:${item.cockpitTerminalId}`}
-                        cockpitTerminal={item.cockpitTerminal}
-                        conversationTitles={conversationTitles}
-                      />
-                    );
-                  const s = item.session;
-                  return (
-                    <Collapsible
-                      key={s.cockpitTerminalId}
-                      open
-                      appear={justOpened.has(s.cockpitTerminalId)}
+                    <button
+                      type="button"
+                      ref={
+                        focused?.kind === "org" && focused.org === org
+                          ? focusedRef
+                          : undefined
+                      }
+                      className={`session-org-toggle${
+                        focused?.kind === "org" && focused.org === org
+                          ? " session-org-focused"
+                          : ""
+                      }`}
+                      style={{ color: resolveOrgColor(org, orgColors) }}
+                      aria-expanded={!isCollapsed}
+                      onClick={() => {
+                        setFocused({ kind: "org", org });
+                        toggleOrg(org);
+                      }}
+                      title={t("sessionList.orgToggleTitle", { org })}
                     >
-                      <SessionRow
-                        session={s}
-                        orgColors={orgColors}
-                        conversationTitles={conversationTitles}
-                        selectedCockpitTerminalId={selectedCockpitTerminalId}
-                        poppedOut={
-                          poppedOutIds?.has(s.cockpitTerminalId) === true
-                        }
-                        shellStalled={
-                          stalledShellIds?.has(s.cockpitTerminalId) === true
-                        }
-                        isFocused={
-                          focused?.kind === "row" &&
-                          focused.cockpitTerminalId === s.cockpitTerminalId
-                        }
-                        focusedRef={focusedRef}
-                        isRenaming={
-                          rename.renaming?.cockpitTerminalId ===
-                          s.cockpitTerminalId
-                        }
-                        renameDraft={rename.renameDraft}
-                        renameInputRef={rename.renameInputRef}
-                        confirming={
-                          confirmingClose === s.cockpitTerminalId &&
-                          trash.trashState(s.cockpitTerminalId) !== "deleting"
-                        }
-                        onContextMenu={openRowMenu(s)}
-                        onSetRenameDraft={rename.setRenameDraft}
-                        onCommitRename={rename.commitRename}
-                        onCancelRename={rename.cancelRename}
-                        onFocusRow={focusRow}
-                        onSelect={select}
-                        trashState={trash.trashState(s.cockpitTerminalId)}
-                        onTrash={trash.pressTrash}
-                        onConfirmClose={confirmClose}
-                        onCancelConfirm={cancelClose}
-                        draggable={
-                          onReorderRows !== undefined &&
-                          trash.trashState(s.cockpitTerminalId) !== "deleting"
-                        }
-                        isDropTarget={dropRow === s.cockpitTerminalId}
-                        onRowDragStart={() => setDragRow(s)}
-                        onRowDragOver={(e) => {
-                          if (
-                            dragRow !== null &&
-                            dragRow.org === s.org &&
-                            dragRow.cockpitTerminalId !== s.cockpitTerminalId
-                          ) {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            setDropRow(s.cockpitTerminalId);
-                          }
-                        }}
-                        onRowDrop={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          dropOnRow(s);
-                        }}
-                        onRowDragEnd={() => {
-                          setDragRow(null);
-                          setDropRow(null);
-                        }}
-                      />
-                    </Collapsible>
-                  );
-                })}
-              </Collapsible>
-            </section>
-          );
-        })}
+                      <span
+                        className="view-arrow material-symbols-outlined"
+                        aria-hidden="true"
+                      >
+                        {isCollapsed ? "chevron_right" : "expand_more"}
+                      </span>{" "}
+                      <span className="session-org-label">
+                        {resolveOrgName(org, orgAliases)} ({orgSessions.length})
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className="session-org-new"
+                      aria-label={t("sessionList.newSessionInOrg", { org })}
+                      title={t("sessionList.newSessionInOrg", { org })}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onNew(org);
+                      }}
+                    >
+                      <span
+                        className="material-symbols-outlined"
+                        aria-hidden="true"
+                      >
+                        add
+                      </span>
+                    </button>
+                  </div>
+                  <Collapsible open={!isCollapsed}>
+                    {placeGoneRows(
+                      orgSessions,
+                      closingRows.filter((g) => g.org === org),
+                    ).map((item) => {
+                      if (item.kind === "gone")
+                        return (
+                          <ClosingCockpitTerminalRow
+                            key={`gone:${item.cockpitTerminalId}`}
+                            cockpitTerminal={item.cockpitTerminal}
+                            conversationTitles={conversationTitles}
+                          />
+                        );
+                      const s = item.session;
+                      return (
+                        <Collapsible
+                          key={s.cockpitTerminalId}
+                          open
+                          appear={justOpened.has(s.cockpitTerminalId)}
+                        >
+                          <SessionRow
+                            session={s}
+                            orgColors={orgColors}
+                            conversationTitles={conversationTitles}
+                            selectedCockpitTerminalId={
+                              selectedCockpitTerminalId
+                            }
+                            poppedOut={
+                              poppedOutIds?.has(s.cockpitTerminalId) === true
+                            }
+                            shellStalled={
+                              stalledShellIds?.has(s.cockpitTerminalId) === true
+                            }
+                            isFocused={
+                              focused?.kind === "row" &&
+                              focused.cockpitTerminalId === s.cockpitTerminalId
+                            }
+                            focusedRef={focusedRef}
+                            isRenaming={
+                              rename.renaming?.cockpitTerminalId ===
+                              s.cockpitTerminalId
+                            }
+                            renameDraft={rename.renameDraft}
+                            renameInputRef={rename.renameInputRef}
+                            confirming={
+                              confirmingClose === s.cockpitTerminalId &&
+                              trash.trashState(s.cockpitTerminalId) !==
+                                "deleting"
+                            }
+                            onContextMenu={openRowMenu(s)}
+                            onSetRenameDraft={rename.setRenameDraft}
+                            onCommitRename={rename.commitRename}
+                            onCancelRename={rename.cancelRename}
+                            onFocusRow={focusRow}
+                            onSelect={select}
+                            trashState={trash.trashState(s.cockpitTerminalId)}
+                            onTrash={trash.pressTrash}
+                            onConfirmClose={confirmClose}
+                            onCancelConfirm={cancelClose}
+                            draggable={
+                              onReorderRows !== undefined &&
+                              trash.trashState(s.cockpitTerminalId) !==
+                                "deleting"
+                            }
+                            isDropTarget={dropRow === s.cockpitTerminalId}
+                            onRowDragStart={() => setDragRow(s)}
+                            onRowDragOver={(e) => {
+                              if (
+                                dragRow !== null &&
+                                dragRow.org === s.org &&
+                                dragRow.cockpitTerminalId !==
+                                  s.cockpitTerminalId
+                              ) {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                setDropRow(s.cockpitTerminalId);
+                              }
+                            }}
+                            onRowDrop={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              dropOnRow(s);
+                            }}
+                            onRowDragEnd={() => {
+                              setDragRow(null);
+                              setDropRow(null);
+                            }}
+                          />
+                        </Collapsible>
+                      );
+                    })}
+                  </Collapsible>
+                </section>
+              );
+            })}
+          </div>
+        </div>
       </div>
       {menu !== null && (
         <SessionContextMenu
