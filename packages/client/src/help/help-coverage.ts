@@ -57,6 +57,8 @@ export const HELP_TOPIC_SOURCES: Readonly<Record<string, readonly string[]>> = {
     "ui/PastePreviewPopover.tsx",
     "ui/ClipboardEditModal.tsx",
     "lib/terminal-hard-wrap.ts",
+    "lib/terminal-code-span.ts",
+    "lib/terminal-links.ts",
     "ui/useTerminalFind.ts",
     "ui/usePastePreview.ts",
     "ui/useClipboardCopy.ts",

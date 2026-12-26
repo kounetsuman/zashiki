@@ -6,6 +6,8 @@ The main area shows the terminal (Claude's output) and conversation header for t
 
 - Dragging to select text without a modifier key copies it automatically. Right-click selects a word and copies it.
 - `Cmd+C` on a selection opens **Edit clipboard**, a scratchpad for the copied text. When Claude Code wrapped a long line (a command, a URL, a path) at the terminal width, **Join wrapped lines** puts it back on one line; inside a table cell, it keeps only the text of the cell the selection starts in. Check the result and re-copy it. Press it again to undo.
+- `Cmd+click` on inline code (text Claude Code shows in a color of its own, such as a path or a command) copies the whole of it, even when it was wrapped onto several rows or inside a table cell. Hold `Cmd` while you point at it to see it underlined.
+- `Cmd+click` on a link opens it in the browser; `Cmd+Shift+click` copies where it points instead.
 - `Alt+drag` is passed through to the application's mouse operations (e.g. selection inside a TUI).
 - Scrolling with the wheel moves through the terminal's own scrollback (kept large enough to reach the first prompt). If the session started before what the terminal holds, **Show the earlier conversation** appears at the top.
 - `Shift+Enter` sends a newline (a plain Enter is sent to Claude).

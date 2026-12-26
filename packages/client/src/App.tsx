@@ -1050,6 +1050,11 @@ export function App({
     [cockpitTerminalsApi, activeSess, openExternalMediaFile, showFailure, t],
   );
 
+  const copiedFromTerminal = useCallback(
+    (): void => flashCopyToast(t("toast.copied")),
+    [flashCopyToast, t],
+  );
+
   const copyPastedText = useCallback(
     (pastedText: PastedText): void => {
       if (cockpitTerminalsApi === undefined || activeSess === null) return;
@@ -1793,6 +1798,7 @@ export function App({
                       !poppedOut.ids.has(selectedCockpitTerminalId)
                     }
                     historyApi={cockpitTerminalsApi}
+                    onTextCopied={copiedFromTerminal}
                   />
                 </ErrorBoundary>
                 {photoShelf.shown && photosApi !== undefined && (

@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   copyTextOfSelection,
-  linkHandlerOpeningWith,
+  isCmdClick,
+  terminalLinkHandler,
   trackLinkTargets,
   wrappedLinkOf,
 } from "./terminal-links.js";
@@ -37,28 +38,46 @@ function wrappedLink(uri: string, width: number, indent = "  "): string {
     .join("\r\n");
 }
 
-describe("linkHandlerOpeningWith", () => {
+describe("terminalLinkHandler", () => {
   const range = { start: { x: 1, y: 1 }, end: { x: 2, y: 1 } };
+  const handler = () => {
+    const open = vi.fn();
+    const copy = vi.fn();
+    return { open, copy, handler: terminalLinkHandler(open, copy) };
+  };
 
   it("opens the link on Cmd+click", () => {
-    const open = vi.fn();
-    linkHandlerOpeningWith(open).activate(
-      click({ metaKey: true }),
-      URL_A,
-      range,
-    );
-    expect(open).toHaveBeenCalledWith(URL_A);
+    const h = handler();
+    h.handler.activate(click({ metaKey: true }), URL_A, range);
+    expect(h.open).toHaveBeenCalledWith(URL_A);
+    expect(h.copy).not.toHaveBeenCalled();
+  });
+
+  it("copies where the link points on Cmd+Shift+click, without opening it", () => {
+    const h = handler();
+    h.handler.activate(click({ metaKey: true, shiftKey: true }), URL_A, range);
+    expect(h.copy).toHaveBeenCalledWith(URL_A);
+    expect(h.open).not.toHaveBeenCalled();
   });
 
   it.each([
     ["a plain click", {}],
     ["Ctrl+click", { ctrlKey: true }],
-    ["Cmd+Shift+click", { metaKey: true, shiftKey: true }],
     ["Cmd+Option+click", { metaKey: true, altKey: true }],
-  ])("does not open the link on %s", (_label, mods) => {
-    const open = vi.fn();
-    linkHandlerOpeningWith(open).activate(click(mods), URL_A, range);
-    expect(open).not.toHaveBeenCalled();
+    ["Shift+click", { shiftKey: true }],
+  ])("neither opens nor copies the link on %s", (_label, mods) => {
+    const h = handler();
+    h.handler.activate(click(mods), URL_A, range);
+    expect(h.open).not.toHaveBeenCalled();
+    expect(h.copy).not.toHaveBeenCalled();
+  });
+});
+
+describe("isCmdClick", () => {
+  it("is true only for Cmd with no other modifier", () => {
+    expect(isCmdClick(click({ metaKey: true }))).toBe(true);
+    expect(isCmdClick(click({ metaKey: true, shiftKey: true }))).toBe(false);
+    expect(isCmdClick(click({}))).toBe(false);
   });
 });
 

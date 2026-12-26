@@ -54,7 +54,7 @@ export interface TerminalViewSession {
  * - Selection uses ordinary drag without modifiers (mouseEventsRequireAlt; even during
  *   mouse tracking, native selection kicks in when Alt is not held) + auto-copy on selection.
  *   Alt-drag performs TUI mouse operations. Right-click selects a word and opens a copy/share menu
- *   for the selection.
+ *   for the selection. Cmd+click copies inline code whole; Cmd+Shift+click copies where a link points.
  * - The session's lifetime is managed by the caller (on unmount, only xterm is disposed).
  *
  * The xterm lifecycle lives in useXtermTerminal, the in-session find in useTerminalFind, and the
@@ -74,6 +74,7 @@ export function TerminalView({
   onSlowLoad,
   active = true,
   historyApi,
+  onTextCopied,
 }: {
   session: TerminalViewSession;
   /**
@@ -121,6 +122,8 @@ export function TerminalView({
    * is any (omitted: none is).
    */
   historyApi?: Pick<CockpitTerminalsApi, "history">;
+  /** Cmd+click put inline code on the clipboard, or Cmd+Shift+click where a link points. */
+  onTextCopied?(): void;
 }) {
   const { t } = useTranslation();
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -250,6 +253,7 @@ export function TerminalView({
     pastScreen: pastScreen.wiring,
     active,
     onScrollPastTop: liveTerminalShown ? lookForOlder : undefined,
+    onTextCopied,
   });
 
   return (

@@ -77,6 +77,9 @@ const { MockTerminal } = vi.hoisted(() => {
             getCell: (x: number) => ({
               getChars: () => text[x] ?? "",
               getWidth: () => 1,
+              isFgDefault: () => true,
+              isBgDefault: () => true,
+              getFgColorMode: () => 0,
               isFgRGB: () => false,
               isFgPalette: () => false,
               getFgColor: () => 0,

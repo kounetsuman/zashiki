@@ -3,7 +3,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import type { WebglAddon } from "@xterm/addon-webgl";
-import { Terminal } from "@xterm/xterm";
+import { type ILink, Terminal } from "@xterm/xterm";
 import {
   type RefObject,
   useCallback,
@@ -31,6 +31,7 @@ import {
 } from "../lib/ime-leftover.js";
 import { OutputStallWatch } from "../lib/output-stall.js";
 import { wheelsPastTop } from "../lib/past-screen.js";
+import { codeSpanLinksOn } from "../lib/terminal-code-span.js";
 import {
   isValidSize,
   shouldSendResize,
@@ -40,7 +41,7 @@ import { unparsedWrites } from "../lib/terminal-flush.js";
 import { joinedSelectionOf } from "../lib/terminal-hard-wrap.js";
 import {
   copyTextOfSelection,
-  linkHandlerOpeningWith,
+  terminalLinkHandler,
   trackLinkTargets,
 } from "../lib/terminal-links.js";
 import {
@@ -110,6 +111,8 @@ export interface XtermTerminalDeps {
   active: boolean;
   /** The wheel turned up with the whole history already in view: the reader wants what came before it. */
   onScrollPastTop?(): void;
+  /** A click put text on the clipboard: inline code, or where a link points. */
+  onTextCopied?(): void;
 }
 
 /**
@@ -139,6 +142,7 @@ export function useXtermTerminal({
   pastScreen,
   active,
   onScrollPastTop,
+  onTextCopied,
 }: XtermTerminalDeps): {
   /** The selection as a copy writes it (a URL wrapped across rows comes out whole); empty when none. */
   selectionToCopy(): string;
@@ -148,6 +152,8 @@ export function useXtermTerminal({
   const reassertSizeRef = useRef<() => void>(() => undefined);
   const activateRef = useRef<() => void>(() => undefined);
   const onScrollPastTopRef = useRef(onScrollPastTop);
+  const onTextCopiedRef = useRef(onTextCopied);
+  onTextCopiedRef.current = onTextCopied;
   onScrollPastTopRef.current = onScrollPastTop;
   const selectionToCopyRef = useRef<() => string>(() => "");
   const fontSizeRef = useRef(fontSize);
@@ -197,9 +203,36 @@ export function useXtermTerminal({
 
     const term = new Terminal(buildTerminalOptions(fontSizeRef.current));
     termRef.current = term;
-    term.options.linkHandler = linkHandlerOpeningWith(
+    const copyClicked = (text: string): void => {
+      // A Shift+click extends the selection, whose own copy would then overwrite this one.
+      term.clearSelection();
+      void navigator.clipboard?.writeText(text).then(
+        () => onTextCopiedRef.current?.(),
+        () => undefined,
+      );
+    };
+    term.options.linkHandler = terminalLinkHandler(
       (uri) => void openInBrowser(uri),
+      copyClicked,
     );
+    let cmdHeld = false;
+    // xterm applies a link's decorations only while it is the one under the pointer.
+    let hoveredCodeLink: ILink | null = null;
+    const showIfCmd = (link: ILink): void => {
+      if (!link.decorations) return;
+      link.decorations.underline = cmdHeld;
+      link.decorations.pointerCursor = cmdHeld;
+    };
+    const setCmdHeld = (held: boolean): void => {
+      if (held === cmdHeld) return;
+      cmdHeld = held;
+      if (hoveredCodeLink !== null) showIfCmd(hoveredCodeLink);
+    };
+    const trackCmd = (e: KeyboardEvent): void => setCmdHeld(e.metaKey);
+    const releaseCmd = (): void => setCmdHeld(false);
+    window.addEventListener("keydown", trackCmd, true);
+    window.addEventListener("keyup", trackCmd, true);
+    window.addEventListener("blur", releaseCmd);
     const linkTargets = trackLinkTargets(term);
     const selectionToCopy = (): string =>
       copyTextOfSelection(term, linkTargets);
@@ -286,6 +319,22 @@ export function useXtermTerminal({
 
     if (rendererRef.current === "webgl") enableWebgl(term);
     const detachPastePreview = pastePreview.attach(term);
+    // Registered after the paste preview's, so a colored paste placeholder keeps its preview.
+    const codeSpanLinks = term.registerLinkProvider({
+      provideLinks: (y, callback) => {
+        const links = codeSpanLinksOn(term, y, copyClicked, cmdHeld);
+        for (const link of links) {
+          link.hover = () => {
+            hoveredCodeLink = link;
+            showIfCmd(link);
+          };
+          link.leave = () => {
+            if (hoveredCodeLink === link) hoveredCodeLink = null;
+          };
+        }
+        callback(links.length > 0 ? links : undefined);
+      },
+    });
     const detachPastScreen = pastScreen.attach(term, () => {
       restoreRef.current = null;
       if (replaysInFlight.current > 0) followLatest = true;
@@ -721,6 +770,10 @@ export function useXtermTerminal({
       textareaEmptier?.detach();
       for (const d of disposables) d.dispose();
       el.removeEventListener("copy", copyWrappedLink, true);
+      window.removeEventListener("keydown", trackCmd, true);
+      window.removeEventListener("keyup", trackCmd, true);
+      window.removeEventListener("blur", releaseCmd);
+      codeSpanLinks.dispose();
       linkTargets.dispose();
       writeOutput.dispose();
       term.dispose();
