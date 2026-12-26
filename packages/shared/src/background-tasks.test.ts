@@ -14,6 +14,7 @@ const NOW = 1_800_000_000_000;
 function running(over: Partial<BackgroundTaskFacts> = {}): BackgroundTaskFacts {
   return {
     command: "pnpm test",
+    kind: "shell",
     phase: "running",
     startedAt: NOW - 3 * MIN,
     outputModifiedAt: NOW - 2_000,
@@ -51,6 +52,33 @@ describe("backgroundTaskStatus", () => {
     expect(status).toEqual({
       kind: "stalled",
       reasons: [{ kind: "quiet", limitMin: 5, quietMs: 5 * MIN + 1 }],
+    });
+  });
+
+  it("an MCP task, which writes no output, stalls only on its age", () => {
+    const mcp = running({
+      kind: "mcp",
+      command: "browser/evaluate",
+      outputModifiedAt: undefined,
+      lastLine: undefined,
+      lastLineRepeats: 0,
+    });
+    expect(
+      backgroundTaskStatus(
+        { ...mcp, startedAt: NOW - 6 * MIN },
+        NOW,
+        DEFAULT_STALL_RULES,
+      ),
+    ).toEqual({ kind: "running" });
+    expect(
+      backgroundTaskStatus(
+        { ...mcp, startedAt: NOW - 21 * MIN },
+        NOW,
+        DEFAULT_STALL_RULES,
+      ),
+    ).toEqual({
+      kind: "stalled",
+      reasons: [{ kind: "launch_age", limitMin: 20, ageMs: 21 * MIN }],
     });
   });
 

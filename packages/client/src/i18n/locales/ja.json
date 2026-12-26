@@ -204,6 +204,7 @@
     "shellCountTitle": "常駐バックグラウンドシェル数",
     "shellStalledTitle": "常駐バックグラウンドシェル数（止まっていそうなものがある）",
     "monitorCountTitle": "実行中のモニター数",
+    "mcpTaskCountTitle": "バックグラウンドで動いているMCPツールの呼び出し数",
     "vitestCountTitle": "このセッションで実行中の vitest プロセス数",
     "closeRow": "{{name}} を閉じる",
     "closeRowConfirm": "{{name}} を閉じる（確定）",
@@ -884,6 +885,7 @@
       "disconnected": "切断"
     },
     "outputAgo": "出力 {{ago}} 前",
+    "mcpTool": "MCP · {{tool}}",
     "noOutput": "出力はまだありません",
     "endedAgo": "{{ago}} 前に終了",
     "noNotice": "終了（完了通知なし）",

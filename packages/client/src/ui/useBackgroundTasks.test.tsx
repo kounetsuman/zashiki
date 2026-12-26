@@ -17,6 +17,7 @@ const task = (taskId: string): BackgroundTask => ({
   cwd: "/w/r",
   sid: "s1",
   taskId,
+  kind: "shell",
   description: "",
   command: "c",
   phase: "running",

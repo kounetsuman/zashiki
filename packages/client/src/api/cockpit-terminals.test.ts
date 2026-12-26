@@ -320,6 +320,7 @@ describe("createCockpitTerminalsApi.backgroundTasks", () => {
       cwd: "/w/r",
       sid: "s1",
       taskId: "b1",
+      kind: "shell",
       description: "Run CI",
       command: "make ci",
       phase: "running",

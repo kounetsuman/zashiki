@@ -407,6 +407,11 @@ pub struct CockpitTerminalInfo {
     /// primary state (meaningful in any state). Absent when zero or unfetched (older servers).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub monitors_running: Option<u32>,
+    /// Number of MCP tool calls Claude Code moved to the background, read from its footer pill
+    /// (they start no process of their own). Orthogonal to the primary state. Absent when zero or
+    /// unfetched (older servers).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mcp_tasks_running: Option<u32>,
     /// Number of running vitest processes in this session's process subtree — the sustained signal for
     /// which worktree's tests are eating the CPU. Orthogonal to the primary state (meaningful in any
     /// state). Absent when zero or unfetched (older servers).
@@ -1054,6 +1059,15 @@ pub enum BackgroundTaskPhase {
     Disconnected,
 }
 
+/// What a background task runs: a Bash command, or an MCP tool call Claude Code moved to the
+/// background (no process or output file of its own).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BackgroundTaskKind {
+    Shell,
+    Mcp,
+}
+
 /// One background Bash task of a Claude Session in a Cockpit Terminal. Times are epoch ms; ages are
 /// left to the client so the response does not change every second.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -1067,7 +1081,9 @@ pub struct BackgroundTask {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     pub task_id: String,
+    pub kind: BackgroundTaskKind,
     pub description: String,
+    /// The Bash command, or the MCP tool's `server/tool` name.
     pub command: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub started_at: Option<u64>,
@@ -1556,6 +1572,7 @@ mod tests {
                 running_subagents: None,
                 shells_running: None,
                 monitors_running: None,
+                mcp_tasks_running: None,
                 vitest_running: None,
                 limited: false,
                 menu_open: false,
@@ -1699,6 +1716,7 @@ mod tests {
                 running_subagents: Some(3),
                 shells_running: None,
                 monitors_running: None,
+                mcp_tasks_running: None,
                 vitest_running: None,
                 limited: false,
                 menu_open: false,
@@ -1786,6 +1804,7 @@ mod tests {
             running_subagents: None,
             shells_running: None,
             monitors_running: None,
+            mcp_tasks_running: None,
             vitest_running: None,
             limited: false,
             menu_open: false,
@@ -1816,6 +1835,7 @@ mod tests {
             running_subagents: None,
             shells_running: Some(2),
             monitors_running: None,
+            mcp_tasks_running: None,
             vitest_running: None,
             limited: false,
             menu_open: false,
@@ -1840,6 +1860,14 @@ mod tests {
     }
 
     #[test]
+    fn session_info_round_trips_mcp_tasks_running() {
+        let json = r#"{"cockpitTerminalId":"@1","name":"repo","org":"o","repo":"repo","state":"idle","title":null,"active":false,"mcpTasksRunning":2}"#;
+        let info: CockpitTerminalInfo = serde_json::from_str(json).unwrap();
+        assert_eq!(info.mcp_tasks_running, Some(2));
+        assert!(serde_json::to_string(&info).unwrap().contains(r#""mcpTasksRunning":2"#));
+    }
+
+    #[test]
     fn session_info_serializes_vitest_running_when_present() {
         let info = CockpitTerminalInfo {
             cockpit_terminal_id: "@1".into(),
@@ -1854,6 +1882,7 @@ mod tests {
             running_subagents: None,
             shells_running: None,
             monitors_running: None,
+            mcp_tasks_running: None,
             vitest_running: Some(4),
             limited: false,
             menu_open: false,
@@ -1885,6 +1914,7 @@ mod tests {
             running_subagents: None,
             shells_running: None,
             monitors_running: None,
+            mcp_tasks_running: None,
             vitest_running: None,
             limited: false,
             menu_open: false,
@@ -1916,6 +1946,7 @@ mod tests {
             running_subagents: None,
             shells_running: None,
             monitors_running: None,
+            mcp_tasks_running: None,
             vitest_running: None,
             limited: false,
             menu_open: false,
@@ -1970,6 +2001,7 @@ mod tests {
             running_subagents: None,
             shells_running: None,
             monitors_running: None,
+            mcp_tasks_running: None,
             vitest_running: None,
             limited: false,
             menu_open: false,
@@ -2033,6 +2065,7 @@ mod tests {
             running_subagents: None,
             shells_running: None,
             monitors_running: None,
+            mcp_tasks_running: None,
             vitest_running: None,
             limited: false,
             menu_open: false,

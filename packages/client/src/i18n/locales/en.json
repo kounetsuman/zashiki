@@ -204,6 +204,7 @@
     "shellCountTitle": "Resident background shells",
     "shellStalledTitle": "Resident background shells — one looks stalled",
     "monitorCountTitle": "Running monitors",
+    "mcpTaskCountTitle": "MCP tool calls running in the background",
     "vitestCountTitle": "Running vitest processes in this session",
     "closeRow": "Close {{name}}",
     "closeRowConfirm": "Close {{name}} (confirm)",
@@ -884,6 +885,7 @@
       "disconnected": "Disconnected"
     },
     "outputAgo": "output {{ago}} ago",
+    "mcpTool": "MCP · {{tool}}",
     "noOutput": "no output yet",
     "endedAgo": "ended {{ago}} ago",
     "noNotice": "ended, no completion notice",

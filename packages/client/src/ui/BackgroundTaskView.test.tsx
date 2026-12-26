@@ -34,6 +34,7 @@ function task(over: Partial<BackgroundTask>): BackgroundTask {
     cwd: "/w/api",
     sid: "s1",
     taskId: "b",
+    kind: "shell",
     description: "Run CI",
     command: "make ci",
     startedAt: NOW - MIN,
@@ -149,6 +150,27 @@ describe("BackgroundTaskView", () => {
     expect(row.textContent).toContain("acme / api · CI を直す · 出力 31m 前");
     expect(row.textContent).toContain(
       "起動 34m (>20m) · 無出力 31m (>5m) · 末尾の同じ行が 42 回続く: 完了を待機します",
+    );
+  });
+
+  it("shows a running MCP task by its tool name, without a shell prompt or an output line", () => {
+    renderView([
+      task({
+        taskId: "mcp1",
+        kind: "mcp",
+        description: "",
+        command: "browser/evaluate",
+        startedAt: NOW - 8 * MIN,
+        outputModifiedAt: undefined,
+      }),
+    ]);
+    const row = rowOf("mcp1");
+    expect(row.className).toContain("background-task-running");
+    expect(row.textContent).toContain("MCP · browser/evaluate");
+    expect(row.textContent).not.toContain("$ ");
+    expect(row.textContent).not.toContain("出力");
+    expect(row.querySelector(".background-task-meta")?.textContent).toBe(
+      "acme / api",
     );
   });
 

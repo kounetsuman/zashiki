@@ -26,6 +26,7 @@ function task(over: Partial<BackgroundTask>): BackgroundTask {
     cwd: "/w/r",
     sid: "s1",
     taskId: "b",
+    kind: "shell",
     description: "d",
     command: "c",
     startedAt: NOW - MIN,

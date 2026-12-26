@@ -30,6 +30,7 @@ const API_ERROR_ICON = "cloud_off";
 export const BG_AGENT_GLYPH = "robot_2";
 const SHELL_GLYPH = "terminal";
 const MONITOR_GLYPH = "monitor_heart";
+const MCP_TASK_GLYPH = "extension";
 const VITEST_GLYPH = "science";
 
 // Reaching the usage limit overlays this top-right badge on the state glyph. Orthogonal to the state.
@@ -125,7 +126,7 @@ function LimitBadge({ title }: { title?: string }) {
   );
 }
 
-type ChipVariant = "agent" | "shell" | "monitor" | "vitest";
+type ChipVariant = "agent" | "shell" | "monitor" | "mcp" | "vitest";
 
 function ActivityChip({
   variant,
@@ -153,7 +154,7 @@ function ActivityChip({
   );
 }
 
-/** Concurrent background activity as chips: agent follows runningSubagents, shell follows shellsRunning, monitor follows monitorsRunning, vitest follows vitestRunning; all are orthogonal attributes, so a session that also reads as running does not hide any. */
+/** Concurrent background activity as chips: agent follows runningSubagents, shell follows shellsRunning, monitor follows monitorsRunning, mcp follows mcpTasksRunning, vitest follows vitestRunning; all are orthogonal attributes, so a session that also reads as running does not hide any. */
 export function ActivityChips({
   session,
   shellStalled = false,
@@ -166,6 +167,7 @@ export function ActivityChips({
   const showAgent = agentCount > 0;
   const shellCount = session.shellsRunning ?? 0;
   const monitorCount = session.monitorsRunning ?? 0;
+  const mcpTaskCount = session.mcpTasksRunning ?? 0;
   const vitestCount = session.vitestRunning ?? 0;
   return (
     <>
@@ -199,6 +201,15 @@ export function ActivityChips({
           title={t("sessionList.monitorCountTitle")}
         >
           {monitorCount}
+        </ActivityChip>
+      )}
+      {mcpTaskCount > 0 && (
+        <ActivityChip
+          variant="mcp"
+          glyph={MCP_TASK_GLYPH}
+          title={t("sessionList.mcpTaskCountTitle")}
+        >
+          {mcpTaskCount}
         </ActivityChip>
       )}
       {vitestCount > 0 && (
@@ -248,6 +259,7 @@ export const NAMED_ICONS: Readonly<Record<string, NamedIconDef>> = {
     stalled: true,
   },
   monitor: { kind: "chip", variant: "monitor", glyph: MONITOR_GLYPH },
+  mcp: { kind: "chip", variant: "mcp", glyph: MCP_TASK_GLYPH },
   vitest: { kind: "chip", variant: "vitest", glyph: VITEST_GLYPH },
 };
 

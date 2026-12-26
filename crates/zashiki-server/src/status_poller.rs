@@ -12,7 +12,7 @@ use zashiki_core::process_tree::{
 use zashiki_core::repos::org_of_cwd;
 use zashiki_core::session_state::{
     apply_jsonl_fallback, apply_loop_pending, apply_startup_grace, count_running_subagents,
-    detect_state, fleet_view_counts, has_api_error, has_bg_agent, hook_event_fresh_within_sec,
+    detect_state, fleet_view_counts, footer_pills, has_api_error, has_bg_agent, hook_event_fresh_within_sec,
     is_limit_reached,
     is_menu_open, open_tasks_remaining, resolve_state, skill_agents_running, startup_grace_polls,
     all_subagents_stopped, stopped_since_last_write, subagent_fresh_within_sec, CockpitTerminalState, DetectStateOptions,
@@ -141,6 +141,8 @@ pub struct StatusPoller {
     prev_bg_present: HashMap<String, bool>,
     /// The previous on-screen open-task fact of windows whose decision was skipped due to pane_in_mode (carried over for the same reason as prev_limited, so watching does not flicker off during copy-mode).
     prev_open_tasks: HashMap<String, bool>,
+    /// The previous footer MCP task count of windows whose decision was skipped due to pane_in_mode (carried over for the same reason as prev_limited).
+    prev_mcp_tasks: HashMap<String, usize>,
     /// The consecutive no_claude poll count per window (material for the startup grace decision). Reset to 0 on anything other than no_claude.
     no_claude_streak: HashMap<String, u32>,
     /// Terminals whose process was replaced during the last evaluate. Whatever work the old one had
@@ -254,6 +256,7 @@ impl StatusPoller {
         self.prev_api_error.retain(|id, _| live.contains(id.as_str()));
         self.prev_bg_present.retain(|id, _| live.contains(id.as_str()));
         self.prev_open_tasks.retain(|id, _| live.contains(id.as_str()));
+        self.prev_mcp_tasks.retain(|id, _| live.contains(id.as_str()));
         self.no_claude_streak
             .retain(|id, _| live.contains(id.as_str()));
         self.last_pid.retain(|id, _| live.contains(id.as_str()));
@@ -334,6 +337,7 @@ impl StatusPoller {
         let mut fleet_view_working: Option<usize> = None;
         let mut bg_agent_scraped = false;
         let mut open_tasks_on_screen = false;
+        let mut mcp_tasks = 0;
         let (mut state, mut limited, mut menu_open, mut api_error) = if in_mode {
             (
                 self.prev_states
@@ -363,7 +367,10 @@ impl StatusPoller {
                     bg_agent_marker: config.bg_agent_marker.as_deref(),
                 },
             );
-            skill_agents = skill_agents_running(&capture);
+            // Claude Code's last frame stays on screen after it quits; its pills describe nothing running.
+            let pills = if sid.is_some() { footer_pills(&capture) } else { Default::default() };
+            skill_agents = skill_agents_running(&capture).or((pills.agents > 0).then_some(pills.agents));
+            mcp_tasks = pills.mcp_tasks;
             fleet_view_working = fleet_view_counts(&capture).map(|f| f.working);
             bg_agent_scraped =
                 has_bg_agent(&capture, resolve_bg_agent_marker(config)) || skill_agents.is_some();
@@ -387,6 +394,11 @@ impl StatusPoller {
                 .get(&win.cockpit_terminal_id)
                 .copied()
                 .unwrap_or(false);
+            mcp_tasks = self
+                .prev_mcp_tasks
+                .get(&win.cockpit_terminal_id)
+                .copied()
+                .unwrap_or(0);
         }
 
         let mut slices: Option<Slices> = None;
@@ -477,6 +489,7 @@ impl StatusPoller {
             fleet_view_working = None;
             bg_agent_scraped = false;
             open_tasks_on_screen = false;
+            mcp_tasks = 0;
             limited = false;
             menu_open = false;
             api_error = false;
@@ -643,6 +656,8 @@ impl StatusPoller {
             .insert(win.cockpit_terminal_id.clone(), bg_agent_scraped);
         self.prev_open_tasks
             .insert(win.cockpit_terminal_id.clone(), open_tasks_on_screen);
+        self.prev_mcp_tasks
+            .insert(win.cockpit_terminal_id.clone(), mcp_tasks);
         Some(CockpitTerminalInfo {
             cockpit_terminal_id: win.cockpit_terminal_id.clone(),
             name: win.name.clone(),
@@ -656,6 +671,7 @@ impl StatusPoller {
             running_subagents: Some(running_subagents as u32),
             shells_running,
             monitors_running,
+            mcp_tasks_running: (mcp_tasks > 0).then_some(mcp_tasks as u32),
             vitest_running,
             limited,
             menu_open,
@@ -1393,6 +1409,60 @@ mod tests {
         };
         let (snap3, _) = poller.evaluate(&ports3, &config()).await;
         assert!(!snap3.sessions[0].api_error);
+    }
+
+    /// The footer pills count background MCP tasks and agents; the counts carry over while the pane
+    /// is in copy-mode and drop once the terminal has exited.
+    #[tokio::test]
+    async fn footer_pills_set_mcp_tasks_and_agents_and_carry_over_pane_in_mode() {
+        let cap = "⏺ 待機します。\n───\n❯ \n───\n  ⏵⏵ auto mode on · 2 MCP tasks · 1 agent · ↓ to manage".to_string();
+        let mut win = window("@1", "work", vec![pane("%1", 100, 0, "/repos/charlie/app")]);
+        let ports1 = FakePorts {
+            windows: vec![win.clone()],
+            ps: ps_with_claude(100),
+            captures: HashMap::from([("%1".to_string(), cap.clone())]),
+            ..Default::default()
+        };
+        let mut poller = StatusPoller::new();
+        let (snap1, _) = poller.evaluate(&ports1, &config()).await;
+        assert_eq!(snap1.sessions[0].mcp_tasks_running, Some(2));
+        assert_eq!(snap1.sessions[0].running_subagents, Some(1));
+
+        win.panes[0].in_mode = true;
+        let ports2 = FakePorts {
+            windows: vec![win.clone()],
+            ps: ps_with_claude(100),
+            captures: HashMap::new(),
+            ..Default::default()
+        };
+        let (snap2, _) = poller.evaluate(&ports2, &config()).await;
+        assert_eq!(snap2.sessions[0].mcp_tasks_running, Some(2));
+
+        win.panes[0].in_mode = false;
+        win.exited = true;
+        let ports3 = FakePorts {
+            windows: vec![win],
+            ps: ps_with_claude(100),
+            captures: HashMap::from([("%1".to_string(), cap)]),
+            ..Default::default()
+        };
+        let (snap3, _) = poller.evaluate(&ports3, &config()).await;
+        assert_eq!(snap3.sessions[0].mcp_tasks_running, None);
+    }
+
+    /// Claude Code's last frame, left above the shell prompt after it quits, reports nothing running.
+    #[tokio::test]
+    async fn footer_pills_left_on_screen_after_claude_quits_count_nothing() {
+        let cap = "───\n❯ \n───\n  ⏵⏵ auto mode on · 1 MCP task · 2 agents · ↓ to manage\n$ ".to_string();
+        let ports = FakePorts {
+            windows: vec![window("@1", "work", vec![pane("%1", 100, 0, "/repos/charlie/app")])],
+            captures: HashMap::from([("%1".to_string(), cap)]),
+            ..Default::default()
+        };
+        let mut poller = StatusPoller::new();
+        let (snap, _) = poller.evaluate(&ports, &config()).await;
+        assert_eq!(snap.sessions[0].mcp_tasks_running, None);
+        assert_eq!(snap.sessions[0].running_subagents, Some(0));
     }
 
     /// A window with claude absent is starting while within the startup grace and settles to no_claude once the grace is exceeded.
@@ -2429,6 +2499,7 @@ mod tests {
             running_subagents: subagents,
             shells_running: shells,
             monitors_running: None,
+            mcp_tasks_running: None,
             vitest_running: None,
             limited: false,
             menu_open: false,

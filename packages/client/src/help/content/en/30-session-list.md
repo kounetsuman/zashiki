@@ -37,6 +37,7 @@ Next to the status icon, a mark and a count show what else is running at the sam
 | :icon:shell: | Shells | The number of shells running in the background. |
 | :icon:shell_stalled: | Stalled shell | The shell mark turns yellow when a shell looks stalled. |
 | :icon:monitor: | Monitor | The number of Monitors running. |
+| :icon:mcp: | MCP task | The number of MCP tool calls Claude Code moved to the background because they ran long. |
 | :icon:vitest: | vitest | The number of vitest runs. |
 
 Each row shows the status icon and a summary title of the conversation. The org name isn't repeated on the row, since it's clear from the collapsible heading.

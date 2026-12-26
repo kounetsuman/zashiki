@@ -37,6 +37,7 @@
 | :icon:shell: | シェル | バックグラウンドで動いているシェルの数です。 |
 | :icon:shell_stalled: | 止まっていそうなシェル | 止まっていそうなシェルがあると、シェルの印が黄色になります。 |
 | :icon:monitor: | Monitor | 動いているMonitorの数です。 |
+| :icon:mcp: | MCPタスク | 時間がかかってClaude Codeがバックグラウンドに回したMCPツールの呼び出しの数です。 |
 | :icon:vitest: | vitest | 動いているvitestの数です。 |
 
 行には状態アイコンと会話の要約タイトルが出ます。org 名は折り畳み見出しで分かるので行には重ねて出しません。

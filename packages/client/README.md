@@ -17,7 +17,7 @@ Main Area
 └ Cockpit View — shows a Cockpit Terminal | a Viewer (one per Cockpit Tab)
      └ Cockpit Terminal — the durable unit; a Claude Session (sid) runs inside it
           ├ CockpitTerminalState — waiting_input / running / running_bg_agent / idle / watching / no_claude / exited / starting / unknown
-          ├ Background Activity — runningSubagents / shellsRunning / monitorsRunning / vitestRunning / limited (orthogonal flags)
+          ├ Background Activity — runningSubagents / shellsRunning / monitorsRunning / mcpTasksRunning / vitestRunning / limited (orthogonal flags)
           ├ menuOpen — orthogonal flag; a Claude Code menu/overlay overrides the state glyph with a gear
           ├ apiError — orthogonal flag; a turn that ended on an API error overrides an idle state glyph
           ├ History View — read-only, laid over the terminal by the button at its top: the earlier conversation of its Claude Session from the transcript, down to where the terminal takes over (`src/lib/conversation-window.test.ts`, `src/lib/conversation-seam.test.ts`)

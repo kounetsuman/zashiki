@@ -733,7 +733,7 @@ textarea {
     0 0 2px var(--ui-app-bg);
 }
 
-/* 併走アクティビティのチップ: agent / shell / monitor / vitest を状態グリフの隣に添える。 */
+/* 併走アクティビティのチップ: agent / shell / monitor / mcp / vitest を状態グリフの隣に添える。 */
 .session-activity {
   display: inline-flex;
   align-items: center;

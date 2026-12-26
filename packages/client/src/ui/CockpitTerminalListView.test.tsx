@@ -479,6 +479,25 @@ describe("CockpitTerminalListView: session rows", () => {
     expect(chip?.textContent).toContain("2");
   });
 
+  it("shows an MCP task chip with the count in any state, and none at 0/undefined", () => {
+    renderView({
+      cockpitTerminals: [
+        {
+          ...cockpitTerminals[0],
+          state: "idle",
+          mcpTasksRunning: 3,
+        } as CockpitTerminalInfo,
+        { ...cockpitTerminals[1], mcpTasksRunning: 0 } as CockpitTerminalInfo,
+      ],
+    });
+    const chips = screen.getAllByText("extension");
+    expect(chips).toHaveLength(1);
+    expect(chips[0]?.parentElement?.className).toContain(
+      "session-activity-mcp",
+    );
+    expect(chips[0]?.parentElement?.textContent).toContain("3");
+  });
+
   it("shows no monitor chip when monitorsRunning is 0/undefined", () => {
     renderView({
       cockpitTerminals: [

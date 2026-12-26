@@ -552,6 +552,53 @@ fn take_segment_label(chars: &[char], start: usize) -> Option<usize> {
     (i > start).then_some(i)
 }
 
+/// The background work Claude Code counts in the pills of its footer, below the input box
+/// (`⏵⏵ auto mode on · 1 MCP task · 2 agents · ↓ to manage`, or `· ← 1 agent` in older builds).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct FooterPills {
+    pub agents: usize,
+    pub mcp_tasks: usize,
+}
+
+/// Reads the footer pills from the lines below the input box's bottom border, so a pill quoted in
+/// the conversation above the input box does not count. No border on screen reads as no pills.
+pub fn footer_pills(capture: &str) -> FooterPills {
+    let lines: Vec<&str> = capture.split('\n').collect();
+    let Some(border) = lines.iter().rposition(|l| is_input_box_border(l)) else {
+        return FooterPills::default();
+    };
+    let mut pills = FooterPills::default();
+    for line in &lines[border + 1..] {
+        for segment in line.split(" · ") {
+            let label = js_trim_start(segment)
+                .trim_start_matches(['←', '↓'])
+                .trim_matches(is_js_whitespace);
+            if let Some(n) = pill_count(label, "agent", "agents") {
+                pills.agents += n;
+            } else if let Some(n) = pill_count(label, "MCP task", "MCP tasks") {
+                pills.mcp_tasks += n;
+            }
+        }
+    }
+    pills
+}
+
+fn is_input_box_border(line: &str) -> bool {
+    js_trim_start(line).starts_with(['─', '╰'])
+}
+
+/// The count of a whole pill `<n> <singular|plural>`.
+fn pill_count(label: &str, singular: &str, plural: &str) -> Option<usize> {
+    let (count, noun) = label.split_once(' ')?;
+    if count.is_empty() || !count.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    if noun != singular && noun != plural {
+        return None;
+    }
+    count.parse().ok()
+}
+
 /// Whether the line contains a spot where `❯` is followed (optionally with whitespace) by `[0-9]+.` (`/❯\s*[0-9]+\./`).
 fn has_cursor_number(line: &str) -> bool {
     let chars: Vec<char> = line.chars().collect();
@@ -637,7 +684,7 @@ fn resolve<'a>(marker: Option<&'a str>, default: &'a str) -> &'a str {
 }
 
 /// Capture-primary detection that treats the conversation pane's actual screen as authoritative
-/// (priority: wizard > running (spinner, or the footer interrupt hint while claude is in the pane) > bg (panel or skill agent-tray) > no_claude > fleet-view header > watching > idle).
+/// (priority: wizard > running (spinner, or the footer interrupt hint while claude is in the pane) > bg (panel, skill agent-tray, or footer agent pill) > no_claude > fleet-view header > watching > idle).
 /// Ordering the fleet-view check after the no_claude return keeps a header left in shell scrollback
 /// after claude exits from reading as busy. `Idle` means "no hint on screen", and the caller chains
 /// it into the jsonl fallback via `fallback_state`.
@@ -654,6 +701,7 @@ pub fn detect_state(capture: &str, opts: &DetectStateOptions) -> CockpitTerminal
         capture,
         resolve(opts.bg_agent_marker, DEFAULT_BG_AGENT_MARKER),
     ) || skill_agents_running(capture).is_some()
+        || (opts.has_claude && footer_pills(capture).agents > 0)
     {
         return CockpitTerminalState::RunningBgAgent;
     }
@@ -1096,6 +1144,38 @@ mod tests {
             detect_state(CAP_BG_SHORT, &claude()),
             CockpitTerminalState::RunningBgAgent
         );
+    }
+
+    const CAP_FOOTER_PILLS: &str = "⏺ 待機します。\n\n───\n❯\n───\n  ⏵⏵ auto mode on · 1 MCP task · 2 agents · ↓ to manage";
+    const CAP_FOOTER_MCP_ONLY: &str = "⏺ 待機します。\n\n───\n❯\n───\n  ⏵⏵ auto mode on · 3 MCP tasks · ↓ to manage";
+
+    #[test]
+    fn footer_pills_count_agents_and_mcp_tasks() {
+        assert_eq!(footer_pills(CAP_FOOTER_PILLS), FooterPills { agents: 2, mcp_tasks: 1 });
+        assert_eq!(footer_pills(CAP_FOOTER_MCP_ONLY), FooterPills { agents: 0, mcp_tasks: 3 });
+        // Older builds point at the agents with an arrow.
+        assert_eq!(
+            footer_pills("───\n❯\n───\n  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt · ← 1 agent").agents,
+            1
+        );
+        assert_eq!(footer_pills("╰───╯\n  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"), FooterPills::default());
+    }
+
+    #[test]
+    fn footer_pills_ignore_pills_quoted_above_the_input_box() {
+        let quoted = "⏺ the footer said · 1 MCP task · 1 agent · here\n───\n❯\n───\n  ⏵⏵ auto mode on";
+        assert_eq!(footer_pills(quoted), FooterPills::default());
+        assert_eq!(footer_pills("· 1 MCP task · 1 agent ·"), FooterPills::default());
+        // A pill is a whole segment: prose around the count does not match.
+        assert_eq!(footer_pills("───\n  · about 1 agent · 2 MCP tasks left"), FooterPills::default());
+    }
+
+    #[test]
+    fn footer_agent_pill_is_running_bg_agent() {
+        assert_eq!(detect_state(CAP_FOOTER_PILLS, &claude()), CockpitTerminalState::RunningBgAgent);
+        assert_eq!(detect_state(CAP_FOOTER_MCP_ONLY, &claude()), CockpitTerminalState::Idle);
+        let gone = DetectStateOptions { has_claude: false, run_marker: None, bg_agent_marker: None };
+        assert_eq!(detect_state(CAP_FOOTER_PILLS, &gone), CockpitTerminalState::NoClaude);
     }
 
     #[test]
