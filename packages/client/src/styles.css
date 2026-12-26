@@ -191,6 +191,7 @@ textarea {
   position: absolute;
   left: 0;
   right: var(--scrollbar-persistent-width);
+  z-index: 1;
   height: 24px;
   pointer-events: none;
   opacity: 0;
