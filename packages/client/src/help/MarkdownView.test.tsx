@@ -52,4 +52,24 @@ describe("MarkdownView", () => {
       "Run",
     );
   });
+
+  it("plays a known clip muted and looping, with its poster and controls", () => {
+    const { container } = render(
+      <MarkdownView source=":clip:click-copy-link:" />,
+    );
+    const video = container.querySelector<HTMLVideoElement>(
+      ".help-md-clip video",
+    );
+    expect(video?.getAttribute("src")).toMatch(/click-copy-link\.mp4/);
+    expect(video?.getAttribute("poster")).toMatch(/click-copy-link\.jpg/);
+    expect(video?.muted).toBe(true);
+    expect(video?.loop).toBe(true);
+    expect(video?.controls).toBe(true);
+  });
+
+  it("leaves an unknown clip token as its text", () => {
+    const { container } = render(<MarkdownView source=":clip:nope:" />);
+    expect(container.querySelector("video")).toBeNull();
+    expect(container.textContent).toBe(":clip:nope:");
+  });
 });

@@ -297,6 +297,40 @@ describe("parseMarkdownBlocks", () => {
   });
 });
 
+describe("parseMarkdownBlocks clips", () => {
+  it("turns a line holding only :clip:<name>: into a clip block between lists", () => {
+    expect(
+      parseMarkdownBlocks(["- a", ":clip:click-copy-link:", "- b"].join("\n")),
+    ).toEqual([
+      { kind: "list", items: [[{ kind: "text", text: "a" }]] },
+      { kind: "clip", name: "click-copy-link" },
+      { kind: "list", items: [[{ kind: "text", text: "b" }]] },
+    ]);
+  });
+
+  it("leaves a clip token inside a sentence as text", () => {
+    expect(parseMarkdownBlocks("see :clip:x: here")).toEqual([
+      {
+        kind: "paragraph",
+        spans: [{ kind: "text", text: "see :clip:x: here" }],
+      },
+    ]);
+  });
+});
+
+describe("filterTopics and clips", () => {
+  it("does not match a query against a clip name", () => {
+    const topic = {
+      id: "s",
+      order: 1,
+      title: "S",
+      body: "Copy\n:clip:click-copy-link:",
+    };
+    expect(filterTopics([topic], "link")).toEqual([]);
+    expect(filterTopics([topic], "copy")).toEqual([topic]);
+  });
+});
+
 describe("parseInline icon tokens", () => {
   it("turns :icon:<name>: into an icon span between text spans", () => {
     expect(parseInline("a :icon:watching: b")).toEqual([

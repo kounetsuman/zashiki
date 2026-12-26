@@ -1,6 +1,7 @@
 import { Fragment } from "react";
 
 import { NAMED_ICONS, NamedIcon } from "../ui/SessionStateIcons.js";
+import { HELP_CLIPS } from "./help-clips.js";
 import {
   type InlineSpan,
   type MarkdownBlock,
@@ -60,6 +61,31 @@ function Inline({ spans, query }: { spans: InlineSpan[]; query: string }) {
         );
       })}
     </>
+  );
+}
+
+function prefersReducedMotion(): boolean {
+  return (
+    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false
+  );
+}
+
+function Clip({ name }: { name: string }) {
+  const clip = Object.hasOwn(HELP_CLIPS, name) ? HELP_CLIPS[name] : undefined;
+  if (!clip) return <p className="help-md-p">{`:clip:${name}:`}</p>;
+  return (
+    <div className="help-md-clip">
+      <video
+        src={clip.video}
+        poster={clip.poster}
+        muted
+        loop
+        autoPlay={!prefersReducedMotion()}
+        playsInline
+        controls
+        preload="metadata"
+      />
+    </div>
   );
 }
 
@@ -128,6 +154,8 @@ function Block({ block, query }: { block: MarkdownBlock; query: string }) {
           </code>
         </pre>
       );
+    case "clip":
+      return <Clip name={block.name} />;
   }
 }
 

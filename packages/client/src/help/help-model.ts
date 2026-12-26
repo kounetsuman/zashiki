@@ -111,6 +111,13 @@ export function groupTopics(
   return groups;
 }
 
+function withoutClipLines(body: string): string {
+  return body
+    .split("\n")
+    .filter((line) => !CLIP_LINE.test(line))
+    .join("\n");
+}
+
 /** Returns only items whose title or body contains query (case-insensitive; an empty query returns all). */
 export function filterTopics(
   topics: readonly HelpTopic[],
@@ -120,7 +127,8 @@ export function filterTopics(
   if (q === "") return [...topics];
   return topics.filter(
     (t) =>
-      t.title.toLowerCase().includes(q) || t.body.toLowerCase().includes(q),
+      t.title.toLowerCase().includes(q) ||
+      withoutClipLines(t.body).toLowerCase().includes(q),
   );
 }
 
@@ -170,7 +178,11 @@ export type MarkdownBlock =
   | { kind: "paragraph"; spans: InlineSpan[] }
   | { kind: "list"; items: InlineSpan[][] }
   | { kind: "table"; header: TableRow; rows: TableRow[] }
-  | { kind: "code"; text: string };
+  | { kind: "code"; text: string }
+  /** A line holding only `:clip:<name>:` — a looping demo clip from `site/media/`. */
+  | { kind: "clip"; name: string };
+
+const CLIP_LINE = /^\s*:clip:([a-z0-9-]+):\s*$/;
 
 const ICON_TOKEN = /:icon:([a-z_]+):/g;
 
@@ -219,7 +231,7 @@ function parseTableRow(line: string): TableRow {
 }
 
 /**
- * Turns the body into a block sequence of paragraphs, headings (#/##), list items (- ), pipe tables, and fenced code (```).
+ * Turns the body into a block sequence of paragraphs, headings (#/##), list items (- ), pipe tables, fenced code (```), and clip lines.
  * Consecutive plain lines merge into one paragraph (newlines become spaces).
  */
 export function parseMarkdownBlocks(body: string): MarkdownBlock[] {
@@ -272,6 +284,12 @@ export function parseMarkdownBlocks(body: string): MarkdownBlock[] {
       }
       i--;
       blocks.push({ kind: "table", header, rows });
+      continue;
+    }
+    const clip = line.match(CLIP_LINE);
+    if (clip) {
+      flushAll();
+      blocks.push({ kind: "clip", name: clip[1] ?? "" });
       continue;
     }
     const h = line.match(/^(#{1,2})\s+(.+?)\s*$/);
