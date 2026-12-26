@@ -217,7 +217,8 @@ textarea {
 .scrollbar-persistent {
   scrollbar-gutter: stable;
   scrollbar-width: thin;
-  scrollbar-color: var(--ui-border-strong) transparent;
+  scrollbar-color: var(--modal-border-strong, var(--ui-border-strong))
+    transparent;
 }
 
 .scrollbar-persistent::-webkit-scrollbar {
@@ -232,7 +233,7 @@ textarea {
   min-height: 24px;
   border: 3px solid transparent;
   border-radius: 6px;
-  background-color: var(--ui-border-strong);
+  background-color: var(--modal-border-strong, var(--ui-border-strong));
   background-clip: content-box;
 }
 
