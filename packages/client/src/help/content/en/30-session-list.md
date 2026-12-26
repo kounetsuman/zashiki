@@ -3,8 +3,10 @@
 Sessions are shown collapsed by org (groups derived from `repos.conf`). Click the `▼` / `▶` in a heading to expand or collapse it; `(count)` is the number of sessions in that org. You can set the color of an org heading in `repos.conf` (see "repos.conf and org colors").
 
 Double-click a row, or move focus with `↑` / `↓` and press `Enter`, to switch to that terminal (a single click only places the focus outline, to avoid accidentally triggering a heavy session). The active window is shown with a faint highlight across the whole row, and the selected one with a slightly stronger highlight.
+:clip:session-list-open:
 
 The trash button at the right end of a row appears only on the row under the pointer, the focused row, and the selected row. The first click turns it into a red "Delete" and tints the whole row red; a second click closes that session. Clicking anywhere else or pressing `Esc` cancels.
+:clip:session-list-delete:
 
 ## Status icons
 
