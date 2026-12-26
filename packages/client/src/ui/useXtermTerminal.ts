@@ -216,15 +216,17 @@ export function useXtermTerminal({
       copyClicked,
     );
     let cmdHeld = false;
-    let codeLinks: ILink[] = [];
+    // xterm applies a link's decorations only while it is the one under the pointer.
+    let hoveredCodeLink: ILink | null = null;
+    const showIfCmd = (link: ILink): void => {
+      if (!link.decorations) return;
+      link.decorations.underline = cmdHeld;
+      link.decorations.pointerCursor = cmdHeld;
+    };
     const setCmdHeld = (held: boolean): void => {
       if (held === cmdHeld) return;
       cmdHeld = held;
-      for (const link of codeLinks) {
-        if (!link.decorations) continue;
-        link.decorations.underline = held;
-        link.decorations.pointerCursor = held;
-      }
+      if (hoveredCodeLink !== null) showIfCmd(hoveredCodeLink);
     };
     const trackCmd = (e: KeyboardEvent): void => setCmdHeld(e.metaKey);
     const releaseCmd = (): void => setCmdHeld(false);
@@ -320,8 +322,17 @@ export function useXtermTerminal({
     // Registered after the paste preview's, so a colored paste placeholder keeps its preview.
     const codeSpanLinks = term.registerLinkProvider({
       provideLinks: (y, callback) => {
-        codeLinks = codeSpanLinksOn(term, y, copyClicked, cmdHeld);
-        callback(codeLinks.length > 0 ? codeLinks : undefined);
+        const links = codeSpanLinksOn(term, y, copyClicked, cmdHeld);
+        for (const link of links) {
+          link.hover = () => {
+            hoveredCodeLink = link;
+            showIfCmd(link);
+          };
+          link.leave = () => {
+            if (hoveredCodeLink === link) hoveredCodeLink = null;
+          };
+        }
+        callback(links.length > 0 ? links : undefined);
       },
     });
     const detachPastScreen = pastScreen.attach(term, () => {
