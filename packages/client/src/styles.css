@@ -173,6 +173,7 @@ textarea {
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 4px 0;
+  scroll-padding-block: 24px;
 }
 
 /* Fades the edge on each side that hides rows, so a cut-off list reads as scrollable. The fade
