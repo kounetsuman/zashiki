@@ -186,6 +186,135 @@ export function selectedRowsOf(term: SelectionSource): SelectedRow[] | null {
   return rows;
 }
 
+/**
+ * A row by its cells as the terminal holds them: each cell's characters, " " for an empty cell and ""
+ * for the second cell of a wide character. Columns then match the terminal's whatever the characters.
+ */
+export type CellRow = string[];
+
+/** A table cell, by the columns of the borders on each side. */
+export interface TableCell {
+  left: number;
+  right: number;
+}
+
+const BORDER = /^[│┃]$/u;
+const TABLE_RULE = /^[├└┌╭╰]$/u;
+
+const isUsed = (cell: string | undefined): boolean =>
+  cell !== undefined && cell !== " ";
+
+function lastUsedIndex(cells: CellRow): number {
+  for (let x = cells.length - 1; x >= 0; x--) if (isUsed(cells[x])) return x;
+  return -1;
+}
+
+function usedEdges(cells: CellRow): { first: number; last: number } | null {
+  const first = cells.findIndex(isUsed);
+  if (first === -1) return null;
+  return { first, last: lastUsedIndex(cells) };
+}
+
+const isRuleOrBlank = (cells: CellRow): boolean => {
+  const edges = usedEdges(cells);
+  return edges === null || TABLE_RULE.test(cells[edges.first] as string);
+};
+
+/**
+ * The columns of the borders of a row Claude Code draws inside a table, or null for any other row: it
+ * starts and ends with a border.
+ */
+function bordersOf(cells: CellRow): number[] | null {
+  const edges = usedEdges(cells);
+  if (
+    edges === null ||
+    edges.first === edges.last ||
+    !BORDER.test(cells[edges.first] as string) ||
+    !BORDER.test(cells[edges.last] as string)
+  )
+    return null;
+  const borders: number[] = [];
+  cells.forEach((c, x) => {
+    if (BORDER.test(c)) borders.push(x);
+  });
+  return borders;
+}
+
+/** The cell of a table row that `col` falls in; a border counts as the start of the cell to its right. */
+export function cellAt(cells: CellRow, col: number): TableCell | null {
+  const borders = bordersOf(cells);
+  if (borders === null) return null;
+  for (let i = 0; i + 1 < borders.length; i++) {
+    const left = borders[i] as number;
+    const right = borders[i + 1] as number;
+    if (left <= col && col < right) return { left, right };
+  }
+  return null;
+}
+
+/**
+ * The rows of a selection inside one table cell, each cut down to its part of the cell, with the
+ * width the cell's text wraps at. `start` is the column the selection starts at on the first row,
+ * `end` the column it stops before on the last one. A drag that runs on onto the table's next rule
+ * or a blank row ends at the cell's last row. Null unless the selection spans two or more rows of one
+ * table row and stays in the cell it starts in.
+ */
+export function tableCellRowsOf(
+  selectedRows: CellRow[],
+  start: number,
+  selectionEnd: number,
+): { rows: SelectedRow[]; cols: number } | null {
+  const rows = [...selectedRows];
+  let end = selectionEnd;
+  while (rows.length > 1 && isRuleOrBlank(rows.at(-1) as CellRow)) {
+    rows.pop();
+    end = Number.POSITIVE_INFINITY;
+  }
+  if (rows.length < 2) return null;
+  const cell = cellAt(rows[0] as CellRow, start);
+  if (cell === null) return null;
+  // Claude Code pads a cell's text with one space on each side.
+  const textFrom = cell.left + 2;
+  const textTo = cell.right - 1;
+  const parts: SelectedRow[] = [];
+  for (const [i, cells] of rows.entries()) {
+    const borders = bordersOf(cells);
+    if (
+      borders === null ||
+      !borders.includes(cell.left) ||
+      !borders.includes(cell.right)
+    )
+      return null;
+    const text = cells.slice(textFrom, textTo);
+    const from = i === 0 ? Math.max(start, textFrom) : textFrom;
+    const to = i === rows.length - 1 ? Math.min(end, textTo) : textTo;
+    parts.push({
+      text: cells.slice(from, to).join(""),
+      // A centered or right-aligned cell pads its rows on the left, which is not an indent.
+      row: text.join("").trimStart(),
+      end: lastUsedIndex(text) + 1,
+      softWrapped: false,
+      inToolOutput: false,
+    });
+  }
+  return { rows: parts, cols: textTo - textFrom };
+}
+
+/** Row `y` of a terminal by its cells, or undefined past the buffer. */
+export function cellRowAt(
+  term: SelectionSource,
+  y: number,
+): CellRow | undefined {
+  const line = term.buffer.active.getLine(y);
+  if (!line) return undefined;
+  const cells: CellRow = [];
+  for (let x = 0; x < term.cols; x++) {
+    const cell = line.getCell(x);
+    cells.push(cell?.getWidth() === 0 ? "" : cell?.getChars() || " ");
+  }
+  return cells;
+}
+
 /** The rows as the terminal copies a selection running from row to row. */
 const copiedTextOf = (rows: SelectedRow[]): string =>
   rows.map((r, i) => (i > 0 && !r.softWrapped ? "\n" : "") + r.text).join("");
@@ -193,7 +322,8 @@ const copiedTextOf = (rows: SelectedRow[]): string =>
 /**
  * The terminal's selection with Claude Code's wraps joined back, or null when that changes nothing,
  * `copied` is not the plain selection (a wrapped link already copied whole), or the selection does
- * not run from row to row (a column selection made with Alt+drag).
+ * not run from row to row (a column selection made with Alt+drag). A selection inside one table cell
+ * keeps only that cell's text.
  */
 export function joinedSelectionOf(
   term: SelectionSource & Pick<Terminal, "getSelection">,
@@ -201,8 +331,24 @@ export function joinedSelectionOf(
 ): string | null {
   if (copied !== term.getSelection()) return null;
   const rows = selectedRowsOf(term);
-  if (rows === null || rows.length < 2 || copiedTextOf(rows) !== copied)
+  const range = term.getSelectionPosition();
+  if (
+    rows === null ||
+    range === undefined ||
+    rows.length < 2 ||
+    copiedTextOf(rows) !== copied
+  )
     return null;
-  const joined = joinHardWraps(rows, term.cols);
+  const cellRows: CellRow[] = [];
+  for (let y = range.start.y; y <= range.end.y; y++) {
+    const cells = cellRowAt(term, y);
+    if (cells) cellRows.push(cells);
+  }
+  const cell = tableCellRowsOf(cellRows, range.start.x, range.end.x);
+  const joined =
+    cell === null
+      ? joinHardWraps(rows, term.cols)
+      : joinHardWraps(cell.rows, cell.cols).trim();
+  if (joined === "") return null;
   return joined === copied ? null : joined;
 }

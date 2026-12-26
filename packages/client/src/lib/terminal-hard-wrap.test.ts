@@ -1,10 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { Unicode11Addon } from "@xterm/addon-unicode11";
+import { Terminal } from "@xterm/xterm";
+import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  type CellRow,
+  cellAt,
   joinedSelectionOf,
   joinHardWraps,
   type SelectedRow,
   selectedRowsOf,
+  tableCellRowsOf,
 } from "./terminal-hard-wrap.js";
 
 /** A selection of whole rows, each row as the terminal holds it. */
@@ -422,5 +427,170 @@ describe("selectedRowsOf", () => {
       };
       expect(joinedSelectionOf(term, url)).toBeNull();
     });
+
+    it("keeps only the table cell the selection starts in", () => {
+      const rows = table.slice(3, 5);
+      const cols = 100;
+      const end = rowEnd(rows[1]);
+      const copied = `${rows[0]?.slice(pathStart)}\n${rows[1]?.slice(0, end)}`;
+      const term = {
+        ...fakeTerm(
+          rows.map((r) => ({ cells: cellsOf(r, cols) })),
+          { start: { x: pathStart, y: 0 }, end: { x: end, y: 1 } },
+          cols,
+        ),
+        getSelection: () => copied,
+      };
+      expect(joinedSelectionOf(term, copied)).toBe(path);
+    });
+  });
+});
+
+const path = `/tmp/probe/${"a".repeat(40)}/${"b".repeat(40)}/shot.png`;
+
+/** A two-column table as Claude Code draws it 100 cells wide, with `path` cut at the cell's edge. */
+const table = [
+  "  ┌─────┬────────────────────────────────────────────────────────────────────────────────────────┐",
+  "  │ PR  │                                         Image                                          │",
+  "  ├─────┼────────────────────────────────────────────────────────────────────────────────────────┤",
+  `  │ #1  │ ${path.slice(0, 86)} │`,
+  `  │     │ ${path.slice(86).padEnd(86)} │`,
+  "  └─────┴────────────────────────────────────────────────────────────────────────────────────────┘",
+];
+const pathStart = table[3]?.indexOf("/") ?? -1;
+const rowEnd = (row: string | undefined): number => row?.length ?? 0;
+
+/** A row by its cells, a wide character taking two. */
+function cellRow(text: string | undefined): CellRow {
+  const cells: CellRow = [];
+  for (const ch of text ?? "") {
+    cells.push(ch);
+    if (/[　-鿿]/.test(ch)) cells.push("");
+  }
+  return cells;
+}
+
+describe("cellAt", () => {
+  it("finds the borders around a column of a table row", () => {
+    expect(cellAt(cellRow(table[3]), pathStart)).toEqual({
+      left: 8,
+      right: 97,
+    });
+  });
+
+  it("takes the cell to the right of a border", () => {
+    expect(cellAt(cellRow(table[3]), 8)).toEqual({ left: 8, right: 97 });
+  });
+
+  it("counts a wide character as two columns", () => {
+    expect(cellAt(cellRow("│ 名前 │ x │"), 8)).toEqual({ left: 7, right: 11 });
+  });
+
+  it("is null outside a table row", () => {
+    expect(cellAt(cellRow("  - a list item │ with a bar"), 4)).toBeNull();
+    expect(cellAt(cellRow(table[2]), 10)).toBeNull();
+    expect(cellAt(cellRow("     │   │   ├── a.ts"), 5)).toBeNull();
+  });
+});
+
+describe("tableCellRowsOf", () => {
+  const joinedCell = (rows: string[], start: number, end: number) => {
+    const cell = tableCellRowsOf(rows.map(cellRow), start, end);
+    return cell === null ? null : joinHardWraps(cell.rows, cell.cols).trim();
+  };
+
+  it("joins a path cut at the edge of its cell, leaving out borders and the other cells", () => {
+    expect(joinedCell(table.slice(3, 5), pathStart, rowEnd(table[4]))).toBe(
+      path,
+    );
+  });
+
+  it("keeps only the selected part of the first and last rows", () => {
+    expect(joinedCell(table.slice(3, 5), pathStart + 5, 20)).toBe(
+      path.slice(5, 86 + 20 - 10),
+    );
+  });
+
+  it("joins words that moved down with a space", () => {
+    const rows = ["│ a │ the quick brown │", `│   │ ${"fox".padEnd(15)} │`];
+    expect(joinedCell(rows, 6, rowEnd(rows[1]))).toBe("the quick brown fox");
+  });
+
+  it("keeps a space between words a centered cell moved down", () => {
+    const rows = ["│ alpha beta │", "│   gamma    │"];
+    expect(joinedCell(rows, 2, rowEnd(rows[1]))).toBe("alpha beta gamma");
+  });
+
+  it("ends at the cell's last row when the drag runs on onto the rule below or a blank row", () => {
+    expect(joinedCell(table.slice(3, 6), pathStart, 4)).toBe(path);
+    expect(joinedCell([...table.slice(3, 5), ""], pathStart, 0)).toBe(path);
+  });
+
+  it("is null when the selection goes on into the next table row or out of the table", () => {
+    const twoRows = [...table.slice(3, 5), table[2] ?? "", table[3] ?? ""];
+    expect(joinedCell(twoRows, pathStart, 20)).toBeNull();
+    expect(joinedCell([table[4] ?? "", "after the table"], 10, 5)).toBeNull();
+  });
+
+  it("is null when a row's borders do not line up with the first row's", () => {
+    expect(joinedCell(["│ a │ bc │", "│ ab │ c │"], 6, 9)).toBeNull();
+  });
+
+  it("is null for a single row", () => {
+    expect(joinedCell(table.slice(3, 4), pathStart, 98)).toBeNull();
+  });
+});
+
+describe("joinedSelectionOf on a real terminal", () => {
+  let term: Terminal | null = null;
+  afterEach(() => {
+    term?.dispose();
+    term = null;
+  });
+
+  async function terminalShowing(rows: string[], cols: number) {
+    const t = new Terminal({ cols, rows: 8, allowProposedApi: true });
+    t.loadAddon(new Unicode11Addon());
+    t.unicode.activeVersion = "11";
+    await new Promise<void>((resolve) => t.write(rows.join("\r\n"), resolve));
+    term = t;
+    return t;
+  }
+
+  /** The terminal with a selection from `start` on the first row to the end of the second one. */
+  function selecting(t: Terminal, start: number) {
+    const line = (y: number) => t.buffer.active.getLine(y);
+    const end = t.cols;
+    const copied = `${line(0)?.translateToString(true, start)}\n${line(1)?.translateToString(true, 0, end)}`;
+    return {
+      cols: t.cols,
+      buffer: t.buffer,
+      getSelectionPosition: () => ({
+        start: { x: start, y: 0 },
+        end: { x: end, y: 1 },
+      }),
+      getSelection: () => copied,
+    };
+  }
+
+  it("finds the cell after an emoji the terminal draws two cells wide", async () => {
+    const shown = [
+      `│ ✅ │ ${path.slice(0, 50)} │`,
+      `│    │ ${path.slice(50, 100).padEnd(50)} │`,
+    ];
+    const t = await terminalShowing(shown, 60);
+    const selected = selecting(t, 7);
+    expect(joinedSelectionOf(selected, selected.getSelection())).toBe(
+      path.slice(0, 100),
+    );
+  });
+
+  it("leaves a tree drawn with bars to the plain join", async () => {
+    const t = await terminalShowing(
+      ["     │   │   ├── a.ts", "     │   │   └── b.ts"],
+      30,
+    );
+    const selected = selecting(t, 5);
+    expect(joinedSelectionOf(selected, selected.getSelection())).not.toBe("");
   });
 });
