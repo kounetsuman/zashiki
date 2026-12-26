@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { NAMED_ICONS } from "../ui/SessionStateIcons.js";
 import { VIEW_DEFS } from "../ui/views.js";
+import { HELP_CLIPS } from "./help-clips.js";
 import { getHelpTopics, HELP_CATEGORIES } from "./help-content.js";
 
 // Hiragana, katakana, and CJK ideographs — used to assert per-locale content.
@@ -80,4 +81,21 @@ describe("icons in the Help", () => {
       }
     });
   }
+});
+
+describe("clips in the Help", () => {
+  it("names only clips that exist, and the same clips in every locale", () => {
+    const names = (locale: string) =>
+      getHelpTopics(locale).flatMap((t) =>
+        [...t.body.matchAll(/^:clip:([a-z0-9/-]+):$/gm)].map(
+          (m) => `${t.id}:${m[1]}`,
+        ),
+      );
+    const en = names("en");
+    expect(en.length).toBeGreaterThan(0);
+    expect(names("ja")).toEqual(en);
+    for (const entry of en) {
+      expect(Object.keys(HELP_CLIPS)).toContain(entry.split(":")[1]);
+    }
+  });
 });
