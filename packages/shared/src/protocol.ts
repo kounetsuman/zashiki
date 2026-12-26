@@ -206,6 +206,11 @@ export const cockpitTerminalInfoSchema = z.object({
    */
   monitorsRunning: z.number().int().min(0).optional(),
   /**
+   * Number of MCP tool calls Claude Code moved to the background, read from its footer. Orthogonal to
+   * the main state. optional for old-server compatibility (absent means zero or unfetched).
+   */
+  mcpTasksRunning: z.number().int().min(0).optional(),
+  /**
    * Number of running vitest processes in this session's process subtree — the sustained signal for
    * which worktree's tests are eating the CPU. Orthogonal to the main state (meaningful in any state).
    * optional for old-server compatibility (absent means zero or unfetched).
@@ -1335,6 +1340,8 @@ export const backgroundTaskSchema = z.object({
   sid: z.string(),
   title: z.string().optional(),
   taskId: z.string(),
+  /** A Bash command, or an MCP tool call (`command` is then its `server/tool` name). Older servers send shells only. */
+  kind: z.enum(["shell", "mcp"]).default("shell"),
   description: z.string(),
   command: z.string(),
   startedAt: z.number().int().optional(),

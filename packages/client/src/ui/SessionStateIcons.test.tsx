@@ -116,6 +116,7 @@ describe("NamedIcon", () => {
         "shell",
         "shell_stalled",
         "monitor",
+        "mcp",
         "vitest",
       ].sort(),
     );

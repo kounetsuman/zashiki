@@ -1271,6 +1271,7 @@ describe("backgroundTasksResponseSchema", () => {
           cwd: "/w/repo",
           sid: "s1",
           taskId: "b1",
+          kind: "shell",
           description: "Run CI",
           command: "make ci",
           startedAt: 1_795_074_693_778,
@@ -1286,8 +1287,9 @@ describe("backgroundTasksResponseSchema", () => {
           cwd: "/w/repo",
           sid: "s1",
           taskId: "b2",
+          kind: "mcp",
           description: "",
-          command: "exit 3",
+          command: "browser/evaluate",
           phase: "ended",
           endStatus: "failed",
           exitCode: 3,
@@ -1297,6 +1299,26 @@ describe("backgroundTasksResponseSchema", () => {
       ],
     };
     expect(backgroundTasksResponseSchema.parse(body)).toEqual(body);
+  });
+
+  it("reads a task from an older server, which sends no kind, as a shell", () => {
+    const parsed = backgroundTasksResponseSchema.parse({
+      tasks: [
+        {
+          cockpitTerminalId: "t1",
+          org: "org",
+          repo: "repo",
+          cwd: "/w/repo",
+          sid: "s1",
+          taskId: "b1",
+          description: "",
+          command: "make ci",
+          phase: "running",
+          lastLineRepeats: 0,
+        },
+      ],
+    });
+    expect(parsed.tasks[0]?.kind).toBe("shell");
   });
 
   it("rejects an unknown phase", () => {

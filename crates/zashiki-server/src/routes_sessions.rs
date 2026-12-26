@@ -8,7 +8,7 @@ use crate::background_tasks::{read_output_facts, task_phase, TaskRecord};
 use crate::control_hub::ClaudeSessionSource;
 use crate::lsof::LsofAdapter;
 use crate::protocol::{
-    BackgroundTask, BackgroundTaskPhase, BackgroundTasksResponse, CockpitTerminalHistoryResponse, CockpitTerminalLastActivity, CockpitTerminalLastActivityResponse, CockpitTerminalTailResponse,
+    BackgroundTask, BackgroundTaskKind, BackgroundTaskPhase, BackgroundTasksResponse, CockpitTerminalHistoryResponse, CockpitTerminalLastActivity, CockpitTerminalLastActivityResponse, CockpitTerminalTailResponse,
     SessionCommitsResponse, SessionImagesResponse, SessionLinksResponse, SessionPastedTextsResponse, SessionStatsResponse, SessionTasksResponse,
 };
 use crate::session_persist;
@@ -525,7 +525,11 @@ pub(crate) async fn background_tasks(State(state): State<AppState>) -> Response 
         found
             .into_iter()
             .map(|(source, record)| {
-                let process_alive = alive.contains(&(source.sid.clone(), record.launch.task_id.clone()));
+                // An MCP task runs inside Claude Code and does not outlive it.
+                let process_alive = match record.launch.kind {
+                    BackgroundTaskKind::Shell => alive.contains(&(source.sid.clone(), record.launch.task_id.clone())),
+                    BackgroundTaskKind::Mcp => source.claude_alive,
+                };
                 background_task_of(source, record, process_alive)
             })
             .collect()
@@ -553,6 +557,7 @@ fn background_task_of(source: ClaudeSessionSource, record: TaskRecord, process_a
         sid: source.sid,
         title: source.title,
         task_id: record.launch.task_id,
+        kind: record.launch.kind,
         description: record.launch.description,
         command: record.launch.command,
         started_at: record.launch.started_at_ms,
@@ -1098,9 +1103,12 @@ mod sessions_persist_rest_tests {
         let notice = serde_json::json!({"type": "attachment", "timestamp": "2026-11-19T07:52:00.000Z", "attachment": {
             "type": "queued_command", "commandMode": "task-notification",
             "prompt": "<task-notification>\n<task-id>b2</task-id>\n<status>failed</status>\n<summary>failed with exit code 3</summary>\n</task-notification>"}}).to_string();
+        let mcp = serde_json::json!({"type": "user", "timestamp": "2026-11-19T07:53:00.000Z", "message": {"content": [{
+            "type": "tool_result", "tool_use_id": "tu3", "content": [{"type": "text",
+                "text": "MCP tool \"browser/evaluate\" is still running after 120s. It was moved to the background as task k1 and keeps running."}]}]}}).to_string();
         write_links_transcript(
             projects.path(),
-            &format!("{}\n{}\n{notice}\n", launch("tu1", "b1"), launch("tu2", "b2")),
+            &format!("{}\n{}\n{notice}\n{mcp}\n", launch("tu1", "b1"), launch("tu2", "b2")),
         );
         let sessions = sessions_running("sleep 5").await;
         let app = links_app(dir.path(), sessions.clone(), snapshot_with_claude("t1", Some(LINKS_SID)), projects.path());
@@ -1119,6 +1127,11 @@ mod sessions_persist_rest_tests {
         assert_eq!(task(1, "endStatus"), "failed");
         assert_eq!(task(1, "exitCode"), 3);
         assert_eq!(task(1, "endedAt"), 1_795_074_720_000u64);
+        assert_eq!(task(0, "kind"), "shell");
+        assert_eq!(task(2, "kind"), "mcp");
+        assert_eq!(task(2, "taskId"), "k1");
+        assert_eq!(task(2, "command"), "browser/evaluate");
+        assert_eq!(task(2, "description"), "");
         sessions.shutdown_all().await;
     }
 

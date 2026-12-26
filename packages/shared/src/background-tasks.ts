@@ -37,6 +37,7 @@ export type BackgroundTaskFacts = Pick<
   | "command"
   | "phase"
   | "startedAt"
+  | "kind"
   | "outputModifiedAt"
   | "lastLine"
   | "lastLineRepeats"
@@ -66,7 +67,8 @@ function stallReasons(
       reasons.push({ kind: "launch_age", limitMin: launchLimitMin, ageMs });
   }
   const lastOutputAt = task.outputModifiedAt ?? task.startedAt;
-  if (lastOutputAt !== undefined) {
+  // An MCP task writes no output to go quiet in; only its age can flag it.
+  if (task.kind !== "mcp" && lastOutputAt !== undefined) {
     const quietMs = nowMs - lastOutputAt;
     if (quietMs > rules.quietLimitMin * MINUTE_MS)
       reasons.push({ kind: "quiet", limitMin: rules.quietLimitMin, quietMs });

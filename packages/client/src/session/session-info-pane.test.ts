@@ -19,6 +19,7 @@ function row(
       cwd: "/repo",
       sid: "sid",
       taskId,
+      kind: "shell",
       description: "",
       command: `cmd ${taskId}`,
       phase: status.kind === "stalled" ? "running" : status.kind,

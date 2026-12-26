@@ -454,6 +454,7 @@ fn created_row(
         running_subagents: None,
         shells_running: None,
         monitors_running: None,
+        mcp_tasks_running: None,
         vitest_running: None,
         limited: false,
         menu_open: false,

@@ -125,13 +125,14 @@ function TaskRow({
   const meta = [`${task.org} / ${task.repo}`];
   if (task.title !== undefined) meta.push(task.title);
   if (status.kind === "running" || status.kind === "stalled") {
-    meta.push(
-      task.outputModifiedAt !== undefined
-        ? t("backgroundTasks.outputAgo", {
-            ago: formatAgo(nowMs - task.outputModifiedAt),
-          })
-        : t("backgroundTasks.noOutput"),
-    );
+    if (task.kind === "shell")
+      meta.push(
+        task.outputModifiedAt !== undefined
+          ? t("backgroundTasks.outputAgo", {
+              ago: formatAgo(nowMs - task.outputModifiedAt),
+            })
+          : t("backgroundTasks.noOutput"),
+      );
   } else if (status.kind === "ended" && task.endedAt !== undefined) {
     meta.push(
       t("backgroundTasks.endedAgo", { ago: formatAgo(nowMs - task.endedAt) }),
@@ -166,7 +167,9 @@ function TaskRow({
         )}
       </button>
       <div className="background-task-command" title={task.command}>
-        $ {commandHead(task.command)}
+        {task.kind === "mcp"
+          ? t("backgroundTasks.mcpTool", { tool: task.command })
+          : `$ ${commandHead(task.command)}`}
       </div>
       <div className="background-task-meta" title={task.cwd}>
         {meta.join(" · ")}
@@ -181,7 +184,7 @@ function TaskRow({
 }
 
 /**
- * The background Bash tasks of every Cockpit Terminal's most recent Claude Session, one row each,
+ * The background tasks (Bash commands and MCP tool calls) of every Cockpit Terminal's most recent Claude Session, one row each,
  * with the stalled ones first and the rules that flagged them. Re-judged every second so the
  * elapsed times keep moving between polls.
  */

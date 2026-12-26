@@ -1,5 +1,5 @@
-//! Background Bash tasks (`run_in_background`) read from a Claude Session's transcript: what was
-//! launched, and how each one ended. Whether a task looks stalled is the client's call
+//! Background tasks read from a Claude Session's transcript: Bash commands (`run_in_background`) and
+//! MCP tool calls Claude Code moved to the background — what was launched, and how each one ended. Whether a task looks stalled is the client's call
 //! (`packages/shared/src/background-tasks.ts`); this side only reports observable facts.
 //! The reading contract lives in the tests below.
 
@@ -14,13 +14,14 @@ use regex::Regex;
 use serde_json::Value;
 
 use crate::jsonl::parse_iso8601_ms;
-use crate::protocol::BackgroundTaskPhase;
+use crate::protocol::{BackgroundTaskKind, BackgroundTaskPhase};
 
 /// One background launch, joined from the Bash `tool_use` (description, command) and its result line
 /// (task id, output file, launch time).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TaskLaunch {
     pub task_id: String,
+    pub kind: BackgroundTaskKind,
     pub description: String,
     pub command: String,
     pub started_at_ms: Option<u64>,
@@ -48,6 +49,10 @@ const END_STATUSES: [&str; 4] = ["completed", "failed", "killed", "stopped"];
 static OUTPUT_PATH_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"Output is being written to: (\S+\.output)").expect("static regex is valid")
 });
+static MCP_LAUNCH_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?s)^MCP tool "([^"]+)" is still running .*?moved to the background as task ([A-Za-z0-9]+)"#)
+        .expect("static regex is valid")
+});
 static NOTICE_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?s)<task-id>([A-Za-z0-9]+)</task-id>.*?<status>([a-z_]+)</status>")
         .expect("static regex is valid")
@@ -72,6 +77,7 @@ impl BackgroundTaskScan {
     pub fn feed(&mut self, line: &str) {
         let looks_relevant = line.contains("\"Bash\"")
             || line.contains("\"backgroundTaskId\"")
+            || line.contains("moved to the background as task")
             || line.contains("<task-notification>")
             || line.contains("Successfully stopped task");
         if !looks_relevant {
@@ -82,6 +88,7 @@ impl BackgroundTaskScan {
         };
         self.remember_bash_inputs(&event);
         self.record_launch(&event);
+        self.record_mcp_launch(&event);
         self.record_end(&event);
         self.record_task_stop(&event);
     }
@@ -149,11 +156,43 @@ impl BackgroundTaskScan {
             .and_then(|text| OUTPUT_PATH_RE.captures(&text).map(|c| c[1].to_string()));
         self.launches.push(TaskLaunch {
             task_id: task_id.to_string(),
+            kind: BackgroundTaskKind::Shell,
             description,
             command,
             started_at_ms: timestamp_ms(event),
             output_path,
         });
+    }
+
+    /// The tool result of an MCP call that outran its wait names the tool and the task it became.
+    fn record_mcp_launch(&mut self, event: &Value) {
+        if event.get("type").and_then(Value::as_str) != Some("user") {
+            return;
+        }
+        let Some(items) = event.pointer("/message/content").and_then(Value::as_array) else {
+            return;
+        };
+        for item in items {
+            if item.get("type").and_then(Value::as_str) != Some("tool_result") {
+                continue;
+            }
+            let text = tool_result_text(item);
+            let Some(caps) = MCP_LAUNCH_RE.captures(&text) else {
+                continue;
+            };
+            let task_id = &caps[2];
+            if self.launches.iter().any(|l| l.task_id == task_id) {
+                continue;
+            }
+            self.launches.push(TaskLaunch {
+                task_id: task_id.to_string(),
+                kind: BackgroundTaskKind::Mcp,
+                description: String::new(),
+                command: caps[1].to_string(),
+                started_at_ms: timestamp_ms(event),
+                output_path: None,
+            });
+        }
     }
 
     fn record_end(&mut self, event: &Value) {
@@ -343,6 +382,7 @@ mod tests {
             vec![TaskRecord {
                 launch: TaskLaunch {
                     task_id: "bovk8tlrw".into(),
+                    kind: BackgroundTaskKind::Shell,
                     description: "Stalled sleep".into(),
                     command: "sleep 3600".into(),
                     started_at_ms: Some(1_795_074_693_778),
@@ -351,6 +391,43 @@ mod tests {
                 end: None,
             }]
         );
+    }
+
+    fn mcp_launch_line(tool_use_id: &str, task_id: &str, tool: &str) -> String {
+        json!({"type": "user", "timestamp": "2026-11-19T07:51:33.778Z",
+            "message": {"content": [{"type": "tool_result", "tool_use_id": tool_use_id, "content": [{"type": "text",
+                "text": format!("MCP tool \"{tool}\" is still running after 120s. It was moved to the background as task {task_id} and keeps running; you'll receive a notification with the result when it completes.")}]}]},
+            "toolUseResult": [{"type": "text", "text": "same"}]})
+        .to_string()
+    }
+
+    #[test]
+    fn mcp_call_moved_to_the_background_is_an_mcp_launch_ended_by_its_notice() {
+        let lines = [
+            mcp_launch_line("tu1", "k6zfu3koa", "browser/evaluate"),
+            notice_line("k6zfu3koa", "completed", "MCP task k6zfu3koa (browser/evaluate) completed."),
+        ];
+        let records = scan(&lines);
+        assert_eq!(
+            records[0].launch,
+            TaskLaunch {
+                task_id: "k6zfu3koa".into(),
+                kind: BackgroundTaskKind::Mcp,
+                description: String::new(),
+                command: "browser/evaluate".into(),
+                started_at_ms: Some(1_795_074_693_778),
+                output_path: None,
+            }
+        );
+        assert_eq!(records[0].end.clone().unwrap().status, "completed");
+    }
+
+    #[test]
+    fn mcp_launch_text_quoted_by_the_user_is_not_a_launch() {
+        let quoted = json!({"type": "user", "message": {"content": "why did MCP tool \"a/b\" is still running after 120s. It was moved to the background as task k1 show up?"}}).to_string();
+        let assistant = json!({"type": "assistant", "message": {"content": [{"type": "text",
+            "text": "MCP tool \"a/b\" is still running after 120s. It was moved to the background as task k2"}]}}).to_string();
+        assert!(scan(&[quoted, assistant]).is_empty());
     }
 
     #[test]
