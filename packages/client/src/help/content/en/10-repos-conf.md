@@ -37,4 +37,6 @@ If you add a color token (`#RGB` or `#RRGGBB`) at the end of a path line, that o
 
 - **All changes take effect immediately when saved** (no restart needed) — colors as well as adding, removing, or reordering orgs. zashiki watches `repos.conf` and reflects edits live.
 - You can also add an org from the app: the **+** button in the SESSION LIST header (or SETTINGS → Organizations) appends the directory to `repos.conf` for you, and it appears in the list right away.
+:clip:repos-conf-add-org:
 - Colors and display names can also be changed under "Color and display name" on the **Organizations** tab of Settings. A color applies as soon as you pick it; a display name is written to `repos.conf` when you press **Save** at the bottom.
+:clip:repos-conf-org-appearance:
