@@ -8,11 +8,13 @@
 - `Cmd+Shift+V`: While the photo bar is hidden, open it with the 10 images that arrived last, none selected; while it is shown, paste the selected photos into the prompt (see **SESSION**). It works for the terminal shown in the main window, and is left alone while you type in a text field or a dialog is open.
 
 You can also use right-click. Right-click an org heading → New session; right-click a row → Delete.
+:clip:right-click-menus:
 
 ## Opening files
 
 - `Cmd+O`: Open the native file picker and show each chosen file read-only in its own Viewer tab (Cmd+click or Shift+click to choose several).
 - `Cmd+P`: Open the quick-open palette to fuzzy-find a file across all orgs (the active org ranks first) and open it. Append `:` and a line number (e.g. `App.tsx:42`) to jump to that line. Arrow keys move the selection, Enter opens, Escape closes.
+:clip:quick-open-line:
 
 ## Toggling view visibility (NAVIGATION)
 
