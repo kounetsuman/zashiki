@@ -553,7 +553,7 @@ fn take_segment_label(chars: &[char], start: usize) -> Option<usize> {
 }
 
 /// The background work Claude Code counts in the pills of its footer, below the input box
-/// (`⏵⏵ auto mode on · 1 shell · 1 MCP task · 2 agents · ↓ to manage`, or `· ← 1 agent` in older builds).
+/// (`⏵⏵ auto mode on · 1 shell · 1 MCP task · 2 agents · ↓ to manage`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct FooterPills {
     pub agents: usize,
@@ -563,6 +563,8 @@ pub struct FooterPills {
 
 /// Reads the footer pills from the lines below the input box's bottom border, so a pill quoted in
 /// the conversation above the input box does not count. No border on screen reads as no pills.
+/// A segment led by `←` (`← 1 agent`) is the hint that opens the agents view, shown even on an idle
+/// session, so it counts nothing.
 pub fn footer_pills(capture: &str) -> FooterPills {
     let lines: Vec<&str> = capture.split('\n').collect();
     let Some(border) = lines.iter().rposition(|l| is_input_box_border(l)) else {
@@ -571,9 +573,11 @@ pub fn footer_pills(capture: &str) -> FooterPills {
     let mut pills = FooterPills::default();
     for line in &lines[border + 1..] {
         for segment in line.split(" · ") {
-            let label = js_trim_start(segment)
-                .trim_start_matches(['←', '↓'])
-                .trim_matches(is_js_whitespace);
+            let segment = js_trim_start(segment);
+            if segment.starts_with(AGENTS_VIEW_HINT_ARROW) {
+                continue;
+            }
+            let label = segment.trim_start_matches('↓').trim_matches(is_js_whitespace);
             if let Some(n) = pill_count(label, "agent", "agents") {
                 pills.agents += n;
             } else if let Some(n) = pill_count(label, "MCP task", "MCP tasks") {
@@ -585,6 +589,8 @@ pub fn footer_pills(capture: &str) -> FooterPills {
     }
     pills
 }
+
+const AGENTS_VIEW_HINT_ARROW: char = '←';
 
 fn is_input_box_border(line: &str) -> bool {
     js_trim_start(line).starts_with(['─', '╰'])
@@ -1156,17 +1162,24 @@ mod tests {
     fn footer_pills_count_agents_and_mcp_tasks() {
         assert_eq!(footer_pills(CAP_FOOTER_PILLS), FooterPills { agents: 2, mcp_tasks: 1, shells: 0 });
         assert_eq!(footer_pills(CAP_FOOTER_MCP_ONLY), FooterPills { agents: 0, mcp_tasks: 3, shells: 0 });
-        assert_eq!(
-            footer_pills("───\n❯\n───\n  ⏵⏵ auto mode on · 1 shell · ← 1 agent · ↓ to manage"),
-            FooterPills { agents: 1, mcp_tasks: 0, shells: 1 }
-        );
         assert_eq!(footer_pills("───\n❯\n───\n  ⏵⏵ auto mode on · 3 shells · ↓ to manage").shells, 3);
-        // Older builds point at the agents with an arrow.
+        assert_eq!(footer_pills("╰───╯\n  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"), FooterPills::default());
+    }
+
+    const CAP_IDLE_AGENTS_VIEW_HINT: &str = "⏺ 待機します。\n\n───\n❯\n───\n  ⏵⏵ auto mode on (shift+tab to cycle) · ← 1 agent";
+
+    #[test]
+    fn footer_agents_view_hint_is_not_a_running_agent() {
+        assert_eq!(footer_pills(CAP_IDLE_AGENTS_VIEW_HINT), FooterPills::default());
         assert_eq!(
             footer_pills("───\n❯\n───\n  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt · ← 1 agent").agents,
-            1
+            0
         );
-        assert_eq!(footer_pills("╰───╯\n  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"), FooterPills::default());
+        assert_eq!(
+            footer_pills("───\n❯\n───\n  ⏵⏵ auto mode on · 1 shell · ← 2 agents · ↓ to manage"),
+            FooterPills { agents: 0, mcp_tasks: 0, shells: 1 }
+        );
+        assert_eq!(detect_state(CAP_IDLE_AGENTS_VIEW_HINT, &claude()), CockpitTerminalState::Idle);
     }
 
     #[test]

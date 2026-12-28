@@ -1439,6 +1439,22 @@ mod tests {
         assert!(!snap3.sessions[0].api_error);
     }
 
+    #[tokio::test]
+    async fn idle_footer_agents_view_hint_counts_no_subagent() {
+        let cap = "⏺ 待機します。\n───\n❯ \n───\n  ⏵⏵ auto mode on (shift+tab to cycle) · ← 1 agent".to_string();
+        let win = window("@1", "work", vec![pane("%1", 100, 0, "/repos/charlie/app")]);
+        let ports = FakePorts {
+            windows: vec![win],
+            ps: ps_with_claude(100),
+            captures: HashMap::from([("%1".to_string(), cap)]),
+            ..Default::default()
+        };
+        let mut poller = StatusPoller::new();
+        let (snap, _) = poller.evaluate(&ports, &config()).await;
+        assert_eq!(snap.sessions[0].state, "idle");
+        assert_eq!(snap.sessions[0].running_subagents, Some(0));
+    }
+
     /// The footer pills count background MCP tasks and agents; the counts carry over while the pane
     /// is in copy-mode and drop once the terminal has exited.
     #[tokio::test]
