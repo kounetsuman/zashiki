@@ -553,11 +553,12 @@ fn take_segment_label(chars: &[char], start: usize) -> Option<usize> {
 }
 
 /// The background work Claude Code counts in the pills of its footer, below the input box
-/// (`⏵⏵ auto mode on · 1 MCP task · 2 agents · ↓ to manage`, or `· ← 1 agent` in older builds).
+/// (`⏵⏵ auto mode on · 1 shell · 1 MCP task · 2 agents · ↓ to manage`, or `· ← 1 agent` in older builds).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct FooterPills {
     pub agents: usize,
     pub mcp_tasks: usize,
+    pub shells: usize,
 }
 
 /// Reads the footer pills from the lines below the input box's bottom border, so a pill quoted in
@@ -577,6 +578,8 @@ pub fn footer_pills(capture: &str) -> FooterPills {
                 pills.agents += n;
             } else if let Some(n) = pill_count(label, "MCP task", "MCP tasks") {
                 pills.mcp_tasks += n;
+            } else if let Some(n) = pill_count(label, "shell", "shells") {
+                pills.shells += n;
             }
         }
     }
@@ -1151,8 +1154,13 @@ mod tests {
 
     #[test]
     fn footer_pills_count_agents_and_mcp_tasks() {
-        assert_eq!(footer_pills(CAP_FOOTER_PILLS), FooterPills { agents: 2, mcp_tasks: 1 });
-        assert_eq!(footer_pills(CAP_FOOTER_MCP_ONLY), FooterPills { agents: 0, mcp_tasks: 3 });
+        assert_eq!(footer_pills(CAP_FOOTER_PILLS), FooterPills { agents: 2, mcp_tasks: 1, shells: 0 });
+        assert_eq!(footer_pills(CAP_FOOTER_MCP_ONLY), FooterPills { agents: 0, mcp_tasks: 3, shells: 0 });
+        assert_eq!(
+            footer_pills("───\n❯\n───\n  ⏵⏵ auto mode on · 1 shell · ← 1 agent · ↓ to manage"),
+            FooterPills { agents: 1, mcp_tasks: 0, shells: 1 }
+        );
+        assert_eq!(footer_pills("───\n❯\n───\n  ⏵⏵ auto mode on · 3 shells · ↓ to manage").shells, 3);
         // Older builds point at the agents with an arrow.
         assert_eq!(
             footer_pills("───\n❯\n───\n  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt · ← 1 agent").agents,
@@ -1163,7 +1171,7 @@ mod tests {
 
     #[test]
     fn footer_pills_ignore_pills_quoted_above_the_input_box() {
-        let quoted = "⏺ the footer said · 1 MCP task · 1 agent · here\n───\n❯\n───\n  ⏵⏵ auto mode on";
+        let quoted = "⏺ the footer said · 1 MCP task · 1 agent · 1 shell · here\n───\n❯\n───\n  ⏵⏵ auto mode on";
         assert_eq!(footer_pills(quoted), FooterPills::default());
         assert_eq!(footer_pills("· 1 MCP task · 1 agent ·"), FooterPills::default());
         // A pill is a whole segment: prose around the count does not match.
