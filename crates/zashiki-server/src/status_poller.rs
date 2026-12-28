@@ -14,7 +14,7 @@ use zashiki_core::session_state::{
     apply_jsonl_fallback, apply_loop_pending, apply_startup_grace, count_running_subagents,
     detect_state, fleet_view_counts, footer_pills, has_api_error, has_bg_agent, hook_event_fresh_within_sec,
     is_limit_reached,
-    is_menu_open, open_tasks_remaining, resolve_state, skill_agents_running, startup_grace_polls,
+    is_menu_open, is_wizard, open_tasks_remaining, resolve_state, skill_agents_running, startup_grace_polls,
     all_subagents_stopped, stopped_since_last_write, subagent_fresh_within_sec, CockpitTerminalState, DetectStateOptions,
 };
 
@@ -375,7 +375,14 @@ impl StatusPoller {
             let pills = if sid.is_some() { footer_pills(&capture) } else { Default::default() };
             skill_agents = skill_agents_running(&capture).or((pills.agents > 0).then_some(pills.agents));
             mcp_tasks = pills.mcp_tasks;
-            footer_shells = pills.shells;
+            footer_shells = if sid.is_some() && is_wizard(&capture) {
+                self.prev_footer_shells
+                    .get(&win.cockpit_terminal_id)
+                    .copied()
+                    .unwrap_or(0)
+            } else {
+                pills.shells
+            };
             fleet_view_working = fleet_view_counts(&capture).map(|f| f.working);
             bg_agent_scraped =
                 has_bg_agent(&capture, resolve_bg_agent_marker(config)) || skill_agents.is_some();
@@ -1508,6 +1515,26 @@ mod tests {
         };
         let (snap3, _) = poller.evaluate(&ports3, &config()).await;
         assert_eq!(snap3.sessions[0].shells_running, None);
+    }
+
+    /// A permission prompt takes the place of the input box and its footer; the shell counted from
+    /// the pill is still running behind it.
+    #[tokio::test]
+    async fn footer_shell_count_holds_while_a_prompt_hides_the_footer() {
+        let footer = |pills: &str| format!("⏺ 待機します。\n───\n❯ \n───\n  ⏵⏵ auto mode on{pills}");
+        let prompt = "Do you want to proceed?\n❯ 1. Yes\n  2. No".to_string();
+        let mut poller = StatusPoller::new();
+        let mut shells = Vec::new();
+        for capture in [footer(" · 1 shell · ↓ to manage"), prompt, footer("")] {
+            let ports = FakePorts {
+                windows: vec![window("@1", "work", vec![pane("%1", 100, 0, "/repos/charlie/app")])],
+                ps: ps_with_claude(100),
+                captures: HashMap::from([("%1".to_string(), capture)]),
+                ..Default::default()
+            };
+            shells.push(poller.evaluate(&ports, &config()).await.0.sessions[0].shells_running);
+        }
+        assert_eq!(shells, [Some(1), Some(1), None]);
     }
 
     /// Claude Code's last frame, left above the shell prompt after it quits, reports nothing running.
