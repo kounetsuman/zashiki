@@ -342,6 +342,7 @@ impl StatusPoller {
         let mut open_tasks_on_screen = false;
         let mut mcp_tasks = 0;
         let mut footer_shells = 0;
+        let mut footer_shells_held = false;
         let (mut state, mut limited, mut menu_open, mut api_error) = if in_mode {
             (
                 self.prev_states
@@ -375,7 +376,8 @@ impl StatusPoller {
             let pills = if sid.is_some() { footer_pills(&capture) } else { Default::default() };
             skill_agents = skill_agents_running(&capture).or((pills.agents > 0).then_some(pills.agents));
             mcp_tasks = pills.mcp_tasks;
-            footer_shells = if sid.is_some() && is_wizard(&capture) {
+            footer_shells_held = sid.is_some() && is_wizard(&capture);
+            footer_shells = if footer_shells_held {
                 self.prev_footer_shells
                     .get(&win.cockpit_terminal_id)
                     .copied()
@@ -457,6 +459,9 @@ impl StatusPoller {
                     .insert(win.cockpit_terminal_id.clone());
                 self.started.remove(&win.cockpit_terminal_id);
                 self.claude_seen_at.remove(&win.cockpit_terminal_id);
+                if footer_shells_held {
+                    footer_shells = 0;
+                }
             }
             let streak = if state == CockpitTerminalState::NoClaude {
                 let entry = self
@@ -1535,6 +1540,27 @@ mod tests {
             shells.push(poller.evaluate(&ports, &config()).await.0.sessions[0].shells_running);
         }
         assert_eq!(shells, [Some(1), Some(1), None]);
+    }
+
+    /// A restarted terminal that opens on a prompt has none of the shells its old process showed.
+    #[tokio::test]
+    async fn footer_shell_count_is_not_held_across_a_restart() {
+        let captures = [
+            "⏺ 待機します。\n───\n❯ \n───\n  ⏵⏵ auto mode on · 1 shell · ↓ to manage",
+            "Do you want to proceed?\n❯ 1. Yes\n  2. No",
+        ];
+        let mut poller = StatusPoller::new();
+        let mut shells = Vec::new();
+        for (pid, capture) in [100, 200].into_iter().zip(captures) {
+            let ports = FakePorts {
+                windows: vec![window("@1", "work", vec![pane("%1", pid, 0, "/repos/charlie/app")])],
+                ps: ps_with_claude(pid),
+                captures: HashMap::from([("%1".to_string(), capture.to_string())]),
+                ..Default::default()
+            };
+            shells.push(poller.evaluate(&ports, &config()).await.0.sessions[0].shells_running);
+        }
+        assert_eq!(shells, [Some(1), None]);
     }
 
     /// Claude Code's last frame, left above the shell prompt after it quits, reports nothing running.
