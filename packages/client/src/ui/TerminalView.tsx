@@ -60,6 +60,13 @@ export interface TerminalViewSession {
  * The xterm lifecycle lives in useXtermTerminal, the in-session find in useTerminalFind, and the
  * keydown policy in handleTerminalKey (all covered by unit tests).
  */
+function selectionWithin(el: HTMLElement): string {
+  const selection = window.getSelection();
+  if (selection === null || selection.rangeCount === 0) return "";
+  const within = el.contains(selection.getRangeAt(0).commonAncestorContainer);
+  return within ? selection.toString() : "";
+}
+
 export function TerminalView({
   session,
   focusNonce = 0,
@@ -288,7 +295,7 @@ export function TerminalView({
               : null;
           const text =
             conversation !== null
-              ? (window.getSelection()?.toString() ?? "")
+              ? selectionWithin(conversation)
               : selectionToCopy();
           if (text.trim() === "") return;
           const { x, y } = clampMenuPos(

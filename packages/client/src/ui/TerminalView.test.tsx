@@ -689,6 +689,17 @@ describe("TerminalView", () => {
         expect(writeText).toHaveBeenCalledWith("earlier prompt");
       });
 
+      it("opens no menu for text selected elsewhere in the app", async () => {
+        const { prompt } = await openHistoryWithTerminalSelection();
+        const viewer = document.createElement("div");
+        viewer.textContent = "viewer text";
+        document.body.append(viewer);
+        window.getSelection()?.selectAllChildren(viewer);
+        fireEvent.contextMenu(prompt);
+        expect(screen.queryByRole("menu")).toBeNull();
+        viewer.remove();
+      });
+
       it("hands the keyboard back to the conversation when the menu closes, so Escape still leaves it", async () => {
         const { prompt } = await openHistoryWithTerminalSelection();
         window.getSelection()?.selectAllChildren(prompt);
