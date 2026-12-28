@@ -60,6 +60,13 @@ export interface TerminalViewSession {
  * The xterm lifecycle lives in useXtermTerminal, the in-session find in useTerminalFind, and the
  * keydown policy in handleTerminalKey (all covered by unit tests).
  */
+function selectionWithin(el: HTMLElement): string {
+  const selection = window.getSelection();
+  if (selection === null || selection.rangeCount === 0) return "";
+  const within = el.contains(selection.getRangeAt(0).commonAncestorContainer);
+  return within ? selection.toString() : "";
+}
+
 export function TerminalView({
   session,
   focusNonce = 0,
@@ -178,9 +185,13 @@ export function TerminalView({
   const [contextMenu, setContextMenu] = useState<TerminalMenuTarget | null>(
     null,
   );
+  const conversationMenuOpenerRef = useRef<HTMLElement | null>(null);
   const closeContextMenu = useCallback((): void => {
     setContextMenu(null);
-    termRef.current?.focus();
+    const conversation = conversationMenuOpenerRef.current;
+    conversationMenuOpenerRef.current = null;
+    if (conversation?.isConnected) conversation.focus();
+    else termRef.current?.focus();
   }, []);
 
   const openClipboardEdit = useCallback(
@@ -274,13 +285,25 @@ export function TerminalView({
         className="terminal-stack"
         onContextMenu={(e) => {
           e.preventDefault();
-          const text = selectionToCopy();
+          const conversation =
+            e.target instanceof Element
+              ? (e.target
+                  .closest(".conversation-history")
+                  ?.querySelector<HTMLElement>(
+                    ".conversation-history-scroll",
+                  ) ?? null)
+              : null;
+          const text =
+            conversation !== null
+              ? selectionWithin(conversation)
+              : selectionToCopy();
           if (text.trim() === "") return;
           const { x, y } = clampMenuPos(
             e.clientX,
             e.clientY,
             TERMINAL_MENU_ITEM_COUNT,
           );
+          conversationMenuOpenerRef.current = conversation;
           setContextMenu({ text, x, y });
         }}
       >

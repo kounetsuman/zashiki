@@ -13,7 +13,7 @@ The main area shows the terminal (Claude's output) and conversation header for t
 - `Cmd+click` on a link opens it in the browser; `Cmd+Shift+click` copies where it points instead.
 :clip:click-copy-link:
 - `Alt+drag` is passed through to the application's mouse operations (e.g. selection inside a TUI).
-- Scrolling with the wheel moves through the terminal's own scrollback (kept large enough to reach the first prompt). If the session started before what the terminal holds, **Show the earlier conversation** appears at the top.
+- Scrolling with the wheel moves through the terminal's own scrollback (kept large enough to reach the first prompt). If the session started before what the terminal holds, **Show the earlier conversation** appears at the top. Text in it can be selected and copied with `Cmd+C` or the right-click menu.
 - `Shift+Enter` sends a newline (a plain Enter is sent to Claude).
 
 ## Pasting photos that just arrived

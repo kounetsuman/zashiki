@@ -664,6 +664,61 @@ describe("TerminalView", () => {
       expect(openButton()).toBeNull();
     });
 
+    describe("right-clicking the earlier conversation", () => {
+      async function openHistoryWithTerminalSelection() {
+        const writeText = vi.fn().mockResolvedValue(undefined);
+        vi.stubGlobal("navigator", { clipboard: { writeText } });
+        const { term } = renderWithHistory(["earlier prompt", "latest prompt"]);
+        await act(async () => {
+          term.emitWheel(-3);
+        });
+        act(() => {
+          fireEvent.click(openButton() as HTMLElement);
+        });
+        term.selection = "terminal text";
+        return { writeText, prompt: screen.getByText("earlier prompt") };
+      }
+
+      afterEach(() => window.getSelection()?.removeAllRanges());
+
+      it("copies the text selected in the conversation, not the terminal's", async () => {
+        const { writeText, prompt } = await openHistoryWithTerminalSelection();
+        window.getSelection()?.selectAllChildren(prompt);
+        fireEvent.contextMenu(prompt);
+        fireEvent.click(screen.getByRole("menuitem", { name: "コピー" }));
+        expect(writeText).toHaveBeenCalledWith("earlier prompt");
+      });
+
+      it("opens no menu for text selected elsewhere in the app", async () => {
+        const { prompt } = await openHistoryWithTerminalSelection();
+        const viewer = document.createElement("div");
+        viewer.textContent = "viewer text";
+        document.body.append(viewer);
+        window.getSelection()?.selectAllChildren(viewer);
+        fireEvent.contextMenu(prompt);
+        expect(screen.queryByRole("menu")).toBeNull();
+        viewer.remove();
+      });
+
+      it("hands the keyboard back to the conversation when the menu closes, so Escape still leaves it", async () => {
+        const { prompt } = await openHistoryWithTerminalSelection();
+        window.getSelection()?.selectAllChildren(prompt);
+        fireEvent.contextMenu(prompt);
+        fireEvent.keyDown(window, { key: "Escape" });
+        expect(screen.queryByRole("menu")).toBeNull();
+        expect(document.activeElement).toBe(
+          document.querySelector(".conversation-history-scroll"),
+        );
+      });
+
+      it("opens no menu with nothing selected in the conversation, even on its header", async () => {
+        const { prompt } = await openHistoryWithTerminalSelection();
+        fireEvent.contextMenu(prompt);
+        fireEvent.contextMenu(screen.getByText("ターミナルに戻る"));
+        expect(screen.queryByRole("menu")).toBeNull();
+      });
+    });
+
     it("offers nothing when the terminal already starts at the first prompt", async () => {
       const { term, history } = renderWithHistory(["latest prompt"]);
       await act(async () => {

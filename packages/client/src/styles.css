@@ -117,13 +117,14 @@ body {
     -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", sans-serif;
   font-size: 13px;
   /* Desktop-app feel: UI chrome (labels, rows, buttons, status) is not drag-selectable.
-   * Selection is re-enabled below for text people actually copy: the terminal, read-only
-   * content viewers, search matches, and form fields. */
+   * Selection is re-enabled below for text people actually copy: the terminal, the earlier
+   * conversation, read-only content viewers, search matches, and form fields. */
   user-select: none;
   -webkit-user-select: none;
 }
 
 .terminal-view,
+.conversation-history-scroll,
 .viewer-body,
 .memo-body,
 .diff-body,

@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ConversationItem } from "@zashiki/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -97,5 +99,18 @@ describe("HistoryView", () => {
     fireEvent.keyDown(scroll, { key: "Escape" });
     fireEvent.click(screen.getByText("ターミナルに戻る"));
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("HistoryView stylesheet", () => {
+  it("lets the conversation be selected, though the app chrome is not", () => {
+    const css = readFileSync(
+      join(import.meta.dirname, "..", "styles.css"),
+      "utf8",
+    );
+    const selectable = [...css.matchAll(/([^{}]+)\{[^}]*user-select: text;/g)]
+      .flatMap((m) => (m[1] ?? "").split(","))
+      .map((selector) => selector.trim());
+    expect(selectable).toContain(".conversation-history-scroll");
   });
 });
