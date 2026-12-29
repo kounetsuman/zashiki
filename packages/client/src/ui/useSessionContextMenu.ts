@@ -19,6 +19,7 @@ export interface SessionContextMenuState {
  */
 export function useSessionContextMenu(
   rowItemCount: (s: CockpitTerminalInfo) => number,
+  orgItemCount = 1,
 ): SessionContextMenuState {
   const [menu, setMenu] = useState<ContextMenu | null>(null);
 
@@ -26,7 +27,7 @@ export function useSessionContextMenu(
     (org: string) =>
     (e: React.MouseEvent): void => {
       e.preventDefault();
-      const { x, y } = clampMenuPos(e.clientX, e.clientY);
+      const { x, y } = clampMenuPos(e.clientX, e.clientY, orgItemCount);
       setMenu({ kind: "org", org, x, y });
     };
 

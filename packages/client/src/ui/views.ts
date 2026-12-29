@@ -53,17 +53,18 @@ export const FIRST_VIEW: ViewId = VIEW_DEFS[0]?.id ?? "activity";
 /**
  * Clamps the context menu's position within the viewport (prevents overflow at the right/bottom edges).
  * Estimates height from the item count (roughly 28px per item + padding). Shared by the SESSION LIST
- * row/org menu and TabBar's tab menu (aligns clamp behavior across all three paths).
+ * row/org menu and TabBar's tab menu (aligns clamp behavior across all three paths). A menu that has
+ * turned into something wider passes its own width.
  */
 export function clampMenuPos(
   x: number,
   y: number,
   itemCount = 1,
+  width = 200,
 ): { x: number; y: number } {
-  const MENU_W = 200;
   const MENU_H = 12 + itemCount * 28;
   return {
-    x: Math.max(0, Math.min(x, window.innerWidth - MENU_W)),
+    x: Math.max(0, Math.min(x, window.innerWidth - width)),
     y: Math.max(0, Math.min(y, window.innerHeight - MENU_H)),
   };
 }

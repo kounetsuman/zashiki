@@ -2,16 +2,28 @@ import {
   type CockpitTerminalInfo,
   canRestartCockpitTerminal,
   claudeSessionId,
+  resolveOrgName,
 } from "@zashiki/shared";
+import type React from "react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { LaunchOptionsForm } from "./LaunchOptionsForm.js";
 import { RestartConfirm } from "./RestartConfirm.js";
 import type { ContextMenu } from "./session-list-model.js";
+import { clampMenuPos } from "./views.js";
+
+/** The launch-options form's size, for keeping it on screen once the menu has turned into it. */
+const LAUNCH_FORM_WIDTH = 330;
+const LAUNCH_FORM_ROWS = 6;
 
 export interface SessionContextMenuProps {
   menu: ContextMenu;
   cockpitTerminals: CockpitTerminalInfo[];
+  /** org name -> display alias, for naming the org in the launch-options form. */
+  orgAliases?: Readonly<Record<string, string>>;
   onNew(org: string): void;
+  /** Starts a session with extra `claude` options. Omit to leave the item out. */
+  onNewWithOptions?(org: string, claudeArgs: string[]): void;
   onClose(cockpitTerminalId: string): void;
   isRenamable(s: CockpitTerminalInfo): boolean;
   startRename(s: CockpitTerminalInfo): void;
@@ -20,14 +32,21 @@ export interface SessionContextMenuProps {
   onDuplicate?(cockpitTerminalId: string): void;
   /** Relaunches a terminal whose process has ended. Rendered only for that state. */
   onRestart?(cockpitTerminalId: string): void;
+  /** Restarts with extra `claude` options, ending a running claude first. Omit to leave the item out. */
+  onRestartWithOptions?(cockpitTerminalId: string, claudeArgs: string[]): void;
   onCopySessionId?(cockpitTerminalId: string): void;
 }
 
-/** The right-click menu overlay: New for an org area; Rename/Copy/Delete for a session row. */
+/**
+ * The right-click menu overlay: New for an org area; Rename/Copy/Delete for a session row. The
+ * "with options" items turn the menu itself into the launch-options form.
+ */
 export function SessionContextMenu({
   menu,
   cockpitTerminals,
+  orgAliases = {},
   onNew,
+  onNewWithOptions,
   onClose,
   isRenamable,
   startRename,
@@ -35,9 +54,12 @@ export function SessionContextMenu({
   onRename,
   onDuplicate,
   onRestart,
+  onRestartWithOptions,
   onCopySessionId,
 }: SessionContextMenuProps) {
   const { t } = useTranslation();
+  // Replacing the menu in place, like the restart confirm, keeps one overlay on screen.
+  const [launchForm, setLaunchForm] = useState(false);
   // A no_claude terminal still has a live shell that may be running something, so restarting it asks
   // for a second click. The timestamp makes that independent of where the confirm lands: a
   // double-click cannot reach it, whatever row the arming item happened to be on.
@@ -59,6 +81,14 @@ export function SessionContextMenu({
       setRestartArmed(false);
     }
   }, [canRestart]);
+  const position = launchForm
+    ? clampMenuPos(menu.x, menu.y, LAUNCH_FORM_ROWS, LAUNCH_FORM_WIDTH)
+    : { x: menu.x, y: menu.y };
+  // The backdrop closes the menu on any click that reaches it, which would take the form away with it.
+  const openLaunchForm = (e: React.MouseEvent): void => {
+    e.stopPropagation();
+    setLaunchForm(true);
+  };
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: overlay purely for capturing clicks (Escape is handled by window keydown)
     // biome-ignore lint/a11y/noStaticElementInteractions: same as above (not an interactive widget, but a receiver for outside clicks)
@@ -72,21 +102,56 @@ export function SessionContextMenu({
     >
       <div
         className="session-context-menu"
-        role="menu"
-        style={{ top: menu.y, left: menu.x }}
+        role={launchForm ? "dialog" : "menu"}
+        style={{ top: position.y, left: position.x }}
       >
-        {menu.kind === "org" ? (
-          <button
-            type="button"
-            role="menuitem"
-            className="session-context-item"
-            onClick={() => {
-              onNew(menu.org);
+        {launchForm && menu.kind === "org" ? (
+          <LaunchOptionsForm
+            title={t("launchOptions.newTitle", {
+              org: resolveOrgName(menu.org, orgAliases),
+            })}
+            submitLabel={t("launchOptions.startSession")}
+            onCancel={closeMenu}
+            onSubmit={(claudeArgs) => {
+              onNewWithOptions?.(menu.org, claudeArgs);
               closeMenu();
             }}
-          >
-            {t("sessionList.newSession")}
-          </button>
+          />
+        ) : launchForm && menu.kind === "row" ? (
+          <LaunchOptionsForm
+            title={t("launchOptions.restartTitle")}
+            submitLabel={t("launchOptions.restartSubmit")}
+            note={t("launchOptions.restartNote")}
+            onCancel={closeMenu}
+            onSubmit={(claudeArgs) => {
+              onRestartWithOptions?.(menu.cockpitTerminalId, claudeArgs);
+              closeMenu();
+            }}
+          />
+        ) : menu.kind === "org" ? (
+          <>
+            <button
+              type="button"
+              role="menuitem"
+              className="session-context-item"
+              onClick={() => {
+                onNew(menu.org);
+                closeMenu();
+              }}
+            >
+              {t("sessionList.newSession")}
+            </button>
+            {onNewWithOptions !== undefined && (
+              <button
+                type="button"
+                role="menuitem"
+                className="session-context-item"
+                onClick={openLaunchForm}
+              >
+                {t("launchOptions.newSession")}
+              </button>
+            )}
+          </>
         ) : restartArmed && canRestart ? (
           <RestartConfirm
             target={target}
@@ -138,6 +203,27 @@ export function SessionContextMenu({
                     }}
                   >
                     {t("common.duplicateSession")}
+                  </button>
+                );
+              })()}
+            {onRestartWithOptions !== undefined &&
+              (() => {
+                const hasConversation =
+                  target !== undefined && claudeSessionId(target) !== null;
+                return (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="session-context-item"
+                    disabled={!hasConversation}
+                    title={
+                      hasConversation
+                        ? undefined
+                        : t("launchOptions.cannotRestart")
+                    }
+                    onClick={openLaunchForm}
+                  >
+                    {t("launchOptions.restart")}
                   </button>
                 );
               })()}

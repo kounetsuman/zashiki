@@ -65,6 +65,13 @@ export interface CockpitTerminalListViewProps {
    */
   onDuplicate?(cockpitTerminalId: string): void;
   onRestart?(cockpitTerminalId: string): void;
+  /** Start a session in the org with extra `claude` options. If omitted, the item is not shown in the org menu. */
+  onNewWithOptions?(org: string, claudeArgs: string[]): void;
+  /**
+   * Restart the terminal with extra `claude` options, ending a running claude first. If omitted, the item
+   * is not shown in the row menu.
+   */
+  onRestartWithOptions?(cockpitTerminalId: string, claudeArgs: string[]): void;
   /**
    * Copy the target session's Claude Code session id (`sid`) to the clipboard verbatim.
    * If omitted, the item is not shown in the row menu.
@@ -115,6 +122,8 @@ export function CockpitTerminalListView({
   connected = true,
   onDuplicate,
   onRestart,
+  onNewWithOptions,
+  onRestartWithOptions,
   onCopySessionId,
   onRename,
   onReorderOrgs,
@@ -180,17 +189,21 @@ export function CockpitTerminalListView({
   };
 
   // Height budget for keeping the menu on screen: Delete + (when provided) Rename + Duplicate +
-  // Restart + Copy session id. Restart only renders for a terminal with no claude in it, so it is
-  // counted per row; confirming replaces the menu with two rows rather than adding to it, which is
-  // shorter than what is budgeted here.
+  // Restart with options + Restart + Copy session id. Restart only renders for a terminal with no claude
+  // in it, so it is counted per row; confirming replaces the menu with two rows rather than adding to
+  // it, which is shorter than what is budgeted here.
   const rowItemCount = (s: CockpitTerminalInfo): number =>
     1 +
     (onRename !== undefined ? 1 : 0) +
     (onDuplicate !== undefined ? 1 : 0) +
+    (onRestartWithOptions !== undefined ? 1 : 0) +
     (onRestart !== undefined && canRestartCockpitTerminal(s) ? 1 : 0) +
     (onCopySessionId !== undefined ? 1 : 0);
-  const { menu, openOrgMenu, openRowMenu, closeMenu } =
-    useSessionContextMenu(rowItemCount);
+  const orgItemCount = onNewWithOptions !== undefined ? 2 : 1;
+  const { menu, openOrgMenu, openRowMenu, closeMenu } = useSessionContextMenu(
+    rowItemCount,
+    orgItemCount,
+  );
   const rename = useRowRename(cockpitTerminals, conversationTitles, onRename);
   const { confirmingClose, requestClose, confirmClose, cancelClose } =
     useConfirmClose(cockpitTerminals, onClose);
@@ -517,7 +530,9 @@ export function CockpitTerminalListView({
         <SessionContextMenu
           menu={menu}
           cockpitTerminals={cockpitTerminals}
+          orgAliases={orgAliases}
           onNew={onNew}
+          onNewWithOptions={onNewWithOptions}
           onClose={closeUnlessDeleting}
           isRenamable={rename.isRenamable}
           startRename={rename.startRename}
@@ -525,6 +540,7 @@ export function CockpitTerminalListView({
           onRename={onRename}
           onDuplicate={onDuplicate}
           onRestart={onRestart}
+          onRestartWithOptions={onRestartWithOptions}
           onCopySessionId={onCopySessionId}
         />
       )}

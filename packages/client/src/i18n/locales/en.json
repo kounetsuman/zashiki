@@ -35,7 +35,9 @@
     "restartClaudeDisabled": "This server does not launch Claude, so terminals cannot be restarted.",
     "restartFailed": "That terminal could not be relaunched and is now stopped. Restart it to pick the conversation back up.",
     "restartAlreadyRunning": "That terminal is running again, so there is nothing to restart.",
-    "restartUnreported": "That terminal has not been checked yet. Try again in a moment."
+    "restartUnreported": "That terminal has not been checked yet. Try again in a moment.",
+    "newOptionsRefused": "The session was not started: Zashiki cannot launch claude with those options.",
+    "restartOptionsRefused": "That terminal was not restarted: Zashiki cannot launch claude with those options."
   },
   "crashReport": {
     "title": "⚠ zashiki crashed last time",
@@ -222,6 +224,22 @@
       "afterCreate": "After creating it, the new org appears in the list right away.",
       "seeHelp": "For details, see \"Help\" in NAVIGATION (Ctrl+Alt+H)."
     }
+  },
+  "launchOptions": {
+    "newSession": "New session with options",
+    "restart": "Restart with options",
+    "cannotRestart": "claude has not started here, so there is no conversation to resume",
+    "newTitle": "New session in {{org}}",
+    "restartTitle": "Restart with options",
+    "fieldLabel": "Options for claude",
+    "startSession": "Start session",
+    "restartSubmit": "Restart",
+    "restartNote": "Ends the current Claude run, then resumes this conversation with these options.",
+    "unclosedQuote": "A quote is not closed.",
+    "tooMany": "Too many options: at most {{max}}.",
+    "tooLong": "An option is too long: at most {{max}} characters.",
+    "setByZashiki": "Zashiki sets {{arg}} itself. Remove it.",
+    "unusableInTerminal": "{{arg}} cannot be used in a Zashiki terminal. Remove it."
   },
   "tabBar": {
     "ariaLabel": "Open tabs",

@@ -35,7 +35,9 @@
     "restartClaudeDisabled": "この構成では Claude を起動しないため、ターミナルを再起動できません。",
     "restartFailed": "このターミナルを再起動できず、停止したままです。もう一度再起動すると会話を再開できます。",
     "restartAlreadyRunning": "このターミナルは再び動作しているため、再起動するものがありません。",
-    "restartUnreported": "このターミナルの状態はまだ確認されていません。少し待ってからお試しください。"
+    "restartUnreported": "このターミナルの状態はまだ確認されていません。少し待ってからお試しください。",
+    "newOptionsRefused": "セッションを開始しませんでした。このオプションではZashikiからclaudeを起動できません。",
+    "restartOptionsRefused": "このターミナルを再起動しませんでした。このオプションではZashikiからclaudeを起動できません。"
   },
   "crashReport": {
     "title": "⚠ 前回 zashiki が異常終了しました",
@@ -222,6 +224,22 @@
       "afterCreate": "作成すると、新しい組織はすぐに一覧へ表示されます。",
       "seeHelp": "詳しい使い方は NAVIGATION の「ヘルプ」（Ctrl+Alt+H）を参照してください。"
     }
+  },
+  "launchOptions": {
+    "newSession": "オプションを付けて新規セッション",
+    "restart": "オプションを付けて再起動",
+    "cannotRestart": "claude未起動のため再開できる会話がありません",
+    "newTitle": "{{org}}に新規セッション",
+    "restartTitle": "オプションを付けて再起動",
+    "fieldLabel": "claudeのオプション",
+    "startSession": "開始",
+    "restartSubmit": "再起動",
+    "restartNote": "今のClaudeを終了してから、この会話をこのオプションで再開します。",
+    "unclosedQuote": "引用符が閉じていません。",
+    "tooMany": "オプションが多すぎます（{{max}}個まで）。",
+    "tooLong": "長すぎるオプションがあります（{{max}}文字まで）。",
+    "setByZashiki": "{{arg}}はZashikiが付けます。外してください。",
+    "unusableInTerminal": "{{arg}}はZashikiのターミナルでは使えません。外してください。"
   },
   "tabBar": {
     "ariaLabel": "開いているタブ",
