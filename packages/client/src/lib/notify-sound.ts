@@ -74,13 +74,41 @@ const PRESET_VOICES: Record<SoundPreset, PresetVoice> = {
 
 const TONE_SEC = 0.14;
 const MASTER_GAIN = 0.2;
+const SUSPEND_AFTER_IDLE_MS = 1000;
 
 /**
  * One long-lived context (avoids the per-call startup glitch) feeding a limiter, so overlapping
  * notifications sum without clipping past the 0 dBFS ceiling. Lazy so no context is opened until the
- * first sound plays. Held for the page lifetime; the browser reclaims it on unload.
+ * first sound plays. Suspended a second after the last tone ends: a running context keeps the speaker
+ * output open, which keeps coreaudiod busy and stops macOS from idle-sleeping.
  */
 let audio: { ctx: AudioContext; master: GainNode } | null = null;
+let suspendTimer: ReturnType<typeof setTimeout> | undefined;
+let suspending: Promise<void> | null = null;
+let tonesPlaying = 0;
+
+function wake(ctx: AudioContext): void {
+  if (suspending !== null) {
+    void suspending.then(() => ctx.resume()).catch(() => undefined);
+    return;
+  }
+  // Autoplay policy can leave the context suspended until a user gesture.
+  if (ctx.state === "suspended") void ctx.resume().catch(() => undefined);
+}
+
+function suspendWhenIdle(ctx: AudioContext): void {
+  clearTimeout(suspendTimer);
+  suspendTimer = setTimeout(() => {
+    if (tonesPlaying > 0) return;
+    const done = ctx
+      .suspend()
+      .catch(() => undefined)
+      .finally(() => {
+        if (suspending === done) suspending = null;
+      });
+    suspending = done;
+  }, SUSPEND_AFTER_IDLE_MS);
+}
 
 function sharedAudio(): { ctx: AudioContext; master: GainNode } | null {
   const Ctor = globalThis.AudioContext;
@@ -112,8 +140,7 @@ export function playNotifySound(preset: SoundPreset): void {
     const shared = sharedAudio();
     if (shared === null) return;
     const { ctx, master } = shared;
-    // Autoplay policy can leave the context suspended until a user gesture.
-    if (ctx.state === "suspended") void ctx.resume().catch(() => undefined);
+    wake(ctx);
     const voice = PRESET_VOICES[preset] ?? PRESET_VOICES[DEFAULT_SOUND_PRESET];
     const now = ctx.currentTime;
     for (const [freq, at] of voice.tones) {
@@ -127,8 +154,13 @@ export function playNotifySound(preset: SoundPreset): void {
       gain.gain.linearRampToValueAtTime(0, now + at + TONE_SEC);
       osc.connect(gain);
       gain.connect(master);
+      osc.onended = () => {
+        tonesPlaying -= 1;
+        if (tonesPlaying === 0) suspendWhenIdle(ctx);
+      };
       osc.start(now + at);
       osc.stop(now + at + TONE_SEC);
+      tonesPlaying += 1;
     }
   } catch {
     // Sound is best-effort (does not block the notification itself)
