@@ -379,6 +379,21 @@ export const cockpitTerminalRestartSchema = z.object({
   rows: rowsSchema.optional(),
 });
 
+/**
+ * Restart the terminal with extra arguments for this one `claude` launch. Unlike `cockpitTerminal.restart`
+ * it ends a running claude first; the conversation resumes under the same id.
+ */
+export const cockpitTerminalRestartWithOptionsSchema = z.object({
+  t: z.literal("cockpitTerminal.restartWithOptions"),
+  cockpitTerminalId: cockpitTerminalIdSchema,
+  claudeArgs: claudeArgsSchema,
+  /** The term of the view asking, whose size the terminal restarts at. */
+  termId: termIdSchema.optional(),
+  /** The size the asking window last measured, for a window with no term open. Omitted with no termId: the size a view reported last. */
+  cols: colsSchema.optional(),
+  rows: rowsSchema.optional(),
+});
+
 /** New SESSION LIST display order after a row drag (the full ordered list of cockpit terminal ids). */
 export const cockpitTerminalReorderSchema = z.object({
   t: z.literal("cockpitTerminal.reorder"),
@@ -742,6 +757,7 @@ export const clientMessageSchema = z.discriminatedUnion("t", [
   cockpitTerminalNewSchema,
   cockpitTerminalCloseSchema,
   cockpitTerminalRestartSchema,
+  cockpitTerminalRestartWithOptionsSchema,
   cockpitTerminalReorderSchema,
   stateRefreshSchema,
   notificationDismissSchema,

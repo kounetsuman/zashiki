@@ -583,6 +583,22 @@ pub enum ClientMessage {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         rows: Option<u32>,
     },
+    /// Restart with extra arguments for this one `claude` launch. Unlike `CockpitTerminalRestart` it
+    /// ends a running claude first; the conversation resumes under the same id.
+    #[serde(rename = "cockpitTerminal.restartWithOptions", rename_all = "camelCase")]
+    CockpitTerminalRestartWithOptions {
+        cockpit_terminal_id: String,
+        claude_args: Vec<String>,
+        /// The term of the view asking, whose size the terminal restarts at.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        term_id: Option<String>,
+        /// The size the asking window last measured, for a window with no term open. Absent with no
+        /// `term_id`: the size a view reported last.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cols: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rows: Option<u32>,
+    },
     /// New SESSION LIST display order (the full ordered list of cockpit terminal ids).
     #[serde(rename = "cockpitTerminal.reorder", rename_all = "camelCase")]
     CockpitTerminalReorder { order: Vec<String> },
@@ -1554,6 +1570,26 @@ mod tests {
                 ClientMessage::CockpitTerminalRestart {
                     cockpit_terminal_id: "579fa8cf-4901-45cb-b9ec-17e229231a37".into(),
                     term_id: Some("t1".into()),
+                    cols: None,
+                    rows: None,
+                },
+            ),
+            (
+                r#"{"t":"cockpitTerminal.restartWithOptions","cockpitTerminalId":"579fa8cf-4901-45cb-b9ec-17e229231a37","claudeArgs":["--chrome"],"termId":"t1"}"#,
+                ClientMessage::CockpitTerminalRestartWithOptions {
+                    cockpit_terminal_id: "579fa8cf-4901-45cb-b9ec-17e229231a37".into(),
+                    claude_args: vec!["--chrome".into()],
+                    term_id: Some("t1".into()),
+                    cols: None,
+                    rows: None,
+                },
+            ),
+            (
+                r#"{"t":"cockpitTerminal.restartWithOptions","cockpitTerminalId":"579fa8cf-4901-45cb-b9ec-17e229231a37","claudeArgs":[]}"#,
+                ClientMessage::CockpitTerminalRestartWithOptions {
+                    cockpit_terminal_id: "579fa8cf-4901-45cb-b9ec-17e229231a37".into(),
+                    claude_args: vec![],
+                    term_id: None,
                     cols: None,
                     rows: None,
                 },

@@ -612,6 +612,77 @@ mod ws_control_tests {
         assert_eq!(sessions.len().await, 0);
     }
 
+    /// A terminal registered with a live process that no poll has reported on, as one running claude looks
+    /// before the first pass.
+    async fn serve_with_a_live_terminal() -> (
+        tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>,
+        Arc<crate::session_registry::SessionRegistry>,
+    ) {
+        let hub = ControlHub::new(ConfigView::default(), vec![], snapshot("@1"));
+        let services = test_services(hub, vec![]);
+        let sessions = services.sessions.clone();
+        let mut cmd = portable_pty::CommandBuilder::new("sleep");
+        cmd.arg("30");
+        sessions
+            .create_with_meta(
+                RESTART_SID.to_string(),
+                crate::pty_host::PtyConfig::new(cmd),
+                crate::session_registry::SessionMeta {
+                    cwd: "/tmp".to_string(),
+                    wname: "work".to_string(),
+                    claude_session: None,
+                },
+            )
+            .await
+            .unwrap();
+        let port = serve(Some(services)).await;
+        let mut ws = connect(port).await;
+        drain_handshake(&mut ws).await;
+        (ws, sessions)
+    }
+
+    const RESTART_SID: &str = "579fa8cf-4901-45cb-b9ec-17e229231a37";
+
+    /// A plain restart is only for a terminal with no claude in it; restarting with options is offered
+    /// while claude runs, so it goes on to the relaunch (which this server, launching no claude, declines).
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn restart_with_options_does_not_wait_for_claude_to_stop() {
+        let (mut ws, _sessions) = serve_with_a_live_terminal().await;
+
+        ws.send(TMsg::Text(format!(
+            r#"{{"t":"cockpitTerminal.restart","cockpitTerminalId":"{RESTART_SID}"}}"#
+        )))
+        .await
+        .unwrap();
+        let plain = next_error_text(&mut ws).await;
+        assert!(plain.contains("restart_unreported"), "{plain}");
+
+        ws.send(TMsg::Text(format!(
+            r#"{{"t":"cockpitTerminal.restartWithOptions","cockpitTerminalId":"{RESTART_SID}","claudeArgs":["--chrome"]}}"#
+        )))
+        .await
+        .unwrap();
+        let with_options = next_error_text(&mut ws).await;
+        assert!(with_options.contains("restart_claude_disabled"), "{with_options}");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn restart_with_options_refuses_an_option_zashiki_reserves() {
+        let (mut ws, sessions) = serve_with_a_live_terminal().await;
+        let before = sessions.get(RESTART_SID).await.unwrap().pid();
+
+        ws.send(TMsg::Text(format!(
+            r#"{{"t":"cockpitTerminal.restartWithOptions","cockpitTerminalId":"{RESTART_SID}","claudeArgs":["--session-id"]}}"#
+        )))
+        .await
+        .unwrap();
+        let err = next_error_text(&mut ws).await;
+        assert!(err.contains("restart_options_refused"), "{err}");
+        assert_eq!(sessions.get(RESTART_SID).await.unwrap().pid(), before);
+    }
+
     #[tokio::test]
     async fn term_open_on_existing_term_is_term_exists() {
         let hub = ControlHub::new(ConfigView::default(), vec![], snapshot("@1"));
