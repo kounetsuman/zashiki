@@ -54,23 +54,30 @@ export function LaunchOptionsForm({
     if (parsed.ok) onSubmit(parsed.args);
   };
 
-  const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>): void => {
+  const onFieldKeyDown = (e: React.KeyboardEvent<HTMLInputElement>): void => {
     if (e.nativeEvent.isComposing) return;
     if (e.key === "Enter") {
       e.preventDefault();
       submit();
-    } else if (e.key === "Escape") {
+    }
+  };
+
+  // Keys stop here so they don't run the session list's shortcuts, which also
+  // keeps Escape from the menu's own window listener, so the form closes itself.
+  const onFormKeyDown = (e: React.KeyboardEvent<HTMLFormElement>): void => {
+    e.stopPropagation();
+    if (e.key === "Escape" && !e.nativeEvent.isComposing) {
       e.preventDefault();
       onCancel();
     }
   };
 
   return (
-    // Clicks would close the menu through its backdrop, and keys would run the session list's shortcuts.
+    // Clicks would close the menu through its backdrop.
     <form
       className="launch-options"
       onClick={(e) => e.stopPropagation()}
-      onKeyDown={(e) => e.stopPropagation()}
+      onKeyDown={onFormKeyDown}
       onSubmit={(e) => {
         e.preventDefault();
         submit();
@@ -92,7 +99,7 @@ export function LaunchOptionsForm({
           spellCheck={false}
           value={text}
           onChange={(e) => setText(e.target.value)}
-          onKeyDown={onKeyDown}
+          onKeyDown={onFieldKeyDown}
         />
       </div>
       {!parsed.ok && (

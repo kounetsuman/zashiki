@@ -78,6 +78,23 @@ describe("LaunchOptionsForm", () => {
     expect(listKeyDown).not.toHaveBeenCalled();
   });
 
+  it("closes on Escape wherever the focus is inside the form", () => {
+    const onCancel = vi.fn();
+    render(
+      <LaunchOptionsForm
+        title="New"
+        submitLabel="Go"
+        onCancel={onCancel}
+        onSubmit={vi.fn()}
+      />,
+    );
+    fireEvent.keyDown(screen.getByRole("textbox"), { key: "Escape" });
+    fireEvent.keyDown(screen.getByRole("button", { name: "取消" }), {
+      key: "Escape",
+    });
+    expect(onCancel).toHaveBeenCalledTimes(2);
+  });
+
   it("does not submit on the Enter that confirms an IME composition", () => {
     const { onSubmit, field } = renderForm();
     fireEvent.keyDown(field, { key: "Enter", isComposing: true });
