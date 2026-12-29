@@ -551,6 +551,9 @@ pub enum ClientMessage {
     #[serde(rename = "cockpitTerminal.new", rename_all = "camelCase")]
     CockpitTerminalNew {
         org: String,
+        /// Extra arguments for this one `claude` launch. Empty for a plain new session; never remembered.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        claude_args: Vec<String>,
         /// Source Claude session id to fork into the new terminal (duplicate). Absent for a plain new session.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         resume_sid: Option<String>,
@@ -1480,6 +1483,7 @@ mod tests {
                 r#"{"t":"cockpitTerminal.new","org":"charlie"}"#,
                 ClientMessage::CockpitTerminalNew {
                     org: "charlie".into(),
+                    claude_args: vec![],
                     resume_sid: None,
                     term_id: None,
                     cols: None,
@@ -1490,6 +1494,7 @@ mod tests {
                 r#"{"t":"cockpitTerminal.new","org":"charlie","termId":"t1"}"#,
                 ClientMessage::CockpitTerminalNew {
                     org: "charlie".into(),
+                    claude_args: vec![],
                     resume_sid: None,
                     term_id: Some("t1".into()),
                     cols: None,
@@ -1500,6 +1505,7 @@ mod tests {
                 r#"{"t":"cockpitTerminal.new","org":"charlie","cols":200,"rows":50}"#,
                 ClientMessage::CockpitTerminalNew {
                     org: "charlie".into(),
+                    claude_args: vec![],
                     resume_sid: None,
                     term_id: None,
                     cols: Some(200),
@@ -1510,7 +1516,19 @@ mod tests {
                 r#"{"t":"cockpitTerminal.new","org":"charlie","resumeSid":"1b4e28ba-2fa1-11d2-883f-0016d3cca427"}"#,
                 ClientMessage::CockpitTerminalNew {
                     org: "charlie".into(),
+                    claude_args: vec![],
                     resume_sid: Some("1b4e28ba-2fa1-11d2-883f-0016d3cca427".into()),
+                    term_id: None,
+                    cols: None,
+                    rows: None,
+                },
+            ),
+            (
+                r#"{"t":"cockpitTerminal.new","org":"charlie","claudeArgs":["--chrome","--model","opus"]}"#,
+                ClientMessage::CockpitTerminalNew {
+                    org: "charlie".into(),
+                    claude_args: vec!["--chrome".into(), "--model".into(), "opus".into()],
+                    resume_sid: None,
                     term_id: None,
                     cols: None,
                     rows: None,

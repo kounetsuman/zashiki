@@ -588,6 +588,30 @@ mod ws_control_tests {
         assert!(err.contains(r#""t":"error""#) && err.contains("unknown_org"));
     }
 
+    /// The client refuses reserved options before sending; anything that sends one anyway gets an answer
+    /// and no terminal.
+    #[tokio::test]
+    async fn session_new_refuses_an_option_zashiki_reserves() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().to_string_lossy().to_string();
+        let org = tmp.path().file_name().unwrap().to_string_lossy().to_string();
+        let hub = ControlHub::new(ConfigView::default(), vec![], snapshot("@1"));
+        let services = test_services(hub, vec![root]);
+        let sessions = services.sessions.clone();
+        let port = serve(Some(services)).await;
+        let mut ws = connect(port).await;
+        drain_handshake(&mut ws).await;
+
+        ws.send(TMsg::Text(format!(
+            r#"{{"t":"cockpitTerminal.new","org":"{org}","claudeArgs":["--chrome","--resume=x"]}}"#
+        )))
+        .await
+        .unwrap();
+        let err = next_error_text(&mut ws).await;
+        assert!(err.contains(r#""t":"error""#) && err.contains("new_options_refused"), "{err}");
+        assert_eq!(sessions.len().await, 0);
+    }
+
     #[tokio::test]
     async fn term_open_on_existing_term_is_term_exists() {
         let hub = ControlHub::new(ConfigView::default(), vec![], snapshot("@1"));

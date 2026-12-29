@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { claudeArgsSchema } from "./claude-args.js";
 import {
   dashboardSettingsSchema,
   fileSizeLimitsSchema,
@@ -353,6 +354,8 @@ export const cockpitTerminalNewSchema = z.object({
   org: z.string().min(1),
   /** Source Claude session id to fork into the new terminal (duplicate). Omitted for a plain new session. */
   resumeSid: z.string().max(256).optional(),
+  /** Extra arguments for this one `claude` launch ("New session with options"). Not remembered. */
+  claudeArgs: claudeArgsSchema.optional(),
   /** The term of the view asking, whose size the terminal starts at. */
   termId: termIdSchema.optional(),
   /** The size the asking window last measured, for a window with no term open. Omitted with no termId: the size a view reported last. */

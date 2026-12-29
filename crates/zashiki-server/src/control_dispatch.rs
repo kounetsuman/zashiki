@@ -337,13 +337,15 @@ pub(crate) async fn handle_client_message(
         }
         ClientMessage::CockpitTerminalNew {
             org,
+            claude_args,
             resume_sid,
             term_id,
             cols,
             rows,
         } => {
             let asking = AskingView::new(term_id, cols, rows);
-            handle_session_new(socket, services, &org, resume_sid.as_deref(), &asking).await
+            handle_session_new(socket, services, &org, resume_sid.as_deref(), &claude_args, &asking)
+                .await
         }
         // close aggregates killpg + reap + deregistration + deleting the kept output, and is idempotent
         // even when absent (the bool is discarded).

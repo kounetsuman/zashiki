@@ -6,13 +6,18 @@ use crate::session_registry::{ReplaceOutcome, SessionMeta};
 
 /// Validates the org and creates a new session. Spawns an owned PTY and registers it. A `resume_sid` forks
 /// that Claude session into the new terminal (duplicate); it is ignored unless it is a valid UUID.
+/// `claude_args` are added to this one launch, and refused before anything starts if Zashiki reserves one.
 pub(crate) async fn handle_session_new(
     socket: &mut WebSocket,
     services: &ControlServices,
     org: &str,
     resume_sid: Option<&str>,
+    claude_args: &[String],
     asking: &AskingView,
 ) -> bool {
+    if let Some(message) = crate::claude_args::refusal(claude_args) {
+        return crate::control_dispatch::reply_refusal(socket, "new_options_refused", &message).await;
+    }
     // Resolve to an owned String before any await: the read guard must not be held across await points.
     let root = {
         let guard = services.repos.read().unwrap();
@@ -26,7 +31,7 @@ pub(crate) async fn handle_session_new(
     let name = basename(&root);
     let resume_sid = resume_sid.filter(|s| zashiki_core::save_file::is_uuid_sid(s));
     let view_size = asking.size(services);
-    new_owned_session(socket, services, &root, &name, resume_sid, view_size).await
+    new_owned_session(socket, services, &root, &name, resume_sid, claude_args, view_size).await
 }
 
 /// The size of a view showing terminal `id` (the first by term id when several do).
@@ -72,6 +77,7 @@ async fn new_owned_session(
     root: &str,
     name: &str,
     resume_sid: Option<&str>,
+    claude_args: &[String],
     view_size: Option<(u16, u16)>,
 ) -> bool {
     let sid = uuid::Uuid::new_v4().to_string();
@@ -97,6 +103,7 @@ async fn new_owned_session(
         &shell,
         &claude,
         settings.as_deref(),
+        claude_args,
     );
     match services
         .sessions
@@ -351,7 +358,7 @@ pub(crate) async fn restart_in_place(
     };
     let entry = relaunch_entry(id, meta);
     // `plan_resume` declines only a non-UUID sid, which the check above already refused.
-    let plan = crate::session_restore::plan_resume(&entry, shell, claude, settings)
+    let plan = crate::session_restore::plan_resume(&entry, shell, claude, settings, &[])
         .expect("a uuid sid always plans a resume");
     // Marked before the swap, not after: `replace` releases its per-id claim as it returns, and marking
     // afterwards would leave a moment where the id is neither claimed nor marked — long enough for a
