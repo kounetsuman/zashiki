@@ -5,6 +5,7 @@ import {
   type FileSizeLimits,
   type FooterThresholds,
   type HooksStatusMessage,
+  type LaunchPreset,
   type NotificationSettings,
   type RuntimeUpdateStatusMessage,
   type StallRules,
@@ -17,6 +18,7 @@ import { type Locale, SUPPORTED_LOCALES } from "../i18n/detect.js";
 import { DashboardSettingsField } from "./DashboardSettingsField.js";
 import { FileSizeLimitsField } from "./FileSizeLimitsField.js";
 import { FooterThresholdsField } from "./FooterThresholdsField.js";
+import { LaunchPresetsField } from "./LaunchPresetsField.js";
 import { LogFileRows, LogFilesField } from "./LogFilesField.js";
 import { Modal } from "./Modal.js";
 import { NotificationSettingsField } from "./NotificationSettingsField.js";
@@ -148,6 +150,10 @@ export interface SettingsModalProps {
   hooksStatus?: Omit<HooksStatusMessage, "t">;
   /** Install (true) or remove (false) the integration (hooks.register / hooks.unregister). */
   onSetHooksRegistered?(register: boolean): void;
+  /** The saved launch-option presets. Omit (with the handler) to hide the section. */
+  launchPresets?: readonly LaunchPreset[];
+  /** Persist the whole list of launch-option presets. */
+  onSaveLaunchPresets?(presets: LaunchPreset[]): void;
   /** Detected Claude Code CLI installations (from runtime.info). Omit (with the handlers) to hide the tab. */
   runtimeInstalls?: ClaudeInstall[];
   /** Latest runtime.update progress (from runtime.update.status); null before any update. */
@@ -224,6 +230,8 @@ export function SettingsModal({
   onSetNotifications,
   hooksStatus,
   onSetHooksRegistered,
+  launchPresets,
+  onSaveLaunchPresets,
   runtimeInstalls,
   runtimeUpdateStatus,
   onRefreshRuntime,
@@ -276,11 +284,14 @@ export function SettingsModal({
     onRefreshRuntime !== undefined && onUpdateRuntime !== undefined;
   const hasIntegration =
     onSetHooksRegistered !== undefined && hooksStatus !== undefined;
+  const hasLaunchPresets =
+    onSaveLaunchPresets !== undefined && launchPresets !== undefined;
+  const hasClaudeCodeTab = hasRuntime || hasIntegration || hasLaunchPresets;
   const tabs: ModalTab<SettingsTab>[] = [
     { id: "general", label: t("settings.tabGeneral") },
     { id: "organizations", label: t("settings.tabOrganizations") },
     { id: "notifications", label: t("settings.tabNotifications") },
-    ...(hasRuntime || hasIntegration
+    ...(hasClaudeCodeTab
       ? [{ id: "claudeCode" as const, label: t("settings.tabClaudeCode") }]
       : []),
     { id: "developer", label: t("settings.tabDeveloper") },
@@ -658,7 +669,7 @@ export function SettingsModal({
                   />
                 ),
             )}
-            {(hasRuntime || hasIntegration) &&
+            {hasClaudeCodeTab &&
               panel(
                 "claudeCode",
                 <>
@@ -689,6 +700,17 @@ export function SettingsModal({
                           />
                         )}
                       </SettingsRow>
+                    </SettingsSection>
+                  )}
+                  {hasLaunchPresets && (
+                    <SettingsSection
+                      heading={t("settings.section.launchPresets")}
+                      description={t("settings.section.launchPresetsDesc")}
+                    >
+                      <LaunchPresetsField
+                        value={launchPresets}
+                        onSave={onSaveLaunchPresets}
+                      />
                     </SettingsSection>
                   )}
                   {hasRuntime && (

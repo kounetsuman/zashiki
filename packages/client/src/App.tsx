@@ -2046,6 +2046,8 @@ export function App({
             onSaveStallRules={saveStallRules}
             notificationSettings={notificationSettings}
             onSetNotifications={saveNotifications}
+            launchPresets={launchPresets}
+            onSaveLaunchPresets={saveLaunchPresets}
             hooksStatus={hooksStatus ?? undefined}
             onSetHooksRegistered={setHooksRegistered}
             runtimeInstalls={runtimeInstalls}

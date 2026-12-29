@@ -508,6 +508,8 @@
       "integration": "連携",
       "cli": "CLI",
       "cliDesc": "このMacで見つかったClaude Code CLIです。「使用中」のCLIでCockpit Terminalを起動します。",
+      "launchPresets": "起動オプションのプリセット",
+      "launchPresetsDesc": "「オプションを付けて新規セッション」と「オプションを付けて再起動」の入力欄の下に、名前で出すオプションです。",
       "terminal": "ターミナル",
       "inspect": "調査用の画面",
       "logs": "ログ",
@@ -626,6 +628,14 @@
         "operations": "ターミナルを開くなどの操作にかかった時間。",
         "input": "ターミナルに入力したキー。パスワードも残るので、調べ終わったらオフにしてください。"
       }
+    },
+    "launchPresets": {
+      "empty": "プリセットはまだありません。",
+      "name": "プリセットの名前",
+      "namePlaceholder": "名前",
+      "args": "プリセットのオプション",
+      "delete": "プリセットを削除",
+      "add": "プリセットを追加"
     },
     "stallRules": {
       "launchLimitMin": "起動してからの時間",

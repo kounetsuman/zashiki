@@ -508,6 +508,8 @@
       "integration": "Integration",
       "cli": "CLI",
       "cliDesc": "Claude Code CLIs found on this Mac. Cockpit Terminals launch with the one \"In use\".",
+      "launchPresets": "Launch presets",
+      "launchPresetsDesc": "Options offered by name under the field of New session with options and Restart with options.",
       "terminal": "Terminal",
       "inspect": "Inspection tools",
       "logs": "Logs",
@@ -626,6 +628,14 @@
         "operations": "How long actions took, such as opening a terminal.",
         "input": "Keys typed into terminals. Passwords are kept too, so switch it off when you are done."
       }
+    },
+    "launchPresets": {
+      "empty": "No presets yet.",
+      "name": "Preset name",
+      "namePlaceholder": "Name",
+      "args": "Preset options",
+      "delete": "Delete preset",
+      "add": "Add preset"
     },
     "stallRules": {
       "launchLimitMin": "Time since launch",

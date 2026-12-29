@@ -715,6 +715,32 @@ describe("SettingsModal Developer tab", () => {
   });
 });
 
+describe("SettingsModal launch presets", () => {
+  it("puts the presets on the Claude Code tab, even without the integration or the CLI list", () => {
+    const onSave = vi.fn();
+    render(
+      <SettingsModal
+        language="ja"
+        onSaveLanguage={noop}
+        onClose={noop}
+        launchPresets={[{ name: "Chrome", args: "--chrome" }]}
+        onSaveLaunchPresets={onSave}
+      />,
+    );
+    fireEvent.click(screen.getByRole("tab", { name: "Claude Code" }));
+    expect(screen.getByText("起動オプションのプリセット")).toBeTruthy();
+    const name = screen.getByRole("textbox", {
+      name: "プリセットの名前",
+    }) as HTMLInputElement;
+    expect(name.value).toBe("Chrome");
+    fireEvent.change(name, { target: { value: "Browser" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    expect(onSave).toHaveBeenCalledWith([
+      { name: "Browser", args: "--chrome" },
+    ]);
+  });
+});
+
 describe("SettingsModal Claude Code integration", () => {
   const status = {
     hooksRegistered: false,
