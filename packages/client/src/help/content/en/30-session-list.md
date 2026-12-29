@@ -8,6 +8,15 @@ Double-click a row, or move focus with `↑` / `↓` and press `Enter`, to switc
 The trash button at the right end of a row appears only on the row under the pointer, the focused row, and the selected row. The first click turns it into a red "Delete" and tints the whole row red; a second click closes that session. Clicking anywhere else or pressing `Esc` cancels.
 :clip:session-list-delete:
 
+## Starting with claude options
+
+Right-click an org heading and choose **New session with options**, or right-click a row and choose **Restart with options**. The menu turns into a one-line field after `claude`; type the options, then press `Enter` (`Esc` closes it). Leave it empty to start or restart without any.
+
+- The options apply to that one launch. A later restart or resume, including the one after switching accounts, starts without them.
+- **Restart with options** ends the Claude run in that terminal, even one that is working, and resumes its conversation with the options. It needs a conversation to resume, so it is greyed out on a terminal where claude has not started.
+- Put a value with spaces in quotes: `--append-system-prompt "be brief"`.
+- Options Zashiki passes itself (`--resume`, `--continue`, `--session-id`, `--settings`, and the like) and ones that cannot run in a Zashiki terminal (`-p`, `--worktree`, `--tmux`, and the like) are refused with a message under the field. Other options are not checked: if claude rejects one, it says so in the terminal.
+
 ## Status icons
 
 The leading icon on each row is its current state.
