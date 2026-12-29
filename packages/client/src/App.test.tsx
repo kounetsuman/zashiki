@@ -349,6 +349,7 @@ describe("App", () => {
         serverLogEnabled: true,
         operationsLogEnabled: true,
         photoFolder: "~/Downloads",
+        launchPresets: [],
       }),
     );
     expect(i18n.language).toBe("en");
@@ -1410,6 +1411,7 @@ describe("App", () => {
       serverLogEnabled: true,
       operationsLogEnabled: true,
       photoFolder: "~/Downloads",
+      launchPresets: [],
     });
     act(() => control.emit(configSync(false)));
     expect(notifier.isEnabled()).toBe(false);
@@ -2204,6 +2206,7 @@ describe("App dashboard on launch", () => {
     serverLogEnabled: true,
     operationsLogEnabled: true,
     photoFolder: "~/Downloads",
+    launchPresets: [],
   });
 
   it("puts the configured page in front of the cockpit once the settings arrive, and Escape dismisses it", async () => {

@@ -7,6 +7,7 @@ import {
   logFileMaxMbSchema,
   notificationSettingsSchema,
 } from "./config.js";
+import { launchPresetSchema, launchPresetsSchema } from "./launch-presets.js";
 import { notificationSchema, notifyKindSchema } from "./notifications.js";
 import { DEFAULT_PHOTO_FOLDER, photoEntrySchema } from "./photo-shelf.js";
 import { isUuidSid } from "./save-file.js";
@@ -460,6 +461,15 @@ export const configSetPhotoFolderSchema = z.object({
 });
 
 /**
+ * The saved launch-option presets from SETTINGS or the launch-options form. The whole list is sent;
+ * the server persists it to config.json and distributes config.sync.
+ */
+export const configSetLaunchPresetsSchema = z.object({
+  t: z.literal("config.setLaunchPresets"),
+  launchPresets: z.array(launchPresetSchema),
+});
+
+/**
  * Status-footer severity threshold change from SETTINGS. The server persists it to config.json and
  * distributes config.sync, like the language change.
  */
@@ -766,6 +776,7 @@ export const clientMessageSchema = z.discriminatedUnion("t", [
   configSetMemoEnabledSchema,
   configSetEditorSchema,
   configSetPhotoFolderSchema,
+  configSetLaunchPresetsSchema,
   configSetFooterThresholdsSchema,
   configSetNotificationsSchema,
   configSetDashboardSchema,
@@ -892,6 +903,8 @@ export const configSyncSchema = z.object({
     .string()
     .catch(DEFAULT_PHOTO_FOLDER)
     .default(DEFAULT_PHOTO_FOLDER),
+  /** The saved launch-option presets, shared by every org (defaults to none; omitted by old servers). */
+  launchPresets: launchPresetsSchema,
 });
 
 /**

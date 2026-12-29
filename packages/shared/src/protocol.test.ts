@@ -429,6 +429,13 @@ describe("clientMessageSchema", () => {
     [{ t: "config.setEditor", editor: "code -w" }],
     [{ t: "config.setEditor", editor: "" }],
     [{ t: "config.setPhotoFolder", photoFolder: "~/Pictures" }],
+    [{ t: "config.setLaunchPresets", launchPresets: [] }],
+    [
+      {
+        t: "config.setLaunchPresets",
+        launchPresets: [{ name: "Chrome", args: "--chrome" }],
+      },
+    ],
     [
       {
         t: "config.setFooterThresholds",
@@ -507,6 +514,8 @@ describe("clientMessageSchema", () => {
     [{ t: "config.setEditor" }], // editor missing
     [{ t: "config.setEditor", editor: 1 }], // editor not a string
     [{ t: "config.setPhotoFolder" }], // photoFolder missing
+    [{ t: "config.setLaunchPresets" }], // launchPresets missing
+    [{ t: "config.setLaunchPresets", launchPresets: [{ name: "Chrome" }] }], // a preset without its options
     [{ t: "cockpitTerminal.new", org: "kilo", claudeArgs: "--chrome" }], // claudeArgs not a list
     [
       {
@@ -642,6 +651,7 @@ describe("serverMessageSchema", () => {
         serverLogEnabled: true,
         operationsLogEnabled: true,
         photoFolder: "~/Downloads",
+        launchPresets: [],
       },
     ],
     [
@@ -687,6 +697,7 @@ describe("serverMessageSchema", () => {
         serverLogEnabled: false,
         operationsLogEnabled: false,
         photoFolder: "~/Pictures/In box",
+        launchPresets: [{ name: "Chrome", args: "--chrome" }],
       },
     ],
     [{ t: "update.check.result", status: "available", version: "0.2.0" }],
@@ -748,7 +759,7 @@ describe("serverMessageSchema", () => {
     });
   });
 
-  it("defaults omitted config.sync updateCheck/language/accountUsage/memoEnabled/editor/footerThresholds/notifications/dashboard/fileSizeLimits/serverLogEnabled/operationsLogEnabled/photoFolder (compatible with old servers)", () => {
+  it("defaults omitted config.sync updateCheck/language/accountUsage/memoEnabled/editor/footerThresholds/notifications/dashboard/fileSizeLimits/serverLogEnabled/operationsLogEnabled/photoFolder/launchPresets (compatible with old servers)", () => {
     expect(
       serverMessageSchema.parse({
         t: "config.sync",
@@ -770,6 +781,7 @@ describe("serverMessageSchema", () => {
       serverLogEnabled: true,
       operationsLogEnabled: true,
       photoFolder: "~/Downloads",
+      launchPresets: [],
     });
   });
 
