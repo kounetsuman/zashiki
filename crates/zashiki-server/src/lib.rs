@@ -6,6 +6,7 @@
 
 pub mod account_status;
 pub mod background_tasks;
+pub mod claude_args;
 pub mod claude_projects;
 pub mod claude_settings;
 pub mod claude_settings_io;

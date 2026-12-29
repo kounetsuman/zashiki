@@ -9,6 +9,16 @@ export {
   type StallRules,
 } from "./background-tasks.js";
 export {
+  CLAUDE_ARG_MAX_LENGTH,
+  CLAUDE_ARGS_MAX_COUNT,
+  CLAUDE_ARGS_SET_BY_ZASHIKI,
+  CLAUDE_ARGS_UNUSABLE_IN_TERMINAL,
+  type ClaudeArgsProblem,
+  type ClaudeArgsResult,
+  claudeArgsSchema,
+  parseClaudeArgs,
+} from "./claude-args.js";
+export {
   DASHBOARD_FREQUENCIES,
   DASHBOARD_SHOW_ON,
   type DashboardFrequency,
