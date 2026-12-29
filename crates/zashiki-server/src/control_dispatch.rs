@@ -132,6 +132,23 @@ pub(crate) async fn handle_client_message(
             }
             true
         }
+        // Persist the launch-option presets and broadcast config.sync. The written value is re-read, so
+        // read_config's skipping of malformed entries is the authoritative sanitizer.
+        ClientMessage::ConfigSetLaunchPresets { launch_presets } => {
+            if let Some(path) = &services.config_path {
+                if let Err(e) = crate::config::write_config_launch_presets(path, &launch_presets) {
+                    return report_error(
+                        socket,
+                        &services.hub,
+                        "config_write_failed",
+                        &format!("config の書き込みに失敗しました: {e}"),
+                    )
+                    .await;
+                }
+                services.hub.publish_config(crate::config::read_config(path));
+            }
+            true
+        }
         // Persist the status-footer severity thresholds and broadcast config.sync (like the language
         // change). The written value is re-read, so read_config's clamp is the authoritative sanitizer.
         ClientMessage::ConfigSetFooterThresholds { footer_thresholds } => {

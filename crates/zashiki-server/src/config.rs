@@ -17,7 +17,7 @@ use std::time::{Duration, SystemTime};
 use crate::control::{ConfigView, ControlHub};
 use crate::protocol::{
     DashboardFrequency, DashboardSettings, DashboardShowOn, ElapsedBands, FileSizeLimits,
-    FooterBand, FooterThresholds, NotificationSettings, NotifyCategories, NotifyCategoryPref, SoundPreset,
+    FooterBand, FooterThresholds, LaunchPreset, NotificationSettings, NotifyCategories, NotifyCategoryPref, SoundPreset,
     LogFileMaxMb, MaxVisibleToasts, TokenBands, UsageBands, whole_number_saturating,
 };
 
@@ -75,7 +75,26 @@ fn parse_config(input: Option<&serde_json::Value>) -> ConfigView {
         server_log_enabled: field("serverLogEnabled", true),
         operations_log_enabled: field("operationsLogEnabled", true),
         photo_folder,
+        launch_presets: parse_launch_presets(obj),
     }
+}
+
+/// Parse `launchPresets`. A missing or non-list value is none; an entry without a text name and
+/// options, or with a blank name, is skipped on its own.
+fn parse_launch_presets(
+    obj: Option<&serde_json::Map<String, serde_json::Value>>,
+) -> Vec<LaunchPreset> {
+    let Some(entries) = obj.and_then(|o| o.get("launchPresets")).and_then(|v| v.as_array()) else {
+        return Vec::new();
+    };
+    entries
+        .iter()
+        .filter_map(|entry| {
+            let name = entry.get("name")?.as_str()?.trim();
+            let args = entry.get("args")?.as_str()?;
+            (!name.is_empty()).then(|| LaunchPreset { name: name.to_string(), args: args.to_string() })
+        })
+        .collect()
 }
 
 /// Parse `logFileMaxMb`. A whole number is clamped into range (one too large for i64 clamps to the
@@ -270,6 +289,11 @@ pub fn write_config_editor(path: &Path, editor: &str) -> std::io::Result<()> {
 
 pub fn write_config_photo_folder(path: &Path, folder: &str) -> std::io::Result<()> {
     write_config_field(path, "photoFolder", serde_json::Value::String(folder.to_string()))
+}
+
+pub fn write_config_launch_presets(path: &Path, presets: &[LaunchPreset]) -> std::io::Result<()> {
+    let value = serde_json::to_value(presets).unwrap_or(serde_json::Value::Null);
+    write_config_field(path, "launchPresets", value)
 }
 
 pub fn write_config_footer_thresholds(
@@ -576,6 +600,51 @@ mod tests {
 
         let c = read_config(&path);
         assert_eq!(c.dashboard, dashboard);
+        assert_eq!(c.language, Some("en".into())); // existing fields are preserved
+    }
+
+    #[test]
+    fn parse_config_launch_presets_defaults_to_none() {
+        assert!(parse(json!({})).launch_presets.is_empty());
+        assert!(parse(json!({"launchPresets": "--chrome"})).launch_presets.is_empty());
+    }
+
+    #[test]
+    fn parse_config_launch_presets_keeps_only_named_presets_with_text_options() {
+        let presets = parse(json!({
+            "launchPresets": [
+                { "name": "Chrome", "args": "--chrome" },
+                { "name": "   ", "args": "--chrome" },
+                { "name": "No options" },
+                { "name": 3, "args": "--chrome" },
+                "--chrome",
+                { "name": "Brief", "args": "--append-system-prompt \"be brief\"" }
+            ]
+        }))
+        .launch_presets;
+        assert_eq!(
+            presets,
+            vec![
+                LaunchPreset { name: "Chrome".into(), args: "--chrome".into() },
+                LaunchPreset {
+                    name: "Brief".into(),
+                    args: r#"--append-system-prompt "be brief""#.into(),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn write_config_launch_presets_round_trips_and_preserves_other_fields() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        std::fs::write(&path, r#"{"language": "en"}"#).unwrap();
+
+        let presets = vec![LaunchPreset { name: "Chrome".into(), args: "--chrome".into() }];
+        write_config_launch_presets(&path, &presets).unwrap();
+
+        let c = read_config(&path);
+        assert_eq!(c.launch_presets, presets);
         assert_eq!(c.language, Some("en".into())); // existing fields are preserved
     }
 
