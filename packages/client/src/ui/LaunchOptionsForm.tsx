@@ -66,10 +66,11 @@ export function LaunchOptionsForm({
   };
 
   return (
-    // biome-ignore lint/a11y/useKeyWithClickEvents: only keeps clicks inside the form from reaching the menu's backdrop, which closes it
+    // Clicks would close the menu through its backdrop, and keys would run the session list's shortcuts.
     <form
       className="launch-options"
       onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => e.stopPropagation()}
       onSubmit={(e) => {
         e.preventDefault();
         submit();

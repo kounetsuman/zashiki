@@ -58,6 +58,26 @@ describe("LaunchOptionsForm", () => {
     expect(onSubmit).toHaveBeenCalledWith(["--chrome"]);
   });
 
+  it("keeps keys typed in the field from reaching the session list's shortcuts", () => {
+    const listKeyDown = vi.fn();
+    render(
+      // biome-ignore lint/a11y/noStaticElementInteractions: stands in for the session list's key handler
+      <div onKeyDown={listKeyDown}>
+        <LaunchOptionsForm
+          title="New"
+          submitLabel="Go"
+          onCancel={vi.fn()}
+          onSubmit={vi.fn()}
+        />
+      </div>,
+    );
+    const field = screen.getByRole("textbox");
+    for (const key of ["Enter", "ArrowDown", "ArrowUp", "n", "x"]) {
+      fireEvent.keyDown(field, { key, ctrlKey: key.length === 1 });
+    }
+    expect(listKeyDown).not.toHaveBeenCalled();
+  });
+
   it("does not submit on the Enter that confirms an IME composition", () => {
     const { onSubmit, field } = renderForm();
     fireEvent.keyDown(field, { key: "Enter", isComposing: true });
