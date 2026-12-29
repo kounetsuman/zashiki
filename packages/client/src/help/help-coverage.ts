@@ -30,6 +30,7 @@ export const HELP_TOPIC_SOURCES: Readonly<Record<string, readonly string[]>> = {
     "ui/SessionRow.tsx",
     "ui/SessionContextMenu.tsx",
     "ui/LaunchOptionsForm.tsx",
+    "ui/launch-options-text.ts",
     "ui/SessionStateIcons.tsx",
     "ui/IdleCockpitTerminalGroup.tsx",
     "ui/useSessionContextMenu.ts",

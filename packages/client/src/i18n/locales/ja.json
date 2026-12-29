@@ -239,7 +239,13 @@
     "tooMany": "オプションが多すぎます（{{max}}個まで）。",
     "tooLong": "長すぎるオプションがあります（{{max}}文字まで）。",
     "setByZashiki": "{{arg}}はZashikiが付けます。外してください。",
-    "unusableInTerminal": "{{arg}}はZashikiのターミナルでは使えません。外してください。"
+    "unusableInTerminal": "{{arg}}はZashikiのターミナルでは使えません。外してください。",
+    "presets": "プリセット",
+    "saveAsPreset": "プリセットとして保存",
+    "presetName": "プリセットの名前",
+    "savePreset": "保存",
+    "presetNoName": "プリセットの名前を入力してください。",
+    "presetNoArgs": "保存するオプションを入力してください。"
   },
   "tabBar": {
     "ariaLabel": "開いているタブ",

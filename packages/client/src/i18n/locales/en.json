@@ -239,7 +239,13 @@
     "tooMany": "Too many options: at most {{max}}.",
     "tooLong": "An option is too long: at most {{max}} characters.",
     "setByZashiki": "Zashiki sets {{arg}} itself. Remove it.",
-    "unusableInTerminal": "{{arg}} cannot be used in a Zashiki terminal. Remove it."
+    "unusableInTerminal": "{{arg}} cannot be used in a Zashiki terminal. Remove it.",
+    "presets": "Presets",
+    "saveAsPreset": "Save as preset",
+    "presetName": "Preset name",
+    "savePreset": "Save",
+    "presetNoName": "Name the preset.",
+    "presetNoArgs": "Enter the options to save."
   },
   "tabBar": {
     "ariaLabel": "Open tabs",

@@ -2,6 +2,7 @@ import {
   type CockpitTerminalInfo,
   canRestartCockpitTerminal,
   claudeSessionId,
+  type LaunchPreset,
   resolveOrgName,
 } from "@zashiki/shared";
 import type React from "react";
@@ -34,6 +35,10 @@ export interface SessionContextMenuProps {
   onRestart?(cockpitTerminalId: string): void;
   /** Restarts with extra `claude` options, ending a running claude first. Omit to leave the item out. */
   onRestartWithOptions?(cockpitTerminalId: string, claudeArgs: string[]): void;
+  /** Saved options offered in the launch-options form. */
+  launchPresets?: readonly LaunchPreset[];
+  /** Saves a new preset from the launch-options form. Omit to leave out "Save as preset". */
+  onSaveLaunchPreset?(preset: LaunchPreset): void;
   onCopySessionId?(cockpitTerminalId: string): void;
 }
 
@@ -55,6 +60,8 @@ export function SessionContextMenu({
   onDuplicate,
   onRestart,
   onRestartWithOptions,
+  launchPresets = [],
+  onSaveLaunchPreset,
   onCopySessionId,
 }: SessionContextMenuProps) {
   const { t } = useTranslation();
@@ -81,8 +88,12 @@ export function SessionContextMenu({
       setRestartArmed(false);
     }
   }, [canRestart]);
+  const launchFormRows =
+    LAUNCH_FORM_ROWS +
+    launchPresets.length +
+    (onSaveLaunchPreset !== undefined ? 1 : 0);
   const position = launchForm
-    ? clampMenuPos(menu.x, menu.y, LAUNCH_FORM_ROWS, LAUNCH_FORM_WIDTH)
+    ? clampMenuPos(menu.x, menu.y, launchFormRows, LAUNCH_FORM_WIDTH)
     : { x: menu.x, y: menu.y };
   // The backdrop closes the menu on any click that reaches it, which would take the form away with it.
   const openLaunchForm = (e: React.MouseEvent): void => {
@@ -111,6 +122,8 @@ export function SessionContextMenu({
               org: resolveOrgName(menu.org, orgAliases),
             })}
             submitLabel={t("launchOptions.startSession")}
+            presets={launchPresets}
+            onSavePreset={onSaveLaunchPreset}
             onCancel={closeMenu}
             onSubmit={(claudeArgs) => {
               onNewWithOptions?.(menu.org, claudeArgs);
@@ -122,6 +135,8 @@ export function SessionContextMenu({
             title={t("launchOptions.restartTitle")}
             submitLabel={t("launchOptions.restartSubmit")}
             note={t("launchOptions.restartNote")}
+            presets={launchPresets}
+            onSavePreset={onSaveLaunchPreset}
             onCancel={closeMenu}
             onSubmit={(claudeArgs) => {
               onRestartWithOptions?.(menu.cockpitTerminalId, claudeArgs);
