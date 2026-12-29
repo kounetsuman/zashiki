@@ -1153,6 +1153,52 @@ describe("CockpitTerminalListView: right-click menu", () => {
       fireEvent.keyDown(field(), { key: "Enter" });
       expect(props.onRestartWithOptions).toHaveBeenCalledWith(SID2, []);
     });
+
+    it("offers the saved presets in the form, and picking one keeps the menu open", () => {
+      const props = renderView({
+        onNewWithOptions: vi.fn(),
+        launchPresets: [{ name: "Chrome", args: "--chrome" }],
+        onSaveLaunchPreset: vi.fn(),
+      });
+      fireEvent.contextMenu(screen.getByText("charlie (1)"));
+      fireEvent.click(
+        screen.getByRole("menuitem", {
+          name: "オプションを付けて新規セッション",
+        }),
+      );
+      fireEvent.click(screen.getByRole("button", { name: /^Chrome/ }));
+      expect(document.querySelector(".session-context-menu")).not.toBeNull();
+      expect(field().value).toBe("--chrome");
+      expect(props.onNewWithOptions).not.toHaveBeenCalled();
+    });
+
+    it("saves the typed options as a preset from the restart form, keeping the menu open", () => {
+      const props = renderView({
+        onRestartWithOptions: vi.fn(),
+        onSaveLaunchPreset: vi.fn(),
+      });
+      fireEvent.contextMenu(
+        screen.getByRole("button", { name: /tango(?! を閉じる)/ }),
+      );
+      fireEvent.click(
+        screen.getByRole("menuitem", { name: "オプションを付けて再起動" }),
+      );
+      fireEvent.change(field(), { target: { value: "--model opus" } });
+      fireEvent.click(
+        screen.getByRole("button", { name: "プリセットとして保存" }),
+      );
+      fireEvent.change(
+        screen.getByRole("textbox", { name: "プリセットの名前" }),
+        { target: { value: "Opus" } },
+      );
+      fireEvent.click(screen.getByRole("button", { name: "保存" }));
+      expect(props.onSaveLaunchPreset).toHaveBeenCalledWith({
+        name: "Opus",
+        args: "--model opus",
+      });
+      expect(props.onRestartWithOptions).not.toHaveBeenCalled();
+      expect(document.querySelector(".session-context-menu")).not.toBeNull();
+    });
   });
 
   it("restarts a row whose process has ended, once the confirm is a deliberate one", async () => {

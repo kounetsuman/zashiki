@@ -357,6 +357,43 @@
   width: 180px;
 }
 
+.launch-presets {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.launch-preset {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+}
+
+.launch-preset-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-input.launch-preset-name {
+  width: 140px;
+}
+
+.settings-input.launch-preset-args {
+  flex: 1;
+  width: auto;
+  max-width: none;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.launch-preset-error {
+  margin: 0;
+  font-size: 12px;
+  color: var(--status-failure-text);
+}
+
 /* ---- Organizations tab ---- */
 
 .settings-org-appearance {

@@ -239,7 +239,13 @@
     "tooMany": "Too many options: at most {{max}}.",
     "tooLong": "An option is too long: at most {{max}} characters.",
     "setByZashiki": "Zashiki sets {{arg}} itself. Remove it.",
-    "unusableInTerminal": "{{arg}} cannot be used in a Zashiki terminal. Remove it."
+    "unusableInTerminal": "{{arg}} cannot be used in a Zashiki terminal. Remove it.",
+    "presets": "Presets",
+    "saveAsPreset": "Save as preset",
+    "presetName": "Preset name",
+    "savePreset": "Save",
+    "presetNoName": "Name the preset.",
+    "presetNoArgs": "Enter the options to save."
   },
   "tabBar": {
     "ariaLabel": "Open tabs",
@@ -502,6 +508,8 @@
       "integration": "Integration",
       "cli": "CLI",
       "cliDesc": "Claude Code CLIs found on this Mac. Cockpit Terminals launch with the one \"In use\".",
+      "launchPresets": "Launch presets",
+      "launchPresetsDesc": "Options offered by name under the field of New session with options and Restart with options.",
       "terminal": "Terminal",
       "inspect": "Inspection tools",
       "logs": "Logs",
@@ -620,6 +628,14 @@
         "operations": "How long actions took, such as opening a terminal.",
         "input": "Keys typed into terminals. Passwords are kept too, so switch it off when you are done."
       }
+    },
+    "launchPresets": {
+      "empty": "No presets yet.",
+      "name": "Preset name",
+      "namePlaceholder": "Name",
+      "args": "Preset options",
+      "delete": "Delete preset",
+      "add": "Add preset"
     },
     "stallRules": {
       "launchLimitMin": "Time since launch",

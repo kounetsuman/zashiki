@@ -281,6 +281,15 @@ pub struct DashboardSettings {
     pub frequency: DashboardFrequency,
 }
 
+/// A named set of extra `claude` options the launch-options form offers. `args` is the text as typed;
+/// the client parses it when the preset is used. Mirrors the shared `LaunchPreset`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchPreset {
+    pub name: String,
+    pub args: String,
+}
+
 const MIB: u64 = 1024 * 1024;
 
 /// How large a file the Viewer opens: over `confirm_bytes` it asks before reading, and over
@@ -628,6 +637,10 @@ pub enum ClientMessage {
     /// config.sync. A blank value goes back to the default folder.
     #[serde(rename = "config.setPhotoFolder", rename_all = "camelCase")]
     ConfigSetPhotoFolder { photo_folder: String },
+    /// The saved launch-option presets from SETTINGS or the launch-options form, as a whole list.
+    /// Persisted to config.json and distributed via config.sync.
+    #[serde(rename = "config.setLaunchPresets", rename_all = "camelCase")]
+    ConfigSetLaunchPresets { launch_presets: Vec<LaunchPreset> },
     /// Status-footer severity threshold change from SETTINGS. Persisted to config.json and distributed
     /// via config.sync, like the language change.
     #[serde(rename = "config.setFooterThresholds", rename_all = "camelCase")]
@@ -1345,6 +1358,7 @@ pub enum ServerMessage {
         server_log_enabled: bool,
         operations_log_enabled: bool,
         photo_folder: String,
+        launch_presets: Vec<LaunchPreset>,
     },
     /// Full distribution of in-app notifications (to all control connections right after connecting
     /// and on changes; a full replacement, not a diff).
@@ -2172,6 +2186,10 @@ mod tests {
             server_log_enabled: true,
             operations_log_enabled: false,
             photo_folder: "~/Pictures/In box".into(),
+            launch_presets: vec![LaunchPreset {
+                name: "Chrome".into(),
+                args: "--chrome".into(),
+            }],
         };
         let json = concat!(
             r#"{"t":"config.sync","notifySound":true,"updateCheck":true,"language":"ja","accountUsage":false,"memoEnabled":false,"editor":"cursor -g","footerThresholds":"#,
@@ -2181,7 +2199,8 @@ mod tests {
             r#""notifications":{"enabled":true,"categories":{"waiting":{"notify":true,"sound":true,"soundType":"descend"},"done":{"notify":true,"sound":true,"soundType":"chime"},"subagentStart":{"notify":false,"sound":false,"soundType":"ping"},"subagentEnd":{"notify":false,"sound":false,"soundType":"pong"},"shellStart":{"notify":false,"sound":false,"soundType":"tick"},"shellEnd":{"notify":false,"sound":false,"soundType":"tock"}},"maxVisibleToasts":3},"#,
             r#""dashboard":{"url":"file:///Users/me/board.html","showOn":"both","frequency":"once_per_day"},"#,
             r#""fileSizeLimits":{"confirmBytes":5242880,"maxBytes":52428800},"#,
-            r#""logFileMaxMb":20,"serverLogEnabled":true,"operationsLogEnabled":false,"photoFolder":"~/Pictures/In box""#,
+            r#""logFileMaxMb":20,"serverLogEnabled":true,"operationsLogEnabled":false,"photoFolder":"~/Pictures/In box","#,
+            r#""launchPresets":[{"name":"Chrome","args":"--chrome"}]"#,
             r#"}"#
         );
         assert_eq!(to_json(&msg), json);
@@ -2205,6 +2224,7 @@ mod tests {
             server_log_enabled: false,
             operations_log_enabled: true,
             photo_folder: "~/Downloads".into(),
+            launch_presets: vec![],
         };
         let json = concat!(
             r#"{"t":"config.sync","notifySound":true,"updateCheck":false,"language":null,"accountUsage":true,"memoEnabled":true,"editor":null,"footerThresholds":"#,
@@ -2214,7 +2234,7 @@ mod tests {
             r#""notifications":{"enabled":true,"categories":{"waiting":{"notify":true,"sound":true,"soundType":"descend"},"done":{"notify":true,"sound":true,"soundType":"chime"},"subagentStart":{"notify":false,"sound":false,"soundType":"ping"},"subagentEnd":{"notify":false,"sound":false,"soundType":"pong"},"shellStart":{"notify":false,"sound":false,"soundType":"tick"},"shellEnd":{"notify":false,"sound":false,"soundType":"tock"}},"maxVisibleToasts":3},"#,
             r#""dashboard":{"url":"","showOn":"launch","frequency":"every_time"},"#,
             r#""fileSizeLimits":{"confirmBytes":20971520,"maxBytes":209715200},"#,
-            r#""logFileMaxMb":10,"serverLogEnabled":false,"operationsLogEnabled":true,"photoFolder":"~/Downloads""#,
+            r#""logFileMaxMb":10,"serverLogEnabled":false,"operationsLogEnabled":true,"photoFolder":"~/Downloads","launchPresets":[]"#,
             r#"}"#
         );
         assert_eq!(to_json(&msg), json);
@@ -2242,6 +2262,28 @@ mod tests {
         let json = r#"{"t":"config.setMemoEnabled","enabled":true}"#;
         let msg: ClientMessage = serde_json::from_str(json).unwrap();
         assert_eq!(msg, ClientMessage::ConfigSetMemoEnabled { enabled: true });
+        assert_eq!(to_json(&msg), json);
+    }
+
+    #[test]
+    fn config_set_launch_presets_roundtrips_and_matches_wire() {
+        let json = concat!(
+            r#"{"t":"config.setLaunchPresets","launchPresets":"#,
+            r#"[{"name":"Chrome","args":"--chrome"},{"name":"Brief","args":"--append-system-prompt \"be brief\""}]}"#
+        );
+        let msg: ClientMessage = serde_json::from_str(json).unwrap();
+        assert_eq!(
+            msg,
+            ClientMessage::ConfigSetLaunchPresets {
+                launch_presets: vec![
+                    LaunchPreset { name: "Chrome".into(), args: "--chrome".into() },
+                    LaunchPreset {
+                        name: "Brief".into(),
+                        args: r#"--append-system-prompt "be brief""#.into(),
+                    },
+                ],
+            }
+        );
         assert_eq!(to_json(&msg), json);
     }
 

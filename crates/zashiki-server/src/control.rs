@@ -57,6 +57,8 @@ pub struct ConfigView {
     pub operations_log_enabled: bool,
     /// The folder the photo shelf watches (SETTINGS), as written (`~` unexpanded). Default `~/Downloads`.
     pub photo_folder: String,
+    /// The saved launch-option presets (SETTINGS), shared by every org. Default none.
+    pub launch_presets: Vec<crate::protocol::LaunchPreset>,
 }
 
 impl Default for ConfigView {
@@ -76,6 +78,7 @@ impl Default for ConfigView {
             server_log_enabled: true,
             operations_log_enabled: true,
             photo_folder: crate::photo_shelf::DEFAULT_PHOTO_FOLDER.into(),
+            launch_presets: Vec::new(),
         }
     }
 }
@@ -505,6 +508,37 @@ mod tests {
             assert_eq!(msg["dashboard"]["frequency"], "once_per_day");
             let c = crate::config::read_config(&path);
             assert_eq!(c.dashboard.url, "https://dash.example/board");
+            assert!(c.notify_sound); // existing fields are preserved
+        }
+
+        /// config.setLaunchPresets: persists the presets to config.json (preserving existing fields)
+        /// and immediately broadcasts config.sync carrying them.
+        #[tokio::test]
+        async fn config_set_launch_presets_writes_file_and_broadcasts_config_sync() {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("config.json");
+            std::fs::write(&path, r#"{"notifySound": true}"#).unwrap();
+            let port = serve(services_with_config_path(path.clone())).await;
+            let mut ws = connect(port).await;
+
+            send(
+                &mut ws,
+                serde_json::json!({"t":"config.setLaunchPresets","launchPresets":[
+                    { "name": "Chrome", "args": "--chrome" }
+                ]}),
+            )
+            .await;
+
+            let msg = next_json(&mut ws)
+                .await
+                .expect("config.sync should be broadcast after config.setLaunchPresets");
+            assert_eq!(msg["t"], "config.sync");
+            assert_eq!(
+                msg["launchPresets"],
+                serde_json::json!([{ "name": "Chrome", "args": "--chrome" }])
+            );
+            let c = crate::config::read_config(&path);
+            assert_eq!(c.launch_presets.len(), 1);
             assert!(c.notify_sound); // existing fields are preserved
         }
 

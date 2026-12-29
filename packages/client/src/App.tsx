@@ -12,6 +12,7 @@ import {
   type HooksStatusMessage,
   isClaudeRunning,
   isSinglePathSegment,
+  type LaunchPreset,
   type NotificationSettings,
   type PastedText,
   partitionNotifications,
@@ -323,6 +324,7 @@ export function App({
   const [memoEnabled, setMemoEnabled] = useState(false);
   const [editor, setEditor] = useState<string | null>(null);
   const [photoFolder, setPhotoFolder] = useState<string | undefined>(undefined);
+  const [launchPresets, setLaunchPresets] = useState<LaunchPreset[]>([]);
   const [footerThresholds, setFooterThresholds] = useState<FooterThresholds>(
     DEFAULT_FOOTER_THRESHOLDS,
   );
@@ -1348,6 +1350,7 @@ export function App({
       setMemoEnabled(m.memoEnabled);
       setEditor(m.editor);
       setPhotoFolder(m.photoFolder);
+      setLaunchPresets(m.launchPresets);
       setFooterThresholds(m.footerThresholds);
       setDashboardSettings(m.dashboard);
       setFileSizeLimits(m.fileSizeLimits);
@@ -1405,6 +1408,21 @@ export function App({
       control.send({ t: "config.setPhotoFolder", photoFolder: folder });
     },
     [control],
+  );
+
+  const saveLaunchPresets = useCallback(
+    (presets: LaunchPreset[]): void => {
+      setLaunchPresets(presets);
+      control.send({ t: "config.setLaunchPresets", launchPresets: presets });
+    },
+    [control],
+  );
+
+  const addLaunchPreset = useCallback(
+    (preset: LaunchPreset): void => {
+      saveLaunchPresets([...launchPresets, preset]);
+    },
+    [launchPresets, saveLaunchPresets],
   );
 
   const saveFooterThresholds = useCallback(
@@ -1947,6 +1965,8 @@ export function App({
               onDuplicate={duplicateSession}
               onRestart={restartSession}
               onRestartWithOptions={restartSessionWithOptions}
+              launchPresets={launchPresets}
+              onSaveLaunchPreset={addLaunchPreset}
               onCopySessionId={copySessionIdByCockpitTerminalId}
               onRename={handleCommitConversationTitle}
               onReorderOrgs={saveOrgOrder}
@@ -2026,6 +2046,8 @@ export function App({
             onSaveStallRules={saveStallRules}
             notificationSettings={notificationSettings}
             onSetNotifications={saveNotifications}
+            launchPresets={launchPresets}
+            onSaveLaunchPresets={saveLaunchPresets}
             hooksStatus={hooksStatus ?? undefined}
             onSetHooksRegistered={setHooksRegistered}
             runtimeInstalls={runtimeInstalls}

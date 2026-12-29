@@ -417,6 +417,7 @@ impl ControlHub {
                 server_log_enabled: state.config.server_log_enabled,
                 operations_log_enabled: state.config.operations_log_enabled,
                 photo_folder: state.config.photo_folder.clone(),
+                launch_presets: state.config.launch_presets.clone(),
             },
             ServerMessage::NotificationsSync {
                 items: state.notifications.clone(),
@@ -604,6 +605,7 @@ impl ControlHub {
             server_log_enabled: config.server_log_enabled,
             operations_log_enabled: config.operations_log_enabled,
             photo_folder: config.photo_folder.clone(),
+            launch_presets: config.launch_presets.clone(),
         };
         apply_to_logs(self.logs(), &config);
         self.inner.write().unwrap().config = config;
@@ -1231,6 +1233,7 @@ mod tests {
                 server_log_enabled: true,
                 operations_log_enabled: true,
                 photo_folder: crate::photo_shelf::DEFAULT_PHOTO_FOLDER.into(),
+                launch_presets: Vec::new(),
             },
             vec![],
             snapshot_with("@1"),
@@ -1563,6 +1566,7 @@ mod tests {
             server_log_enabled: true,
             operations_log_enabled: true,
             photo_folder: crate::photo_shelf::DEFAULT_PHOTO_FOLDER.into(),
+            launch_presets: Vec::new(),
         });
         assert!(matches!(
             rx.recv().await.unwrap(),

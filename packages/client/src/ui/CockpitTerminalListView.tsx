@@ -1,6 +1,7 @@
 import {
   type CockpitTerminalInfo,
   canRestartCockpitTerminal,
+  type LaunchPreset,
   resolveOrgColor,
   resolveOrgName,
 } from "@zashiki/shared";
@@ -72,6 +73,10 @@ export interface CockpitTerminalListViewProps {
    * is not shown in the row menu.
    */
   onRestartWithOptions?(cockpitTerminalId: string, claudeArgs: string[]): void;
+  /** Saved options offered in the "with options" form. */
+  launchPresets?: readonly LaunchPreset[];
+  /** Saves a new preset from the "with options" form. Omit to leave out "Save as preset". */
+  onSaveLaunchPreset?(preset: LaunchPreset): void;
   /**
    * Copy the target session's Claude Code session id (`sid`) to the clipboard verbatim.
    * If omitted, the item is not shown in the row menu.
@@ -124,6 +129,8 @@ export function CockpitTerminalListView({
   onRestart,
   onNewWithOptions,
   onRestartWithOptions,
+  launchPresets,
+  onSaveLaunchPreset,
   onCopySessionId,
   onRename,
   onReorderOrgs,
@@ -541,6 +548,8 @@ export function CockpitTerminalListView({
           onDuplicate={onDuplicate}
           onRestart={onRestart}
           onRestartWithOptions={onRestartWithOptions}
+          launchPresets={launchPresets}
+          onSaveLaunchPreset={onSaveLaunchPreset}
           onCopySessionId={onCopySessionId}
         />
       )}

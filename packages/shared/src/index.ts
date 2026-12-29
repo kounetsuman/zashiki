@@ -127,6 +127,14 @@ export {
   loopWakeupPending,
 } from "./jsonl.js";
 export {
+  type LaunchPreset,
+  type LaunchPresetProblem,
+  launchPresetProblem,
+  launchPresetSchema,
+  launchPresetsSchema,
+  tidyLaunchPreset,
+} from "./launch-presets.js";
+export {
   MEMO_MAX_CHARS,
   type MemoRequest,
   memoLength,
@@ -219,6 +227,7 @@ export {
   cockpitTerminalTailResponseSchema,
   configSetDashboardSchema,
   configSetFileSizeLimitsSchema,
+  configSetLaunchPresetsSchema,
   configSetLogFileMaxMbSchema,
   configSetNotificationsSchema,
   configSetOperationsLogEnabledSchema,

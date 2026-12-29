@@ -262,6 +262,7 @@ mod ws_control_tests {
                 server_log_enabled: true,
                 operations_log_enabled: true,
                 photo_folder: crate::photo_shelf::DEFAULT_PHOTO_FOLDER.into(),
+                launch_presets: Vec::new(),
             },
             vec![],
             snapshot("@1"),

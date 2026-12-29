@@ -7,7 +7,7 @@
 - `Ctrl-X`: Close the selected session (with an inline confirmation).
 - `Cmd+Shift+V`: While the photo bar is hidden, open it with the 10 images that arrived last, none selected; while it is shown, paste the selected photos into the prompt (see **SESSION**). It works for the terminal shown in the main window, and is left alone while you type in a text field or a dialog is open.
 
-You can also use right-click. Right-click an org heading → New session, or New session with options; right-click a row → Restart with options, or Delete. The "with options" items add what you type, such as `--chrome`, to that one `claude` launch (see **SESSION LIST**).
+You can also use right-click. Right-click an org heading → New session, or New session with options; right-click a row → Restart with options, or Delete. The "with options" items add what you type, such as `--chrome`, to that one `claude` launch, and list your saved presets under the field (see **SESSION LIST**).
 :clip:right-click-menus:
 
 ## Opening files

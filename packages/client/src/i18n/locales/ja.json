@@ -239,7 +239,13 @@
     "tooMany": "オプションが多すぎます（{{max}}個まで）。",
     "tooLong": "長すぎるオプションがあります（{{max}}文字まで）。",
     "setByZashiki": "{{arg}}はZashikiが付けます。外してください。",
-    "unusableInTerminal": "{{arg}}はZashikiのターミナルでは使えません。外してください。"
+    "unusableInTerminal": "{{arg}}はZashikiのターミナルでは使えません。外してください。",
+    "presets": "プリセット",
+    "saveAsPreset": "プリセットとして保存",
+    "presetName": "プリセットの名前",
+    "savePreset": "保存",
+    "presetNoName": "プリセットの名前を入力してください。",
+    "presetNoArgs": "保存するオプションを入力してください。"
   },
   "tabBar": {
     "ariaLabel": "開いているタブ",
@@ -502,6 +508,8 @@
       "integration": "連携",
       "cli": "CLI",
       "cliDesc": "このMacで見つかったClaude Code CLIです。「使用中」のCLIでCockpit Terminalを起動します。",
+      "launchPresets": "起動オプションのプリセット",
+      "launchPresetsDesc": "「オプションを付けて新規セッション」と「オプションを付けて再起動」の入力欄の下に、名前で出すオプションです。",
       "terminal": "ターミナル",
       "inspect": "調査用の画面",
       "logs": "ログ",
@@ -620,6 +628,14 @@
         "operations": "ターミナルを開くなどの操作にかかった時間。",
         "input": "ターミナルに入力したキー。パスワードも残るので、調べ終わったらオフにしてください。"
       }
+    },
+    "launchPresets": {
+      "empty": "プリセットはまだありません。",
+      "name": "プリセットの名前",
+      "namePlaceholder": "名前",
+      "args": "プリセットのオプション",
+      "delete": "プリセットを削除",
+      "add": "プリセットを追加"
     },
     "stallRules": {
       "launchLimitMin": "起動してからの時間",

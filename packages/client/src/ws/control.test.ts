@@ -188,6 +188,7 @@ describe("ControlClient", () => {
         serverLogEnabled: true,
         operationsLogEnabled: true,
         photoFolder: "~/Downloads",
+        launchPresets: [],
       },
     ]);
   });
@@ -223,6 +224,7 @@ describe("ControlClient", () => {
         serverLogEnabled: true,
         operationsLogEnabled: true,
         photoFolder: "~/Downloads",
+        launchPresets: [],
       },
     ]);
   });

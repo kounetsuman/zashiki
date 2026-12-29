@@ -349,6 +349,7 @@ describe("App", () => {
         serverLogEnabled: true,
         operationsLogEnabled: true,
         photoFolder: "~/Downloads",
+        launchPresets: [],
       }),
     );
     expect(i18n.language).toBe("en");
@@ -689,6 +690,74 @@ describe("App", () => {
       t: "cockpitTerminal.new",
       org: "kilo",
     });
+  });
+
+  it("offers the presets from config.sync in the options form, and a preset saved there is added to them", () => {
+    const control = createFakeAppControl();
+    const { session } = fakeAppSession();
+    render(
+      <App
+        control={control}
+        session={session}
+        gitApi={fakeGitApi}
+        fsApi={fakeFsApi}
+        filesApi={fakeFilesApi}
+        filesListApi={fakeFilesListApi}
+        reposApi={fakeReposApi}
+      />,
+    );
+    act(() => {
+      control.emit({
+        t: "state.sync",
+        cockpitTerminals,
+        orgs: ["kilo"],
+        orgColors: {},
+        orgAliases: {},
+      });
+      control.emit({
+        t: "config.sync",
+        notifySound: true,
+        updateCheck: true,
+        language: null,
+        accountUsage: false,
+        memoEnabled: false,
+        editor: null,
+        footerThresholds: DEFAULT_FOOTER_THRESHOLDS,
+        notifications: DEFAULT_NOTIFICATION_SETTINGS,
+        dashboard: DEFAULT_DASHBOARD_SETTINGS,
+        fileSizeLimits: DEFAULT_FILE_SIZE_LIMITS,
+        logFileMaxMb: 10,
+        serverLogEnabled: true,
+        operationsLogEnabled: true,
+        photoFolder: "~/Downloads",
+        launchPresets: [{ name: "Chrome", args: "--chrome" }],
+      });
+    });
+    fireEvent.contextMenu(screen.getByText(/kilo \(/));
+    fireEvent.click(
+      screen.getByRole("menuitem", {
+        name: "オプションを付けて新規セッション",
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^Chrome/ }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "プリセットとして保存" }),
+    );
+    fireEvent.change(
+      screen.getByRole("textbox", { name: "プリセットの名前" }),
+      {
+        target: { value: "Chrome again" },
+      },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    expect(control.sent).toContainEqual({
+      t: "config.setLaunchPresets",
+      launchPresets: [
+        { name: "Chrome", args: "--chrome" },
+        { name: "Chrome again", args: "--chrome" },
+      ],
+    });
+    expect(screen.getByRole("button", { name: /^Chrome again/ })).toBeTruthy();
   });
 
   it("when creating a new session switches to the new window, focusNonce is passed to TerminalView (store -> App -> TerminalView wiring)", () => {
@@ -1410,6 +1479,7 @@ describe("App", () => {
       serverLogEnabled: true,
       operationsLogEnabled: true,
       photoFolder: "~/Downloads",
+      launchPresets: [],
     });
     act(() => control.emit(configSync(false)));
     expect(notifier.isEnabled()).toBe(false);
@@ -2204,6 +2274,7 @@ describe("App dashboard on launch", () => {
     serverLogEnabled: true,
     operationsLogEnabled: true,
     photoFolder: "~/Downloads",
+    launchPresets: [],
   });
 
   it("puts the configured page in front of the cockpit once the settings arrive, and Escape dismisses it", async () => {
