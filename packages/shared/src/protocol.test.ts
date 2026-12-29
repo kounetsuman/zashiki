@@ -379,7 +379,24 @@ describe("clientMessageSchema", () => {
         resumeSid: "0b6cbc45-83a9-4f2e-9c3d-1a2b3c4d5e6f",
       },
     ],
+    [{ t: "cockpitTerminal.new", org: "kilo", claudeArgs: ["--chrome"] }],
+    [{ t: "cockpitTerminal.new", org: "kilo", claudeArgs: [] }],
     [{ t: "cockpitTerminal.close", cockpitTerminalId: "@5" }],
+    [
+      {
+        t: "cockpitTerminal.restartWithOptions",
+        cockpitTerminalId: "0b6cbc45-83a9-4f2e-9c3d-1a2b3c4d5e6f",
+        claudeArgs: ["--model", "opus"],
+      },
+    ],
+    [
+      {
+        t: "cockpitTerminal.restartWithOptions",
+        cockpitTerminalId: "0b6cbc45-83a9-4f2e-9c3d-1a2b3c4d5e6f",
+        claudeArgs: [],
+        termId,
+      },
+    ],
     [
       {
         t: "cockpitTerminal.restart",
@@ -490,6 +507,23 @@ describe("clientMessageSchema", () => {
     [{ t: "config.setEditor" }], // editor missing
     [{ t: "config.setEditor", editor: 1 }], // editor not a string
     [{ t: "config.setPhotoFolder" }], // photoFolder missing
+    [{ t: "cockpitTerminal.new", org: "kilo", claudeArgs: "--chrome" }], // claudeArgs not a list
+    [
+      {
+        t: "cockpitTerminal.new",
+        org: "kilo",
+        claudeArgs: Array(65).fill("a"),
+      },
+    ], // too many claudeArgs
+    [{ t: "cockpitTerminal.new", org: "kilo", claudeArgs: ["x".repeat(1025)] }], // a claudeArg too long
+    [{ t: "cockpitTerminal.restartWithOptions", cockpitTerminalId: "@5" }], // claudeArgs missing
+    [
+      {
+        t: "cockpitTerminal.restartWithOptions",
+        cockpitTerminalId: "@5",
+        claudeArgs: Array(65).fill("a"),
+      },
+    ], // too many claudeArgs
     [{ t: "account.refresh" }], // restartSessions missing
     [{ t: "account.refresh", restartSessions: "yes" }], // restartSessions not a boolean
     [{ t: "nope" }],

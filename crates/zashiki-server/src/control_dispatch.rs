@@ -4,7 +4,9 @@ use zashiki_core::terminal_size::clamp_terminal_size;
 
 use crate::control::{to_text, ControlServices, RefreshRequest};
 use crate::control_hub::ControlHub;
-use crate::control_session::{handle_session_new, handle_session_restart, AskingView};
+use crate::control_session::{
+    handle_session_new, handle_session_restart, handle_session_restart_with_options, AskingView,
+};
 use crate::control_term::handle_term_open;
 use crate::protocol::{ClientMessage, ServerMessage};
 
@@ -337,13 +339,15 @@ pub(crate) async fn handle_client_message(
         }
         ClientMessage::CockpitTerminalNew {
             org,
+            claude_args,
             resume_sid,
             term_id,
             cols,
             rows,
         } => {
             let asking = AskingView::new(term_id, cols, rows);
-            handle_session_new(socket, services, &org, resume_sid.as_deref(), &asking).await
+            handle_session_new(socket, services, &org, resume_sid.as_deref(), &claude_args, &asking)
+                .await
         }
         // close aggregates killpg + reap + deregistration + deleting the kept output, and is idempotent
         // even when absent (the bool is discarded).
@@ -359,6 +363,23 @@ pub(crate) async fn handle_client_message(
         } => {
             let asking = AskingView::new(term_id, cols, rows);
             handle_session_restart(socket, services, &cockpit_terminal_id, &asking).await
+        }
+        ClientMessage::CockpitTerminalRestartWithOptions {
+            cockpit_terminal_id,
+            claude_args,
+            term_id,
+            cols,
+            rows,
+        } => {
+            let asking = AskingView::new(term_id, cols, rows);
+            handle_session_restart_with_options(
+                socket,
+                services,
+                &cockpit_terminal_id,
+                &claude_args,
+                &asking,
+            )
+            .await
         }
         ClientMessage::CockpitTerminalReorder { order } => {
             services.sessions.set_order(order).await;

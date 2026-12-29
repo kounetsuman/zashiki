@@ -21,9 +21,10 @@ pub struct NewSessionPlan {
 }
 
 /// Builds a launch plan for a new session from a resolved cwd and claude path (pure function). If
-/// `launch_claude` is true, it launches `<claude> --session-id <sid>` and **falls back to the login
-/// shell after it exits** (keeping the pane alive). If false, it launches the login shell directly.
-/// The caller passes the cwd and claude path already resolved via [`resolve_cwd`] / [`resolve_claude_program`].
+/// `launch_claude` is true, it launches `<claude> --session-id <sid> <claude_args…>` and **falls back to
+/// the login shell after it exits** (keeping the pane alive). If false, it launches the login shell
+/// directly. The caller passes the cwd and claude path already resolved via [`resolve_cwd`] /
+/// [`resolve_claude_program`], and `claude_args` already checked by [`crate::claude_args::refusal`].
 #[allow(clippy::too_many_arguments)]
 pub fn plan_new_session(
     sid: &str,
@@ -34,14 +35,16 @@ pub fn plan_new_session(
     shell: &str,
     claude_program: &str,
     settings: Option<&str>,
+    claude_args: &[String],
 ) -> NewSessionPlan {
     let args = if launch_claude {
         let payload = match resume_sid {
-            Some(source) => claude_fork_payload(claude_program, source, sid, settings),
+            Some(source) => claude_fork_payload(claude_program, source, sid, settings, claude_args),
             None => claude_launch_payload(
                 claude_program,
                 &format!("--session-id {}", sid.to_lowercase()),
                 settings,
+                claude_args,
             ),
         };
         vec!["-lc".to_string(), payload]
@@ -64,6 +67,12 @@ const SHELL_TAKEOVER_TAIL: &str = r#"exec "${SHELL:-/bin/sh}""#;
 /// Wrap a string as a single POSIX `sh` argument (single-quoted, embedded quotes escaped).
 fn sh_single_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', r"'\''"))
+}
+
+/// The user's extra arguments as shell words, each single-quoted and led by a space, so whatever they hold
+/// reaches claude as exactly that argument and never as shell syntax.
+fn quoted_words(args: &[String]) -> String {
+    args.iter().map(|a| format!(" {}", sh_single_quote(a))).collect()
 }
 
 /// `--settings` JSON pointing claude's statusLine at this server's `statusline-hook` subcommand (`exe`
@@ -93,14 +102,17 @@ fn claude_invocation(claude_program: &str, settings: Option<&str>) -> String {
 
 /// The claude launch payload passed to `sh -lc` (pure function; used for a new session). So that the shell
 /// survives after claude exits, it does not replace via `exec` but falls back to the shell at the end.
-/// Pass a resolved absolute path as `claude_program` so it launches even with a thin PATH.
+/// Pass a resolved absolute path as `claude_program` so it launches even with a thin PATH. `own_args` is
+/// Zashiki's own shell text; `extra` is the user's, quoted here.
 pub(crate) fn claude_launch_payload(
     claude_program: &str,
-    claude_args: &str,
+    own_args: &str,
     settings: Option<&str>,
+    extra: &[String],
 ) -> String {
     let claude = claude_invocation(claude_program, settings);
-    format!(r#"{claude} {claude_args}; {SHELL_TAKEOVER_TAIL}"#)
+    let extra = quoted_words(extra);
+    format!(r#"{claude} {own_args}{extra}; {SHELL_TAKEOVER_TAIL}"#)
 }
 
 /// The resume payload passed to `sh -lc` (pure function). Tries `--resume <sid>`, and if that exits non-zero
@@ -114,10 +126,14 @@ pub(crate) fn claude_resume_payload(
     claude_program: &str,
     sid: &str,
     settings: Option<&str>,
+    extra: &[String],
 ) -> String {
     let sid = sid.to_lowercase();
     let claude = claude_invocation(claude_program, settings);
-    format!(r#"{claude} --resume {sid} || {claude} --session-id {sid}; {SHELL_TAKEOVER_TAIL}"#)
+    let extra = quoted_words(extra);
+    format!(
+        r#"{claude} --resume {sid}{extra} || {claude} --session-id {sid}{extra}; {SHELL_TAKEOVER_TAIL}"#
+    )
 }
 
 /// The fork payload passed to `sh -lc` (pure function; used when duplicating a session). Forks `source_sid`
@@ -128,12 +144,14 @@ pub(crate) fn claude_fork_payload(
     source_sid: &str,
     own_sid: &str,
     settings: Option<&str>,
+    extra: &[String],
 ) -> String {
     let source = source_sid.to_lowercase();
     let own = own_sid.to_lowercase();
     let claude = claude_invocation(claude_program, settings);
+    let extra = quoted_words(extra);
     format!(
-        r#"{claude} --resume {source} --fork-session --session-id {own} || {claude} --session-id {own}; {SHELL_TAKEOVER_TAIL}"#
+        r#"{claude} --resume {source} --fork-session --session-id {own}{extra} || {claude} --session-id {own}{extra}; {SHELL_TAKEOVER_TAIL}"#
     )
 }
 
@@ -257,7 +275,7 @@ mod tests {
 
     #[test]
     fn launch_claude_starts_claude_then_keeps_shell() {
-        let plan = plan_new_session(SID, "/repos/charlie", "charlie", true, None, "/bin/zsh", "/abs/claude", None);
+        let plan = plan_new_session(SID, "/repos/charlie", "charlie", true, None, "/bin/zsh", "/abs/claude", None, &[]);
         assert_eq!(plan.program, "/bin/zsh");
         // Launch claude with a resolved absolute path and fall back to the shell after it exits (no exec replacement).
         assert_eq!(
@@ -279,7 +297,7 @@ mod tests {
     #[test]
     fn resume_payload_falls_back_to_fresh_session_with_same_sid() {
         assert_eq!(
-            claude_resume_payload("/abs/claude", SID, None),
+            claude_resume_payload("/abs/claude", SID, None, &[]),
             format!(
                 r#"/abs/claude --resume {sid} || /abs/claude --session-id {sid}; exec "${{SHELL:-/bin/sh}}""#,
                 sid = SID.to_lowercase()
@@ -292,13 +310,71 @@ mod tests {
     #[test]
     fn fork_payload_forks_source_and_falls_back_to_own_sid() {
         assert_eq!(
-            claude_fork_payload("/abs/claude", SID, OWN_SID, None),
+            claude_fork_payload("/abs/claude", SID, OWN_SID, None, &[]),
             format!(
                 r#"/abs/claude --resume {source} --fork-session --session-id {own} || /abs/claude --session-id {own}; exec "${{SHELL:-/bin/sh}}""#,
                 source = SID.to_lowercase(),
                 own = OWN_SID.to_lowercase(),
             ),
         );
+    }
+
+    fn strings(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn a_new_session_adds_each_extra_option_single_quoted_after_its_own() {
+        let extra = strings(&["--chrome", "--model", "opus"]);
+        let plan = plan_new_session(SID, "/repos/charlie", "charlie", true, None, "/bin/zsh", "/abs/claude", None, &extra);
+        assert_eq!(
+            plan.args[1],
+            format!(
+                r#"/abs/claude --session-id {} '--chrome' '--model' 'opus'; exec "${{SHELL:-/bin/sh}}""#,
+                SID.to_lowercase()
+            ),
+        );
+    }
+
+    #[test]
+    fn resume_and_fork_pass_the_extra_options_to_both_attempts() {
+        let extra = strings(&["--chrome"]);
+        let sid = SID.to_lowercase();
+        assert_eq!(
+            claude_resume_payload("/abs/claude", SID, None, &extra),
+            format!(
+                r#"/abs/claude --resume {sid} '--chrome' || /abs/claude --session-id {sid} '--chrome'; exec "${{SHELL:-/bin/sh}}""#
+            ),
+        );
+        let own = OWN_SID.to_lowercase();
+        assert_eq!(
+            claude_fork_payload("/abs/claude", SID, OWN_SID, None, &extra),
+            format!(
+                r#"/abs/claude --resume {sid} --fork-session --session-id {own} '--chrome' || /abs/claude --session-id {own} '--chrome'; exec "${{SHELL:-/bin/sh}}""#
+            ),
+        );
+    }
+
+    #[test]
+    fn extra_options_follow_the_injected_settings() {
+        let settings = statusline_settings_json("/abs/z-server");
+        let launch = claude_launch_payload("/abs/claude", "--session-id x", Some(&settings), &strings(&["--chrome"]));
+        assert!(launch.starts_with(&format!(
+            "/abs/claude --settings {} --session-id x '--chrome';",
+            sh_single_quote(&settings)
+        )));
+    }
+
+    /// Nothing typed into the field can reach the shell as syntax: each word arrives at the program as
+    /// the one argument it was, whatever quotes, separators or substitutions it holds.
+    #[cfg(unix)]
+    #[test]
+    fn each_extra_option_reaches_the_program_as_one_argument() {
+        let extra = strings(&["a b", "it's", "'", r#""q""#, "$(echo hi)", "`id`", "; echo pwned", "x\\y", "", "$HOME"]);
+        let script = format!("printf '%s|'{}", quoted_words(&extra));
+        let out = std::process::Command::new("/bin/sh").arg("-c").arg(&script).output().unwrap();
+        let expected: String = extra.iter().map(|a| format!("{a}|")).collect();
+        assert_eq!(String::from_utf8(out.stdout).unwrap(), expected);
     }
 
     #[test]
@@ -315,10 +391,10 @@ mod tests {
     #[test]
     fn injects_settings_before_flags_in_every_claude_invocation() {
         let settings = statusline_settings_json("/abs/z-server");
-        let launch = claude_launch_payload("/abs/claude", "--session-id x", Some(&settings));
+        let launch = claude_launch_payload("/abs/claude", "--session-id x", Some(&settings), &[]);
         assert!(launch.starts_with(&format!("/abs/claude --settings {} --session-id x", sh_single_quote(&settings))));
 
-        let resume = claude_resume_payload("/abs/claude", SID, Some(&settings));
+        let resume = claude_resume_payload("/abs/claude", SID, Some(&settings), &[]);
         assert_eq!(resume.matches("--settings").count(), 2);
     }
 
@@ -338,12 +414,13 @@ mod tests {
             "/bin/zsh",
             "/abs/claude",
             None,
+            &[],
         );
         assert_eq!(
             plan.args,
             vec![
                 "-lc".to_string(),
-                claude_fork_payload("/abs/claude", SID, OWN_SID, None),
+                claude_fork_payload("/abs/claude", SID, OWN_SID, None, &[]),
             ]
         );
         assert_eq!(plan.sid, OWN_SID.to_lowercase());
@@ -351,13 +428,13 @@ mod tests {
 
     #[test]
     fn without_launch_claude_runs_login_shell_only() {
-        let plan = plan_new_session(SID, "/repos/x", "x", false, None, "/bin/sh", "/abs/claude", None);
+        let plan = plan_new_session(SID, "/repos/x", "x", false, None, "/bin/sh", "/abs/claude", None, &[]);
         assert_eq!(plan.args, vec!["-l".to_string()]);
     }
 
     #[test]
     fn meta_carries_cwd_and_wname() {
-        let plan = plan_new_session(SID, "/repos/charlie", "charlie", true, None, "/bin/sh", "claude", None);
+        let plan = plan_new_session(SID, "/repos/charlie", "charlie", true, None, "/bin/sh", "claude", None, &[]);
         assert_eq!(
             plan_to_meta(&plan),
             SessionMeta {
@@ -371,7 +448,7 @@ mod tests {
     #[test]
     fn payload_keeps_shell_after_claude_exits() {
         // No exec replacement; it falls back to $SHELL at the end (the session survives after claude exits).
-        let p = claude_launch_payload("claude", "--resume abc", None);
+        let p = claude_launch_payload("claude", "--resume abc", None, &[]);
         assert_eq!(p, r#"claude --resume abc; exec "${SHELL:-/bin/sh}""#);
         assert!(!p.starts_with("exec claude"));
     }
@@ -396,7 +473,7 @@ mod tests {
         use std::time::Duration;
 
         // With claude_program set to `true` (exits 0 immediately), the payload is `true --session-id ...; exec $SHELL`.
-        let plan = plan_new_session(SID, "/", "x", true, None, "/bin/sh", "true", None);
+        let plan = plan_new_session(SID, "/", "x", true, None, "/bin/sh", "true", None, &[]);
         let session = PtySession::spawn(plan_to_config(&plan)).unwrap();
         // Wait until `true` exits and it falls back to `exec $SHELL`.
         tokio::time::sleep(Duration::from_millis(400)).await;

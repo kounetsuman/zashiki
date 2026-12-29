@@ -147,4 +147,9 @@ describe("clampMenuPos (clamps the right-click menu within the viewport)", () =>
   it("rounds negative coordinates to 0", () => {
     expect(clampMenuPos(-50, -50)).toEqual({ x: 0, y: 0 });
   });
+
+  it("keeps a wider menu as far from the right edge as its width", () => {
+    const r = clampMenuPos(window.innerWidth - 10, 0, 1, 320);
+    expect(r.x).toBe(window.innerWidth - 320);
+  });
 });

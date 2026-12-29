@@ -550,6 +550,108 @@ textarea {
   cursor: default;
 }
 
+/* The launch-options form a session context menu turns into ("New session with options" /
+   "Restart with options"). */
+.launch-options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 312px;
+  max-width: calc(100vw - 8px);
+  margin: 0;
+  padding: 6px;
+  font-size: 12px;
+}
+
+.launch-options-title {
+  color: var(--ui-text-body);
+  font-weight: 600;
+}
+
+.launch-options-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  background: var(--ui-sunken);
+  border: 1px solid var(--ui-border);
+  border-radius: 3px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.launch-options-field:focus-within {
+  border-color: var(--ui-focus);
+}
+
+.launch-options-prefix {
+  flex: none;
+  color: var(--ui-text-dim);
+}
+
+.launch-options-input {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 12px;
+}
+
+@media (any-pointer: coarse) {
+  .launch-options-input {
+    font-size: 16px;
+  }
+}
+
+.launch-options-error {
+  margin: 0;
+  color: var(--status-failure-text);
+}
+
+.launch-options-note {
+  margin: 0;
+  color: var(--ui-text-muted);
+}
+
+.launch-options-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.launch-options-button {
+  padding: 3px 12px;
+  background: transparent;
+  border: 1px solid var(--ui-border-strong);
+  border-radius: 4px;
+  color: var(--ui-text-body);
+  cursor: pointer;
+  font: inherit;
+}
+
+.launch-options-button:hover:not(:disabled) {
+  background: var(--ui-active-bg);
+}
+
+.launch-options-submit {
+  background: var(--ui-primary-bg);
+  border-color: var(--ui-primary-bg);
+  color: var(--ui-primary-text);
+}
+
+.launch-options-submit:hover:not(:disabled) {
+  background: var(--ui-primary-bg-hover);
+}
+
+.launch-options-button:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
 /* resume コマンドのコピー完了トースト（issue #218）。中央下に短時間出す。 */
 .copy-toast {
   position: fixed;

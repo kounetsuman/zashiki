@@ -71,7 +71,9 @@ test.describe("Creating a new session from the SESSION LIST", () => {
     await expect(header).toBeVisible();
 
     await header.click({ button: "right" });
-    await page.getByRole("menuitem", { name: "New session" }).click();
+    await page
+      .getByRole("menuitem", { name: "New session", exact: true })
+      .click();
 
     await expect(
       page.getByRole("button", { name: new RegExp(`${org} \\(1\\)`) }),

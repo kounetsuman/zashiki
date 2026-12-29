@@ -38,6 +38,15 @@ const RESTART_ANSWERS: Record<string, string> = {
   restart_cwd_missing: "errorDialog.restartCwdMissing",
   restart_claude_disabled: "errorDialog.restartClaudeDisabled",
   restart_failed: "errorDialog.restartFailed",
+  restart_options_refused: "errorDialog.restartOptionsRefused",
+};
+
+/**
+ * Answers to a refused new-session request, by wire code. Like the restart answers they are said in the
+ * user's language, and they also end the pending new, since no terminal is coming.
+ */
+const NEW_SESSION_ANSWERS: Record<string, string> = {
+  new_options_refused: "errorDialog.newOptionsRefused",
 };
 
 /** State the App uses for rendering (the useSyncExternalStore snapshot). */
@@ -319,6 +328,13 @@ export function createAppStore(deps: AppStoreDeps): AppStore {
       }
       // Clear the pending flag so a failed session.new request does not linger and mis-select another window.
       pendingNew = false;
+      const newSessionAnswer = Object.hasOwn(NEW_SESSION_ANSWERS, m.code)
+        ? NEW_SESSION_ANSWERS[m.code]
+        : undefined;
+      if (newSessionAnswer !== undefined) {
+        setState({ lastError: i18n.t(newSessionAnswer) });
+        return;
+      }
       // invalid_message means the server could not parse a message this client sent —
       // in practice a client/server version skew (an outdated resident server). Replace the
       // cryptic wire code with an actionable hint instead of showing "invalid_message: ...".

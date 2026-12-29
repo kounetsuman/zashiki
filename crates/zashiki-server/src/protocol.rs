@@ -551,6 +551,9 @@ pub enum ClientMessage {
     #[serde(rename = "cockpitTerminal.new", rename_all = "camelCase")]
     CockpitTerminalNew {
         org: String,
+        /// Extra arguments for this one `claude` launch. Empty for a plain new session; never remembered.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        claude_args: Vec<String>,
         /// Source Claude session id to fork into the new terminal (duplicate). Absent for a plain new session.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         resume_sid: Option<String>,
@@ -570,6 +573,22 @@ pub enum ClientMessage {
     #[serde(rename = "cockpitTerminal.restart", rename_all = "camelCase")]
     CockpitTerminalRestart {
         cockpit_terminal_id: String,
+        /// The term of the view asking, whose size the terminal restarts at.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        term_id: Option<String>,
+        /// The size the asking window last measured, for a window with no term open. Absent with no
+        /// `term_id`: the size a view reported last.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cols: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rows: Option<u32>,
+    },
+    /// Restart with extra arguments for this one `claude` launch. Unlike `CockpitTerminalRestart` it
+    /// ends a running claude first; the conversation resumes under the same id.
+    #[serde(rename = "cockpitTerminal.restartWithOptions", rename_all = "camelCase")]
+    CockpitTerminalRestartWithOptions {
+        cockpit_terminal_id: String,
+        claude_args: Vec<String>,
         /// The term of the view asking, whose size the terminal restarts at.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         term_id: Option<String>,
@@ -1480,6 +1499,7 @@ mod tests {
                 r#"{"t":"cockpitTerminal.new","org":"charlie"}"#,
                 ClientMessage::CockpitTerminalNew {
                     org: "charlie".into(),
+                    claude_args: vec![],
                     resume_sid: None,
                     term_id: None,
                     cols: None,
@@ -1490,6 +1510,7 @@ mod tests {
                 r#"{"t":"cockpitTerminal.new","org":"charlie","termId":"t1"}"#,
                 ClientMessage::CockpitTerminalNew {
                     org: "charlie".into(),
+                    claude_args: vec![],
                     resume_sid: None,
                     term_id: Some("t1".into()),
                     cols: None,
@@ -1500,6 +1521,7 @@ mod tests {
                 r#"{"t":"cockpitTerminal.new","org":"charlie","cols":200,"rows":50}"#,
                 ClientMessage::CockpitTerminalNew {
                     org: "charlie".into(),
+                    claude_args: vec![],
                     resume_sid: None,
                     term_id: None,
                     cols: Some(200),
@@ -1510,7 +1532,19 @@ mod tests {
                 r#"{"t":"cockpitTerminal.new","org":"charlie","resumeSid":"1b4e28ba-2fa1-11d2-883f-0016d3cca427"}"#,
                 ClientMessage::CockpitTerminalNew {
                     org: "charlie".into(),
+                    claude_args: vec![],
                     resume_sid: Some("1b4e28ba-2fa1-11d2-883f-0016d3cca427".into()),
+                    term_id: None,
+                    cols: None,
+                    rows: None,
+                },
+            ),
+            (
+                r#"{"t":"cockpitTerminal.new","org":"charlie","claudeArgs":["--chrome","--model","opus"]}"#,
+                ClientMessage::CockpitTerminalNew {
+                    org: "charlie".into(),
+                    claude_args: vec!["--chrome".into(), "--model".into(), "opus".into()],
+                    resume_sid: None,
                     term_id: None,
                     cols: None,
                     rows: None,
@@ -1536,6 +1570,26 @@ mod tests {
                 ClientMessage::CockpitTerminalRestart {
                     cockpit_terminal_id: "579fa8cf-4901-45cb-b9ec-17e229231a37".into(),
                     term_id: Some("t1".into()),
+                    cols: None,
+                    rows: None,
+                },
+            ),
+            (
+                r#"{"t":"cockpitTerminal.restartWithOptions","cockpitTerminalId":"579fa8cf-4901-45cb-b9ec-17e229231a37","claudeArgs":["--chrome"],"termId":"t1"}"#,
+                ClientMessage::CockpitTerminalRestartWithOptions {
+                    cockpit_terminal_id: "579fa8cf-4901-45cb-b9ec-17e229231a37".into(),
+                    claude_args: vec!["--chrome".into()],
+                    term_id: Some("t1".into()),
+                    cols: None,
+                    rows: None,
+                },
+            ),
+            (
+                r#"{"t":"cockpitTerminal.restartWithOptions","cockpitTerminalId":"579fa8cf-4901-45cb-b9ec-17e229231a37","claudeArgs":[]}"#,
+                ClientMessage::CockpitTerminalRestartWithOptions {
+                    cockpit_terminal_id: "579fa8cf-4901-45cb-b9ec-17e229231a37".into(),
+                    claude_args: vec![],
+                    term_id: None,
                     cols: None,
                     rows: None,
                 },

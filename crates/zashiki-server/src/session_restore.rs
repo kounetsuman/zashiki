@@ -33,11 +33,13 @@ pub struct ResumePlan {
 /// [`crate::session_launch::claude_resume_payload`]). Pass a resolved absolute path as `claude_program` to guard
 /// against a thin PATH. UUID validation of the sid also defends against mixing arbitrary strings into a shell
 /// command ([`is_uuid_sid`]). cwd resolution is done by the caller (the rebuild in [`crate::session_persist`]).
+/// `claude_args` are the extra arguments of a "Restart with options"; a restore passes none.
 pub fn plan_resume(
     entry: &SaveEntry,
     shell: &str,
     claude_program: &str,
     settings: Option<&str>,
+    claude_args: &[String],
 ) -> Option<ResumePlan> {
     if !is_uuid_sid(&entry.sid) || !is_uuid_sid(entry.sid_to_resume()) {
         return None;
@@ -51,6 +53,7 @@ pub fn plan_resume(
                 claude_program,
                 entry.sid_to_resume(),
                 settings,
+                claude_args,
             ),
         ],
         cwd: entry.cwd.clone(),
@@ -121,13 +124,13 @@ mod tests {
     fn a_terminal_that_switched_session_resumes_that_session_under_its_own_id() {
         let mut switched = entry("a", "/tmp", UUID_A);
         switched.resume_sid = Some(UUID_B.to_string());
-        let plan = plan_resume(&switched, "/bin/zsh", "/abs/claude", None).unwrap();
+        let plan = plan_resume(&switched, "/bin/zsh", "/abs/claude", None, &[]).unwrap();
         assert_eq!(plan.cockpit_terminal_id, UUID_A);
         assert!(plan.args[1].contains(&format!("--resume {UUID_B}")), "{}", plan.args[1]);
         assert!(!plan.args[1].contains(UUID_A), "{}", plan.args[1]);
 
         switched.resume_sid = Some("not-a-uuid".to_string());
-        assert!(plan_resume(&switched, "/bin/zsh", "/abs/claude", None).is_none());
+        assert!(plan_resume(&switched, "/bin/zsh", "/abs/claude", None, &[]).is_none());
     }
 
     const UUID_A: &str = "579fa8cf-4901-45cb-b9ec-17e229231a37";
@@ -135,7 +138,7 @@ mod tests {
 
     #[test]
     fn plan_resume_builds_claude_resume_for_uuid_sid() {
-        let plan = plan_resume(&entry("w1", "/tmp/x", &UUID_A.to_uppercase()), "/bin/zsh", "/abs/claude", None)
+        let plan = plan_resume(&entry("w1", "/tmp/x", &UUID_A.to_uppercase()), "/bin/zsh", "/abs/claude", None, &[])
             .expect("uuid sid should plan a resume");
         assert_eq!(plan.program, "/bin/zsh");
         assert_eq!(
@@ -152,8 +155,8 @@ mod tests {
 
     #[test]
     fn plan_resume_skips_non_uuid_sid() {
-        assert!(plan_resume(&entry("w1", "/tmp/x", "workspace"), "/bin/sh", "claude", None).is_none());
-        assert!(plan_resume(&entry("w1", "/tmp/x", ""), "/bin/sh", "claude", None).is_none());
+        assert!(plan_resume(&entry("w1", "/tmp/x", "workspace"), "/bin/sh", "claude", None, &[]).is_none());
+        assert!(plan_resume(&entry("w1", "/tmp/x", ""), "/bin/sh", "claude", None, &[]).is_none());
     }
 
     /// Injection-defense regression: a sid containing shell metacharacters fails the UUID shape and yields `None` (it never reaches the command string).
@@ -167,7 +170,7 @@ mod tests {
             "../../etc/passwd",
         ] {
             assert!(
-                plan_resume(&entry("w", "/tmp", evil), "/bin/sh", "claude", None).is_none(),
+                plan_resume(&entry("w", "/tmp", evil), "/bin/sh", "claude", None, &[]).is_none(),
                 "metachar sid must not plan a resume: {evil:?}"
             );
         }

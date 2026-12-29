@@ -224,7 +224,7 @@ async fn rebuild(
             claude_session: entry.resume_sid.as_ref().map(|s| s.to_lowercase()),
         };
         let (id, config) = if launch_claude && is_uuid_sid(&entry.sid) {
-            let mut plan = plan_resume(entry, shell, &claude, settings).expect("uuid sid plans a resume");
+            let mut plan = plan_resume(entry, shell, &claude, settings, &[]).expect("uuid sid plans a resume");
             plan.cwd = cwd.clone();
             (entry.sid.to_lowercase(), resume_plan_to_config(&plan))
         } else {
@@ -234,7 +234,7 @@ async fn rebuild(
                     entry.wname, entry.sid
                 ));
             }
-            let plan = plan_new_session(&entry.sid, &cwd, &entry.wname, false, None, shell, &claude, None);
+            let plan = plan_new_session(&entry.sid, &cwd, &entry.wname, false, None, shell, &claude, None, &[]);
             let id = if is_uuid_sid(&entry.sid) {
                 entry.sid.to_lowercase()
             } else {
@@ -412,7 +412,7 @@ mod tests {
 
     /// Registers one entry into the registry with a plain login shell (a test helper that prepares a save target).
     async fn seed(reg: &SessionRegistry, id: &str, wname: &str, cwd: &str) {
-        let plan = plan_new_session(id, cwd, wname, false, None, "/bin/sh", "claude", None);
+        let plan = plan_new_session(id, cwd, wname, false, None, "/bin/sh", "claude", None, &[]);
         reg.create_with_meta(
             id.to_string(),
             new_plan_to_config(&plan),

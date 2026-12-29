@@ -6,13 +6,18 @@ use crate::session_registry::{ReplaceOutcome, SessionMeta};
 
 /// Validates the org and creates a new session. Spawns an owned PTY and registers it. A `resume_sid` forks
 /// that Claude session into the new terminal (duplicate); it is ignored unless it is a valid UUID.
+/// `claude_args` are added to this one launch, and refused before anything starts if Zashiki reserves one.
 pub(crate) async fn handle_session_new(
     socket: &mut WebSocket,
     services: &ControlServices,
     org: &str,
     resume_sid: Option<&str>,
+    claude_args: &[String],
     asking: &AskingView,
 ) -> bool {
+    if let Some(message) = crate::claude_args::refusal(claude_args) {
+        return crate::control_dispatch::reply_refusal(socket, "new_options_refused", &message).await;
+    }
     // Resolve to an owned String before any await: the read guard must not be held across await points.
     let root = {
         let guard = services.repos.read().unwrap();
@@ -26,7 +31,7 @@ pub(crate) async fn handle_session_new(
     let name = basename(&root);
     let resume_sid = resume_sid.filter(|s| zashiki_core::save_file::is_uuid_sid(s));
     let view_size = asking.size(services);
-    new_owned_session(socket, services, &root, &name, resume_sid, view_size).await
+    new_owned_session(socket, services, &root, &name, resume_sid, claude_args, view_size).await
 }
 
 /// The size of a view showing terminal `id` (the first by term id when several do).
@@ -72,6 +77,7 @@ async fn new_owned_session(
     root: &str,
     name: &str,
     resume_sid: Option<&str>,
+    claude_args: &[String],
     view_size: Option<(u16, u16)>,
 ) -> bool {
     let sid = uuid::Uuid::new_v4().to_string();
@@ -97,6 +103,7 @@ async fn new_owned_session(
         &shell,
         &claude,
         settings.as_deref(),
+        claude_args,
     );
     match services
         .sessions
@@ -183,20 +190,65 @@ pub(crate) async fn handle_session_restart(
         };
         return crate::control_dispatch::reply_refusal(socket, code, &message).await;
     }
+    let outcome = restart_for(services, cockpit_terminal_id, &meta, &[], asking).await;
+    answer_restart(socket, services, cockpit_terminal_id, &meta, outcome).await
+}
+
+/// Restarts one registered Cockpit Terminal with extra arguments for that one `claude` launch. Unlike
+/// [`handle_session_restart`] it is not limited to a terminal with no claude in it: the running claude is
+/// ended the way an account switch ends it, and the conversation resumes under the same id.
+pub(crate) async fn handle_session_restart_with_options(
+    socket: &mut WebSocket,
+    services: &ControlServices,
+    cockpit_terminal_id: &str,
+    claude_args: &[String],
+    asking: &AskingView,
+) -> bool {
+    if let Some(message) = crate::claude_args::refusal(claude_args) {
+        return crate::control_dispatch::reply_refusal(socket, "restart_options_refused", &message)
+            .await;
+    }
+    let Some(meta) = services.sessions.meta(cockpit_terminal_id).await else {
+        let message = format!("cockpit terminal {cockpit_terminal_id} is no longer open");
+        return crate::control_dispatch::reply_refusal(socket, "restart_gone", &message).await;
+    };
+    let outcome = restart_for(services, cockpit_terminal_id, &meta, claude_args, asking).await;
+    answer_restart(socket, services, cockpit_terminal_id, &meta, outcome).await
+}
+
+/// A restart the user asked for, with this server's shell, claude and status-line settings.
+async fn restart_for(
+    services: &ControlServices,
+    cockpit_terminal_id: &str,
+    meta: &SessionMeta,
+    claude_args: &[String],
+    asking: &AskingView,
+) -> RestartOutcome {
     let shell = crate::session_restore::login_shell();
     let claude = crate::session_launch::resolve_claude_program();
     let settings =
         crate::session_launch::account_usage_settings(services.hub.account_usage_enabled());
-    let outcome = restart_in_place(
+    restart_in_place(
         services,
         cockpit_terminal_id,
-        &meta,
+        meta,
         &shell,
         &claude,
         settings.as_deref(),
         asking.size(services),
+        claude_args,
     )
-    .await;
+    .await
+}
+
+/// Tells the requester how its restart went; a relaunch that failed also leaves a notification.
+async fn answer_restart(
+    socket: &mut WebSocket,
+    services: &ControlServices,
+    cockpit_terminal_id: &str,
+    meta: &SessionMeta,
+    outcome: RestartOutcome,
+) -> bool {
     match outcome {
         RestartOutcome::Restarted => {
             trigger_refresh(services);
@@ -315,7 +367,8 @@ fn relaunch_entry(id: &str, meta: &SessionMeta) -> SaveEntry {
 /// Swaps in a fresh PTY for a registered Cockpit Terminal, launched with `claude --resume` on the
 /// Claude Session it was last seen on so the conversation continues under the same id, and points attached terms at it. The caller reports
 /// the refresh. It restarts at the size of a view showing the terminal, else `view_size` (the size of
-/// the view that asked for the restart).
+/// the view that asked for the restart). `claude_args` go to this relaunch only; nothing keeps them.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn restart_in_place(
     services: &ControlServices,
     id: &str,
@@ -324,6 +377,7 @@ pub(crate) async fn restart_in_place(
     claude: &str,
     settings: Option<&str>,
     view_size: Option<(u16, u16)>,
+    claude_args: &[String],
 ) -> RestartOutcome {
     if !services.launch_claude {
         return RestartOutcome::ClaudeDisabled;
@@ -351,7 +405,7 @@ pub(crate) async fn restart_in_place(
     };
     let entry = relaunch_entry(id, meta);
     // `plan_resume` declines only a non-UUID sid, which the check above already refused.
-    let plan = crate::session_restore::plan_resume(&entry, shell, claude, settings)
+    let plan = crate::session_restore::plan_resume(&entry, shell, claude, settings, claude_args)
         .expect("a uuid sid always plans a resume");
     // Marked before the swap, not after: `replace` releases its per-id claim as it returns, and marking
     // afterwards would leave a moment where the id is neither claimed nor marked — long enough for a
@@ -613,7 +667,7 @@ mod tests {
         let services = services(sessions.clone());
 
         assert_eq!(
-            restart_in_place(&services, SID, &meta(), "/bin/sh", "/bin/echo", None, None).await,
+            restart_in_place(&services, SID, &meta(), "/bin/sh", "/bin/echo", None, None, &[]).await,
             RestartOutcome::Restarted
         );
 
@@ -643,14 +697,14 @@ mod tests {
 
         let view_size = AskingView::new(Some("view-a".to_string()), None, None).size(&services);
         assert_eq!(
-            restart_in_place(&services, SID, &meta(), "/bin/sh", "/bin/echo", None, view_size).await,
+            restart_in_place(&services, SID, &meta(), "/bin/sh", "/bin/echo", None, view_size, &[]).await,
             RestartOutcome::Restarted
         );
         assert_eq!(sessions.get(SID).await.unwrap().screen_size(), (40, 120));
 
         let view_size = AskingView::new(None, None, None).size(&services);
         assert_eq!(
-            restart_in_place(&services, SID, &meta(), "/bin/sh", "/bin/echo", None, view_size).await,
+            restart_in_place(&services, SID, &meta(), "/bin/sh", "/bin/echo", None, view_size, &[]).await,
             RestartOutcome::Restarted
         );
         assert_eq!(sessions.get(SID).await.unwrap().screen_size(), (20, 90));
@@ -676,10 +730,55 @@ mod tests {
 
         let view_size = AskingView::new(Some("main".to_string()), None, None).size(&services);
         assert_eq!(
-            restart_in_place(&services, SID, &meta(), "/bin/sh", "/bin/echo", None, view_size).await,
+            restart_in_place(&services, SID, &meta(), "/bin/sh", "/bin/echo", None, view_size, &[]).await,
             RestartOutcome::Restarted
         );
         assert_eq!(sessions.get(SID).await.unwrap().screen_size(), (30, 100));
+    }
+
+    /// The screen of terminal `SID` once it shows `text`.
+    async fn screen_showing(sessions: &SessionRegistry, text: &str) -> String {
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                let screen = sessions.get(SID).await.unwrap().screen_contents();
+                if screen.contains(text) {
+                    return screen;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("the relaunch should print {text:?}"))
+    }
+
+    /// The extra options reach the one relaunch they were given to and are not kept: the restart after it,
+    /// like an account switch or a restore, launches without them. `/bin/echo` stands in for claude, so
+    /// the screen shows what it was started with.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn restart_options_apply_to_that_relaunch_only() {
+        let sessions = Arc::new(SessionRegistry::new());
+        sessions
+            .create_with_meta(SID.to_string(), sleep_cfg(), meta())
+            .await
+            .unwrap();
+        let services = services(sessions.clone());
+        let resume_line = format!("--resume {SID}");
+
+        let extra = vec!["--chrome".to_string(), "two words".to_string()];
+        assert_eq!(
+            restart_in_place(&services, SID, &meta(), "/bin/sh", "/bin/echo", None, None, &extra).await,
+            RestartOutcome::Restarted
+        );
+        let screen = screen_showing(&sessions, "--chrome two words").await;
+        assert!(screen.contains(&format!("{resume_line} --chrome two words")), "{screen}");
+
+        assert_eq!(
+            restart_in_place(&services, SID, &meta(), "/bin/sh", "/bin/echo", None, None, &[]).await,
+            RestartOutcome::Restarted
+        );
+        let screen = screen_showing(&sessions, &resume_line).await;
+        assert!(!screen.contains("--chrome"), "{screen}");
     }
 
     /// The gate matches what the client offers, and leans on the process rather than the snapshot: a
@@ -752,7 +851,7 @@ mod tests {
         assert!(stale.iter().all(|id| recorded.contains(id)), "{recorded:?}");
 
         assert_eq!(
-            restart_in_place(&services, SID, &meta(), "/bin/sh", "/bin/echo", None, None).await,
+            restart_in_place(&services, SID, &meta(), "/bin/sh", "/bin/echo", None, None, &[]).await,
             RestartOutcome::Restarted
         );
 
@@ -779,7 +878,7 @@ mod tests {
         let notify = services.terms.lock().unwrap().bind_notify("t1").unwrap();
 
         assert_eq!(
-            restart_in_place(&services, SID, &meta(), "/bin/sh", "/bin/echo", None, None).await,
+            restart_in_place(&services, SID, &meta(), "/bin/sh", "/bin/echo", None, None, &[]).await,
             RestartOutcome::Restarted
         );
 
@@ -812,7 +911,7 @@ mod tests {
         let services = services(sessions.clone());
 
         assert_eq!(
-            restart_in_place(&services, SID, &meta(), "/bin/sh", "/bin/echo", None, None).await,
+            restart_in_place(&services, SID, &meta(), "/bin/sh", "/bin/echo", None, None, &[]).await,
             RestartOutcome::Restarted
         );
 
@@ -846,7 +945,8 @@ mod tests {
                 "/nonexistent/shell",
                 "/bin/echo",
                 None,
-                None
+                None,
+                &[]
             )
             .await,
             RestartOutcome::NotStarted
@@ -873,7 +973,7 @@ mod tests {
         services.launch_claude = false;
 
         assert_eq!(
-            restart_in_place(&services, SID, &meta(), "/bin/sh", "/bin/echo", None, None).await,
+            restart_in_place(&services, SID, &meta(), "/bin/sh", "/bin/echo", None, None, &[]).await,
             RestartOutcome::ClaudeDisabled
         );
 
@@ -900,7 +1000,7 @@ mod tests {
         let services = services(sessions.clone());
 
         assert_eq!(
-            restart_in_place(&services, SID, &gone, "/bin/sh", "/bin/echo", None, None).await,
+            restart_in_place(&services, SID, &gone, "/bin/sh", "/bin/echo", None, None, &[]).await,
             RestartOutcome::CwdMissing
         );
 
@@ -921,7 +1021,7 @@ mod tests {
         let services = services(sessions.clone());
 
         assert_eq!(
-            restart_in_place(&services, "shell:0:work", &meta(), "/bin/sh", "/bin/echo", None, None).await,
+            restart_in_place(&services, "shell:0:work", &meta(), "/bin/sh", "/bin/echo", None, None, &[]).await,
             RestartOutcome::Skipped
         );
 

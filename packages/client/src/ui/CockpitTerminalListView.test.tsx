@@ -966,6 +966,195 @@ describe("CockpitTerminalListView: right-click menu", () => {
     expect(screen.queryByRole("menuitem")).toBeNull();
   });
 
+  describe("launching with options", () => {
+    const field = () =>
+      screen.getByRole("textbox", {
+        name: "claudeのオプション",
+      }) as HTMLInputElement;
+    const openNewForm = () => {
+      const props = renderView({ onNewWithOptions: vi.fn() });
+      fireEvent.contextMenu(screen.getByText("charlie (1)"));
+      fireEvent.click(
+        screen.getByRole("menuitem", {
+          name: "オプションを付けて新規セッション",
+        }),
+      );
+      return props;
+    };
+    const openRestartForm = (rows = cockpitTerminals) => {
+      const props = renderView({
+        cockpitTerminals: rows,
+        onRestartWithOptions: vi.fn(),
+        onDuplicate: vi.fn(),
+      });
+      fireEvent.contextMenu(
+        screen.getByRole("button", { name: /tango(?! を閉じる)/ }),
+      );
+      fireEvent.click(
+        screen.getByRole("menuitem", { name: "オプションを付けて再起動" }),
+      );
+      return props;
+    };
+
+    it("offers 'New session with options' right after 'New session' on an org heading", () => {
+      renderView({ onNewWithOptions: vi.fn() });
+      fireEvent.contextMenu(screen.getByText("charlie (1)"));
+      expect(
+        screen.getAllByRole("menuitem").map((item) => item.textContent),
+      ).toEqual(["新規セッション", "オプションを付けて新規セッション"]);
+    });
+
+    it("turns the menu itself into the form, empty, with nothing stacked on it", () => {
+      openNewForm();
+      expect(screen.queryAllByRole("menuitem")).toEqual([]);
+      expect(
+        document.querySelectorAll(".session-context-backdrop").length,
+      ).toBe(1);
+      const menu = document.querySelector(".session-context-menu");
+      expect(menu?.contains(field())).toBe(true);
+      expect(screen.getByText("charlieに新規セッション")).toBeTruthy();
+      expect(field().value).toBe("");
+      expect(document.activeElement).toBe(field());
+    });
+
+    it("names the org by its alias in the form title", () => {
+      renderView({
+        onNewWithOptions: vi.fn(),
+        orgAliases: { charlie: "Charlie Inc" },
+      });
+      fireEvent.contextMenu(screen.getByText("Charlie Inc (1)"));
+      fireEvent.click(
+        screen.getByRole("menuitem", {
+          name: "オプションを付けて新規セッション",
+        }),
+      );
+      expect(screen.getByText("Charlie Incに新規セッション")).toBeTruthy();
+    });
+
+    it("starts the session with the typed options on Enter and closes", () => {
+      const props = openNewForm();
+      fireEvent.change(field(), {
+        target: { value: `--chrome --name "my run"` },
+      });
+      fireEvent.keyDown(field(), { key: "Enter" });
+      expect(props.onNewWithOptions).toHaveBeenCalledWith("charlie", [
+        "--chrome",
+        "--name",
+        "my run",
+      ]);
+      expect(document.querySelector(".session-context-menu")).toBeNull();
+    });
+
+    it("starts a plain session from an empty field", () => {
+      const props = openNewForm();
+      fireEvent.click(screen.getByRole("button", { name: "開始" }));
+      expect(props.onNewWithOptions).toHaveBeenCalledWith("charlie", []);
+    });
+
+    it("refuses an option Zashiki sets itself, under the field, with the start button disabled", () => {
+      const props = openNewForm();
+      fireEvent.change(field(), { target: { value: "--chrome --resume abc" } });
+      expect(screen.getByRole("alert").textContent).toBe(
+        "--resumeはZashikiが付けます。外してください。",
+      );
+      const start = screen.getByRole("button", {
+        name: "開始",
+      }) as HTMLButtonElement;
+      expect(start.disabled).toBe(true);
+      fireEvent.keyDown(field(), { key: "Enter" });
+      expect(props.onNewWithOptions).not.toHaveBeenCalled();
+    });
+
+    it("keeps the form open on a click inside it and closes it on Escape or Cancel", () => {
+      openNewForm();
+      fireEvent.click(screen.getByText("charlieに新規セッション"));
+      expect(field()).toBeTruthy();
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(document.querySelector(".session-context-menu")).toBeNull();
+
+      fireEvent.contextMenu(screen.getByText("charlie (1)"));
+      fireEvent.click(
+        screen.getByRole("menuitem", {
+          name: "オプションを付けて新規セッション",
+        }),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "取消" }));
+      expect(document.querySelector(".session-context-menu")).toBeNull();
+    });
+
+    it("opens empty again after options were typed and cancelled", () => {
+      openNewForm();
+      fireEvent.change(field(), { target: { value: "--chrome" } });
+      fireEvent.keyDown(field(), { key: "Escape" });
+      fireEvent.contextMenu(screen.getByText("charlie (1)"));
+      fireEvent.click(
+        screen.getByRole("menuitem", {
+          name: "オプションを付けて新規セッション",
+        }),
+      );
+      expect(field().value).toBe("");
+    });
+
+    it("offers 'Restart with options' after 'Duplicate session', also while claude is running", () => {
+      const running: CockpitTerminalInfo[] = [
+        { ...cockpitTerminals[1], state: "running" },
+      ] as CockpitTerminalInfo[];
+      renderView({
+        cockpitTerminals: running,
+        onDuplicate: vi.fn(),
+        onRestartWithOptions: vi.fn(),
+      });
+      fireEvent.contextMenu(
+        screen.getByRole("button", { name: /tango(?! を閉じる)/ }),
+      );
+      const labels = screen.getAllByRole("menuitem").map((i) => i.textContent);
+      expect(labels.indexOf("オプションを付けて再起動")).toBe(
+        labels.indexOf("セッションを複製") + 1,
+      );
+      const item = screen.getByRole("menuitem", {
+        name: "オプションを付けて再起動",
+      }) as HTMLButtonElement;
+      expect(item.disabled).toBe(false);
+    });
+
+    it("disables 'Restart with options', with the reason, for a row with no conversation", () => {
+      const noSid: CockpitTerminalInfo[] = [
+        { ...cockpitTerminals[1], sid: undefined },
+      ] as CockpitTerminalInfo[];
+      renderView({ cockpitTerminals: noSid, onRestartWithOptions: vi.fn() });
+      fireEvent.contextMenu(
+        screen.getByRole("button", { name: /tango(?! を閉じる)/ }),
+      );
+      const item = screen.getByRole("menuitem", {
+        name: "オプションを付けて再起動",
+      }) as HTMLButtonElement;
+      expect(item.disabled).toBe(true);
+      expect(item.title).toBe("claude未起動のため再開できる会話がありません");
+    });
+
+    it("restarts the row with the typed options, saying what a restart does", () => {
+      const props = openRestartForm();
+      expect(
+        screen.getByText(
+          "今のClaudeを終了してから、この会話をこのオプションで再開します。",
+        ),
+      ).toBeTruthy();
+      fireEvent.change(field(), { target: { value: "--model opus" } });
+      fireEvent.click(screen.getByRole("button", { name: "再起動" }));
+      expect(props.onRestartWithOptions).toHaveBeenCalledWith(SID2, [
+        "--model",
+        "opus",
+      ]);
+      expect(document.querySelector(".session-context-menu")).toBeNull();
+    });
+
+    it("restarts with no options from an empty field", () => {
+      const props = openRestartForm();
+      fireEvent.keyDown(field(), { key: "Enter" });
+      expect(props.onRestartWithOptions).toHaveBeenCalledWith(SID2, []);
+    });
+  });
+
   it("restarts a row whose process has ended, once the confirm is a deliberate one", async () => {
     const exited: CockpitTerminalInfo[] = [
       { ...cockpitTerminals[1], sid: undefined, state: "exited" },

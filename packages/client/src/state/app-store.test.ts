@@ -486,6 +486,62 @@ describe("createAppStore", () => {
     expect(t.selected).toEqual(["@5"]);
   });
 
+  it("answers refused new-session options in the user's language and drops the pending new", () => {
+    const t = setup();
+    t.control.emit({
+      t: "state.sync",
+      cockpitTerminals: [session],
+      orgs: ["o"],
+      orgColors: {},
+      orgAliases: {},
+    });
+    t.store.markNewRequested();
+    t.control.emit({
+      t: "error",
+      code: "new_options_refused",
+      message: "--resume is set by Zashiki or cannot run in a Zashiki terminal",
+    });
+    expect(t.store.getSnapshot().lastError).toBe(
+      i18n.t("errorDialog.newOptionsRefused"),
+    );
+    t.control.emit({
+      t: "state.sync",
+      cockpitTerminals: [session, sessionWith("@5")],
+      orgs: ["o"],
+      orgColors: {},
+      orgAliases: {},
+    });
+    expect(t.selected).toEqual([]);
+  });
+
+  it("answers refused restart options like the other restart refusals, keeping a pending new", () => {
+    const t = setup();
+    t.control.emit({
+      t: "state.sync",
+      cockpitTerminals: [session],
+      orgs: ["o"],
+      orgColors: {},
+      orgAliases: {},
+    });
+    t.store.markNewRequested();
+    t.control.emit({
+      t: "error",
+      code: "restart_options_refused",
+      message: "--resume is set by Zashiki or cannot run in a Zashiki terminal",
+    });
+    expect(t.store.getSnapshot().lastError).toBe(
+      i18n.t("errorDialog.restartOptionsRefused"),
+    );
+    t.control.emit({
+      t: "state.sync",
+      cockpitTerminals: [session, sessionWith("@5")],
+      orgs: ["o"],
+      orgColors: {},
+      orgAliases: {},
+    });
+    expect(t.selected).toEqual(["@5"]);
+  });
+
   it("still auto-selects the added window when an unknown_term arrives while the new request is pending", () => {
     const t = setup();
     t.control.emit({

@@ -1206,14 +1206,20 @@ export function App({
   }, [session]);
 
   // Create a new session and, on the immediately following state.sync, auto-switch the
-  // main area to the new window (markNewRequested). Shared by both the Cmd+N and list onNew paths.
+  // main area to the new window (markNewRequested). Shared by the Cmd+N, list onNew and
+  // "New session with options" paths; `claudeArgs` go to that one launch.
   const newSession = useCallback(
-    (org: string): void => {
+    (org: string, claudeArgs: string[] = []): void => {
       pendingDuplicateLabelRef.current = null;
       store.markNewRequested();
       const listed = cockpitTerminalsRef.current;
-      if (control.send({ t: "cockpitTerminal.new", org, ...askingView() }))
-        startLog.begin("new", listed);
+      const sent = control.send({
+        t: "cockpitTerminal.new",
+        org,
+        ...(claudeArgs.length > 0 ? { claudeArgs } : {}),
+        ...askingView(),
+      });
+      if (sent) startLog.begin("new", listed);
     },
     [store, control, askingView, startLog],
   );
@@ -1260,6 +1266,19 @@ export function App({
       control.send({
         t: "cockpitTerminal.restart",
         cockpitTerminalId,
+        ...askingView(),
+      });
+    },
+    [control, askingView],
+  );
+
+  // Relaunch a terminal with extra claude options for that one launch, ending a running claude first.
+  const restartSessionWithOptions = useCallback(
+    (cockpitTerminalId: string, claudeArgs: string[]): void => {
+      control.send({
+        t: "cockpitTerminal.restartWithOptions",
+        cockpitTerminalId,
+        claudeArgs,
         ...askingView(),
       });
     },
@@ -1920,12 +1939,14 @@ export function App({
               onSelect={store.selectCockpitTerminal}
               onFocusTerminal={focusSelectedTerminal}
               onNew={newSession}
+              onNewWithOptions={newSession}
               onClose={(cockpitTerminalId) =>
                 control.send({ t: "cockpitTerminal.close", cockpitTerminalId })
               }
               onAddOrg={() => setAddOrgOpen(true)}
               onDuplicate={duplicateSession}
               onRestart={restartSession}
+              onRestartWithOptions={restartSessionWithOptions}
               onCopySessionId={copySessionIdByCockpitTerminalId}
               onRename={handleCommitConversationTitle}
               onReorderOrgs={saveOrgOrder}
