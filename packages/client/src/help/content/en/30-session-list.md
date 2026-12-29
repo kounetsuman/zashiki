@@ -11,11 +11,21 @@ The trash button at the right end of a row appears only on the row under the poi
 ## Starting with claude options
 
 Right-click an org heading and choose **New session with options**, or right-click a row and choose **Restart with options**. The menu turns into a one-line field after `claude`; type the options, then press `Enter` (`Esc` closes it). Leave it empty to start or restart without any.
+:clip:new-session-with-options:
 
 - The options apply to that one launch. A later restart or resume, including the one after switching accounts, starts without them.
 - **Restart with options** ends the Claude run in that terminal, even one that is working, and resumes its conversation with the options. It needs a conversation to resume, so it is greyed out on a terminal where claude has not started.
 - Put a value with spaces in quotes: `--append-system-prompt "be brief"`.
 - Options Zashiki passes itself (`--resume`, `--continue`, `--session-id`, `--settings`, and the like) and ones that cannot run in a Zashiki terminal (`-p`, `--worktree`, `--tmux`, and the like) are refused with a message under the field. Other options are not checked: if claude rejects one, it says so in the terminal.
+
+## Launch presets
+
+A preset is a set of options saved under a name. The saved presets are listed under the field, each name followed by its options; click one to put its options in the field, then edit them or press `Enter` to launch.
+
+- To save what is in the field, click **Save as preset** under it, type a name, and press `Enter` or **Save**. Saving does not launch.
+- To add, rename, change, or delete presets, open **Settings** → **Claude Code** → **Launch presets**, then press **Save** in the bar at the bottom.
+- Presets are shared by every org, and are kept in `~/.zashiki/config.json`.
+- A preset without a name or options, or with options the field would refuse, is not saved; the reason shows under it.
 
 ## Status icons
 
