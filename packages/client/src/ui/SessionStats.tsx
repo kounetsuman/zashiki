@@ -428,15 +428,12 @@ function ThinkingRow({
       >
         <span className="sst-time">{time}</span>
         <span className="sst-kind">{kind}</span>
-        {open ? (
-          <span className="sst-text sst-full-text">{whole}</span>
-        ) : (
-          <span className="sst-text" title={event.text}>
-            {event.text}
-          </span>
-        )}
+        <span className="sst-text" title={event.text}>
+          {event.text}
+        </span>
       </button>
       <CopyButton text={whole} label={event.text} onCopy={onCopy} />
+      {open && <div className="sst-full-text">{whole}</div>}
     </li>
   );
 }

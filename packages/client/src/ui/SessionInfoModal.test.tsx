@@ -360,6 +360,24 @@ describe("SessionInfoModal stats and timeline", () => {
     );
   });
 
+  it("shows an open thinking's whole text outside its toggle, so clicking the text keeps it open", () => {
+    renderModal(THINKING);
+    fireEvent.click(mainTab(/タイムライン/));
+    fireEvent.click(thinkingRow());
+    const fullText = document.querySelector(".sst-full-text") as HTMLElement;
+    expect(thinkingRow().contains(fullText)).toBe(false);
+    fireEvent.click(fullText);
+    expect(thinkingRow().getAttribute("aria-expanded")).toBe("true");
+    expect(document.querySelector(".sst-full-text")?.textContent).toBe(
+      "Check src/auth.ts first.\nThen run the tests.",
+    );
+    expect(timelineTexts()).toEqual([
+      "fix the login",
+      "Check src/auth.ts first.",
+      "src/auth.ts",
+    ]);
+  });
+
   it("an open thinking stays open, and only it, across filter chips", () => {
     const sameTime: SessionEvent[] = [
       {
