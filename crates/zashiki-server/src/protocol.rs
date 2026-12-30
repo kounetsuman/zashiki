@@ -1162,6 +1162,7 @@ pub enum SessionEventKind {
     Tool,
     Interrupt,
     Compaction,
+    Thinking,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -1191,7 +1192,7 @@ pub enum SessionEventDeniedBy {
 pub struct SessionEvent {
     pub at: u64,
     pub kind: SessionEventKind,
-    /// One line: the prompt, path, command, URL, query, description, skill or tool name.
+    /// One line: the prompt, thinking, path, command, URL, query, description, skill or tool name.
     pub text: String,
     /// The whole text, sent only when `text` had to be cut to one line.
     #[serde(skip_serializing_if = "Option::is_none")]
