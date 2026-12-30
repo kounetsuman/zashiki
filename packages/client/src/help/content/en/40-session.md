@@ -55,7 +55,7 @@ The main area shows the terminal (Claude's output) and conversation header for t
 - **Commits**: the commits Claude made in the session. The branch of the latest commit shows at the top, and **Not pushed** comes before **Pushed**, newest first in each. Each commit shows its subject, short hash, time, and the lines it added and removed. A merge commit is labeled **merge**, and its lines and changes are what it brought into the branch it was merged into. Click a commit to open its changes in the Viewer; hover over it (or move focus to it) to copy its hash. When Claude created a pull request in the session, it is linked at the bottom and opens in the browser.
 - **Stats**: what Claude did in the session, counted in four groups: files, commands, external access and denials. Click a row to move to the **Timeline** narrowed to it. **All links** under external access moves to the **Links** tab.
 :clip:session-stats-timeline:
-- **Timeline**: the same activity in time order. The buttons at its top narrow it by kind.
+- **Timeline**: the same activity in time order, along with what Claude thought on the way, as **Thinking** rows in dimmed text. Click a Thinking row to show its whole text, and click it again to fold it back to one line. The buttons at its top narrow it by kind; **Thinking** shows only the Thinking rows. A thought saved in the transcript without its text is left out.
 
 ## Renaming a session
 
