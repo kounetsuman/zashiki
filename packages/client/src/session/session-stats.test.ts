@@ -9,6 +9,7 @@ import {
   isHighlighted,
   isRunning,
   summarize,
+  TIMELINE_FILTERS,
   timelineEvents,
 } from "./session-stats.js";
 
@@ -205,6 +206,7 @@ describe("timelineEvents", () => {
     command("pnpm test", "pnpm test", "failed"),
     command("curl https://x.example/", "curl", "denied", ["x.example"]),
     fetchUrl("https://y.example/", "y.example"),
+    ev({ kind: "thinking", text: "Check src/auth.ts first." }),
     ev({ kind: "compaction", text: "auto", preTokens: 2, postTokens: 1 }),
   ];
 
@@ -222,6 +224,7 @@ describe("timelineEvents", () => {
       "https://y.example/",
     ]);
     expect(kinds("denials")).toEqual(["curl https://x.example/"]);
+    expect(kinds("thinking")).toEqual(["Check src/auth.ts first."]);
   });
 
   it("a row filter narrows to that Summary row's events", () => {
@@ -239,12 +242,35 @@ describe("timelineEvents", () => {
 
   it("counts each filter's events", () => {
     expect(filterCounts(events)).toEqual({
-      all: 7,
+      all: 8,
       files: 2,
       commands: 2,
       external: 2,
       denials: 1,
+      thinking: 1,
     });
+  });
+
+  it("the thinking chip comes after the Summary groups", () => {
+    expect(TIMELINE_FILTERS).toEqual([
+      "all",
+      "files",
+      "commands",
+      "external",
+      "denials",
+      "thinking",
+    ]);
+  });
+});
+
+describe("summarize: thinking", () => {
+  it("is counted in no Summary card", () => {
+    expect(
+      summarize([
+        ev({ kind: "thinking", text: "Read src/auth.ts" }),
+        ev({ kind: "thinking", text: "curl https://x.example/" }),
+      ]),
+    ).toEqual(summarize([]));
   });
 });
 
@@ -282,6 +308,7 @@ describe("isRunning", () => {
     expect(isRunning(ev({ kind: "prompt" }))).toBe(false);
     expect(isRunning(ev({ kind: "interrupt" }))).toBe(false);
     expect(isRunning(ev({ kind: "compaction" }))).toBe(false);
+    expect(isRunning(ev({ kind: "thinking" }))).toBe(false);
   });
 });
 

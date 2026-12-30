@@ -276,6 +276,87 @@ describe("SessionInfoModal stats and timeline", () => {
     expect(selected(/リンク/)).toBe("true");
   });
 
+  const THINKING: SessionEvent[] = [
+    { at: 1, kind: "prompt", text: "fix the login" },
+    {
+      at: 2,
+      kind: "thinking",
+      text: "Check src/auth.ts first.",
+      fullText: "Check src/auth.ts first.\nThen run the tests.",
+    },
+    {
+      at: 3,
+      kind: "read",
+      tool: "Read",
+      text: "src/auth.ts",
+      target: "src/auth.ts",
+      outcome: "ok",
+    },
+  ];
+
+  const thinkingRow = () =>
+    screen.getByRole("button", {
+      name: /^\d\d:\d\d:\d\d\s*考え\s*Check src\/auth\.ts first\./,
+    });
+
+  it("shows a thinking as a one-line row labeled as such, not as running", () => {
+    renderModal(THINKING);
+    fireEvent.click(mainTab(/タイムライン/));
+    expect(timelineTexts()).toEqual([
+      "fix the login",
+      "Check src/auth.ts first.",
+      "src/auth.ts",
+    ]);
+    const row = document.querySelector(".sst-kind-thinking") as HTMLElement;
+    expect(row.querySelector(".sst-kind")?.textContent).toBe("考え");
+    expect(row.textContent).not.toContain("実行中");
+    expect(thinkingRow().getAttribute("aria-expanded")).toBe("false");
+    expect(row.querySelector(".sst-full-text")).toBeNull();
+  });
+
+  it("opens a thinking's whole text on click and closes it on a second click", () => {
+    renderModal(THINKING);
+    fireEvent.click(mainTab(/タイムライン/));
+    fireEvent.click(thinkingRow());
+    expect(thinkingRow().getAttribute("aria-expanded")).toBe("true");
+    expect(document.querySelector(".sst-full-text")?.textContent).toBe(
+      "Check src/auth.ts first.\nThen run the tests.",
+    );
+    fireEvent.click(thinkingRow());
+    expect(thinkingRow().getAttribute("aria-expanded")).toBe("false");
+    expect(document.querySelector(".sst-full-text")).toBeNull();
+  });
+
+  it("copies a thinking's whole text", () => {
+    const { onCopy } = renderModal(THINKING);
+    fireEvent.click(mainTab(/タイムライン/));
+    fireEvent.click(
+      screen.getByRole("button", { name: /^コピー: Check src\/auth\.ts/ }),
+    );
+    expect(onCopy).toHaveBeenCalledExactlyOnceWith(
+      "Check src/auth.ts first.\nThen run the tests.",
+    );
+    expect(thinkingRow().getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("the thinking chip, last with its count, narrows the Timeline to thinking", () => {
+    renderModal(THINKING);
+    fireEvent.click(mainTab(/タイムライン/));
+    const chips = within(
+      screen.getByRole("toolbar", { name: "絞り込み" }),
+    ).getAllByRole("button");
+    expect(chips.map((chip) => chip.textContent)).toEqual([
+      "すべて3",
+      "ファイル1",
+      "コマンド0",
+      "外部0",
+      "拒否0",
+      "考え1",
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: /^考え1/ }));
+    expect(timelineTexts()).toEqual(["Check src/auth.ts first."]);
+  });
+
   it("shows an empty state without events and a loading state before the first answer", () => {
     renderModal([]);
     expect(

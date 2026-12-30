@@ -1,5 +1,5 @@
 import type { SessionEvent } from "@zashiki/shared";
-import { type ReactNode, useMemo } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -24,6 +24,7 @@ const FILTER_LABEL_KEYS: Record<TimelineFilter, string> = {
   commands: "sessionStats.filterCommands",
   external: "sessionStats.filterExternal",
   denials: "sessionStats.filterDenials",
+  thinking: "sessionStats.filterThinking",
 };
 
 export interface SessionStatsSummaryProps {
@@ -382,6 +383,9 @@ function TimelineRow({
   if (event.kind === "compaction") {
     return <li className="sst-divider">{compactionLabel(event, t)}</li>;
   }
+  if (event.kind === "thinking") {
+    return <ThinkingRow event={event} onCopy={onCopy} />;
+  }
   const classes = ["sst-event", `sst-kind-${event.kind}`];
   if (isHighlighted(event)) classes.push("sst-event-flagged");
   if (event.outcome === "interrupted") classes.push("sst-event-interrupted");
@@ -394,6 +398,39 @@ function TimelineRow({
       </span>
       <span className="sst-meta">{eventMeta(event, t)}</span>
       <CopyButton text={event.fullText ?? event.text} onCopy={onCopy} />
+    </li>
+  );
+}
+
+function ThinkingRow({
+  event,
+  onCopy,
+}: {
+  event: SessionEvent;
+  onCopy(text: string): void;
+}) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const whole = event.fullText ?? event.text;
+  return (
+    <li className="sst-event sst-kind-thinking">
+      <button
+        type="button"
+        className="sst-thinking"
+        aria-expanded={open}
+        onClick={() => setOpen((was) => !was)}
+      >
+        <span className="sst-time">{fmtClock(event.at)}</span>
+        <span className="sst-kind">{t("sessionStats.kind.thinking")}</span>
+        {open ? (
+          <span className="sst-text sst-full-text">{whole}</span>
+        ) : (
+          <span className="sst-text" title={event.text}>
+            {event.text}
+          </span>
+        )}
+      </button>
+      <CopyButton text={whole} onCopy={onCopy} />
     </li>
   );
 }

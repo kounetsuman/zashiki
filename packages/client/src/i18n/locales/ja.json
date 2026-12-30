@@ -758,6 +758,7 @@
     "filterCommands": "コマンド",
     "filterExternal": "外部",
     "filterDenials": "拒否",
+    "filterThinking": "考え",
     "removeRowFilter": "絞り込みを外す: {{key}}",
     "noEvents": "この絞り込みに合うイベントはありません",
     "compacted": "コンテキスト圧縮 · {{pre}} → {{post}} トークン",
@@ -778,7 +779,8 @@
       "skill": "スキル",
       "tool": "ツール",
       "interrupt": "中断",
-      "compaction": "圧縮"
+      "compaction": "圧縮",
+      "thinking": "考え"
     },
     "deniedBy": {
       "user": "あなたが拒否",
