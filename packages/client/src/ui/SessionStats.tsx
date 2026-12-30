@@ -158,9 +158,11 @@ function SummaryCard({
 
 function CopyButton({
   text,
+  label = text,
   onCopy,
 }: {
   text: string;
+  label?: string;
   onCopy(text: string): void;
 }) {
   const { t } = useTranslation();
@@ -168,7 +170,7 @@ function CopyButton({
     <button
       type="button"
       className="sst-copy"
-      aria-label={t("sessionStats.copyRow", { text })}
+      aria-label={t("sessionStats.copyRow", { text: label })}
       title={t("sessionStats.copy")}
       onClick={() => onCopy(text)}
     >
@@ -413,16 +415,19 @@ function ThinkingRow({
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const whole = event.fullText ?? event.text;
+  const time = fmtClock(event.at);
+  const kind = t("sessionStats.kind.thinking");
   return (
     <li className="sst-event sst-kind-thinking">
       <button
         type="button"
         className="sst-thinking"
         aria-expanded={open}
+        aria-label={`${time} ${kind} ${event.text}`}
         onClick={() => setOpen((was) => !was)}
       >
-        <span className="sst-time">{fmtClock(event.at)}</span>
-        <span className="sst-kind">{t("sessionStats.kind.thinking")}</span>
+        <span className="sst-time">{time}</span>
+        <span className="sst-kind">{kind}</span>
         {open ? (
           <span className="sst-text sst-full-text">{whole}</span>
         ) : (
@@ -431,7 +436,7 @@ function ThinkingRow({
           </span>
         )}
       </button>
-      <CopyButton text={whole} onCopy={onCopy} />
+      <CopyButton text={whole} label={event.text} onCopy={onCopy} />
     </li>
   );
 }

@@ -339,6 +339,27 @@ describe("SessionInfoModal stats and timeline", () => {
     expect(thinkingRow().getAttribute("aria-expanded")).toBe("false");
   });
 
+  it("names a thinking's buttons by its first line, even when open, and still copies the whole text", () => {
+    const { onCopy } = renderModal(THINKING);
+    fireEvent.click(mainTab(/タイムライン/));
+    fireEvent.click(thinkingRow());
+    const row = document.querySelector(".sst-kind-thinking") as HTMLElement;
+    const names = within(row)
+      .getAllByRole("button")
+      .map((button) => button.getAttribute("aria-label") ?? "");
+    expect(names).toHaveLength(2);
+    for (const name of names) {
+      expect(name).toContain("Check src/auth.ts first.");
+      expect(name).not.toContain("Then run the tests.");
+    }
+    fireEvent.click(
+      within(row).getByRole("button", { name: /^コピー: Check src\/auth\.ts/ }),
+    );
+    expect(onCopy).toHaveBeenCalledExactlyOnceWith(
+      "Check src/auth.ts first.\nThen run the tests.",
+    );
+  });
+
   it("an open thinking stays open, and only it, across filter chips", () => {
     const sameTime: SessionEvent[] = [
       {
