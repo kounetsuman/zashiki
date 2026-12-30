@@ -316,10 +316,12 @@ function Timeline({
 }) {
   const { t } = useTranslation();
   const counts = useMemo(() => filterCounts(events), [events]);
-  const shown = useMemo(
-    () => timelineEvents(events, filter, row),
-    [events, filter, row],
-  );
+  const shown = useMemo(() => {
+    const kept = new Set(timelineEvents(events, filter, row));
+    return events.flatMap((event, position) =>
+      kept.has(event) ? [{ event, position }] : [],
+    );
+  }, [events, filter, row]);
   return (
     <div className="sst-timeline">
       <div
@@ -358,10 +360,9 @@ function Timeline({
         <p className="sst-empty">{t("sessionStats.noEvents")}</p>
       ) : (
         <ol className="sst-events">
-          {shown.map((event, index) => (
+          {shown.map(({ event, position }) => (
             <TimelineRow
-              // biome-ignore lint/suspicious/noArrayIndexKey: events carry no id; the transcript only grows
-              key={`${event.at}-${index}`}
+              key={`${event.at}-${position}`}
               event={event}
               onCopy={onCopy}
             />

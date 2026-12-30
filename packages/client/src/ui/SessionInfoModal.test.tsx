@@ -339,6 +339,43 @@ describe("SessionInfoModal stats and timeline", () => {
     expect(thinkingRow().getAttribute("aria-expanded")).toBe("false");
   });
 
+  it("an open thinking stays open, and only it, across filter chips", () => {
+    const sameTime: SessionEvent[] = [
+      {
+        at: 7,
+        kind: "read",
+        tool: "Read",
+        text: "src/a.ts",
+        target: "src/a.ts",
+        outcome: "ok",
+      },
+      { at: 7, kind: "thinking", text: "Plan the first step." },
+      {
+        at: 7,
+        kind: "read",
+        tool: "Read",
+        text: "src/b.ts",
+        target: "src/b.ts",
+        outcome: "ok",
+      },
+      { at: 7, kind: "thinking", text: "Plan the second step." },
+    ];
+    const thought = (text: string) =>
+      screen.getByRole("button", {
+        name: new RegExp(`^\\d\\d:\\d\\d:\\d\\d\\s*考え\\s*${text}`),
+      });
+    renderModal(sameTime);
+    fireEvent.click(mainTab(/タイムライン/));
+    fireEvent.click(thought("Plan the first step\\."));
+    fireEvent.click(screen.getByRole("button", { name: /^考え2/ }));
+    expect(
+      thought("Plan the first step\\.").getAttribute("aria-expanded"),
+    ).toBe("true");
+    expect(
+      thought("Plan the second step\\.").getAttribute("aria-expanded"),
+    ).toBe("false");
+  });
+
   it("the thinking chip, last with its count, narrows the Timeline to thinking", () => {
     renderModal(THINKING);
     fireEvent.click(mainTab(/タイムライン/));
