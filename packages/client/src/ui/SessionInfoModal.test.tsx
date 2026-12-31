@@ -460,7 +460,13 @@ describe("SessionInfoModal stats and timeline", () => {
   const STEPS: Record<string, SessionEvent[]> = {
     a1: [
       { at: 500, kind: "prompt", text: "copied from before the call" },
-      { at: 2_000, kind: "prompt", text: "Explore acme-api" },
+      {
+        at: 2_000,
+        kind: "subagent",
+        tool: "Agent",
+        text: "Explore acme-api",
+      },
+      { at: 2_001, kind: "prompt", text: "Explore acme-api" },
       {
         at: 2_100,
         kind: "read",
@@ -529,7 +535,7 @@ describe("SessionInfoModal stats and timeline", () => {
     ]);
   });
 
-  it("opens a subagent row to show its own steps from the time of its call, indented under it", async () => {
+  it("opens a subagent row to show its own steps after its call, indented under it", async () => {
     const { loadSteps } = renderSubagents();
     fireEvent.click(subagentRow("Explore acme-api"));
     expect(subagentRow("Explore acme-api").getAttribute("aria-expanded")).toBe(

@@ -519,7 +519,8 @@ impl ClaudeProjectsAdapter {
     }
 
     /// The events of the transcript of the session's subagent `agent_id`, wherever it sits below the
-    /// subagents directory (empty when there is none), cached like `session_events`.
+    /// subagents directory (empty when there is none), cached like `session_events`. No call in it is
+    /// linked to `agent_id` itself, as a fork's copy of the call that started it would be.
     pub async fn subagent_events(&self, cwd: &str, sid: &str, agent_id: &str) -> Vec<SessionEvent> {
         let subagents_dir = self.subagents_dir(cwd, sid);
         let cache = Arc::clone(&self.stats_cache);
@@ -534,7 +535,13 @@ impl ClaudeProjectsAdapter {
                 return Vec::new();
             };
             let parsed = read_cached_sync(&path, &cache, |text| subagent_events(text, &cwd));
-            link_subagent_calls_sync(parsed, &subagents_dir)
+            let mut events = link_subagent_calls_sync(parsed, &subagents_dir);
+            for event in &mut events {
+                if event.agent_id.as_deref() == Some(agent_id.as_str()) {
+                    event.agent_id = None;
+                }
+            }
+            events
         })
         .await
         .unwrap_or_default()
@@ -1770,6 +1777,18 @@ mod tests {
         let events = adapter.subagent_events(CWD, SID, "a1").await;
         assert_eq!(event_targets(&events), vec!["src/lib.rs"]);
         assert!(adapter.subagent_events(CWD, SID, "missing").await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn subagent_events_never_link_a_forks_copy_of_its_own_call_to_itself() {
+        let tmp = tempfile::tempdir().unwrap();
+        write_subagent_content(tmp.path(), SID, "agent-fork1.jsonl", &agent_call_line("p1"));
+        write_subagent_content(tmp.path(), SID, "agent-fork1.meta.json", r#"{"toolUseId":"p1"}"#);
+        let copied_with_result = [agent_call_line("p2"), agent_result_line("p2", "fork2")].concat();
+        write_subagent_content(tmp.path(), SID, "agent-fork2.jsonl", &copied_with_result);
+        let adapter = ClaudeProjectsAdapter::new(tmp.path().to_path_buf());
+        assert_eq!(agent_ids(&adapter.subagent_events(CWD, SID, "fork1").await), vec![None]);
+        assert_eq!(agent_ids(&adapter.subagent_events(CWD, SID, "fork2").await), vec![None]);
     }
 
     #[tokio::test]

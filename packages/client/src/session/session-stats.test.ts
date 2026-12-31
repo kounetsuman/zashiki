@@ -333,23 +333,24 @@ describe("subagentSteps", () => {
     text,
   });
 
-  it("leaves out what a forked subagent copied from before its call, keeping the rest in order", () => {
+  it("leaves out what a forked subagent copied up to its call, keeping the rest in order", () => {
     const steps = [
       at(100, "copied from the parent"),
       at(499, "also copied"),
-      at(500, "first step at the call's time"),
+      at(500, "the copied call that started it"),
+      at(501, "first step"),
       at(700, "a later step"),
       at(650, "a step written out of order"),
     ];
     expect(subagentSteps(steps, 500).map((step) => step.text)).toEqual([
-      "first step at the call's time",
+      "first step",
       "a later step",
       "a step written out of order",
     ]);
   });
 
   it("is empty when nothing came after the call", () => {
-    expect(subagentSteps([at(1, "old")], 2)).toEqual([]);
+    expect(subagentSteps([at(1, "old"), at(2, "the call")], 2)).toEqual([]);
     expect(subagentSteps([], 2)).toEqual([]);
   });
 });

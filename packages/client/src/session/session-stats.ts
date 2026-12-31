@@ -202,14 +202,14 @@ export function hasSteps(event: SessionEvent): boolean {
 }
 
 /**
- * A subagent's steps from the time of the call that started it. A forked subagent's transcript opens
- * with a copy of the history before that call, which is left out.
+ * A subagent's steps after the time of the call that started it. A forked subagent's transcript opens
+ * with a copy of the history up to and including that call, which is left out.
  */
 export function subagentSteps(
   events: readonly SessionEvent[],
   calledAt: number,
 ): SessionEvent[] {
-  return events.filter((event) => event.at >= calledAt);
+  return events.filter((event) => event.at > calledAt);
 }
 
 export function isHighlighted(event: SessionEvent): boolean {
