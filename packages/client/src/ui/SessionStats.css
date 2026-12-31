@@ -206,13 +206,16 @@
 .sst-notice-text {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .sst-notice-command {
+  display: inline-block;
+  max-width: 60%;
+  overflow: hidden;
   padding: 0 4px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
   color: var(--status-attention-strong);
   font-family: var(--sst-mono);
   font-size: 11px;

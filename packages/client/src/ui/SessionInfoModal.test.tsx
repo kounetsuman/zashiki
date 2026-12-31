@@ -860,6 +860,18 @@ describe("SessionStats stylesheet", () => {
     expect(rule(".sst-notice")).toContain("color: var(--status-attention);");
   });
 
+  it("cuts a long command in a repeated failure notice short, never how many times it failed", () => {
+    expect(rule(".sst-notice-text")).not.toContain("text-overflow");
+    expect(rule(".sst-notice-text")).not.toContain("white-space: nowrap;");
+    const command = rule(".sst-notice-command");
+    expect(command).toContain("display: inline-block;");
+    expect(command).toContain("max-width:");
+    expect(command).toContain("overflow: hidden;");
+    expect(command).toContain("text-overflow: ellipsis;");
+    expect(command).toContain("white-space: nowrap;");
+    expect(command).toContain("vertical-align: bottom;");
+  });
+
   it("styles a failed or interrupted row by its outcome without the steps opened under it", () => {
     expect(css).not.toMatch(/\.sst-event-(interrupted|flagged)\s+\.sst-/);
     expect(rule(".sst-steps")).toContain("background: var(--modal-surface);");
