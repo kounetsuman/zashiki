@@ -85,6 +85,12 @@ export interface CockpitTerminalsApi {
     cockpitTerminalId: string,
     signal?: AbortSignal,
   ): Promise<SessionEvent[]>;
+  /** What one subagent of the Claude Session did, read from its own transcript, oldest first. */
+  subagentStats(
+    cockpitTerminalId: string,
+    agentId: string,
+    signal?: AbortSignal,
+  ): Promise<SessionEvent[]>;
   /** A page of the Claude Session's conversation read from its transcript, oldest first: the
    * newest page when `before` is omitted, else the one ending just before that item. */
   history(
@@ -195,6 +201,13 @@ export function createCockpitTerminalsApi(
       const query = new URLSearchParams({ id: cockpitTerminalId });
       const body = sessionStatsResponseSchema.parse(
         await getJson(`/api/cockpit-terminals/stats?${query}`, signal),
+      );
+      return body.events;
+    },
+    async subagentStats(cockpitTerminalId, agentId, signal) {
+      const query = new URLSearchParams({ id: cockpitTerminalId, agentId });
+      const body = sessionStatsResponseSchema.parse(
+        await getJson(`/api/cockpit-terminals/subagent-stats?${query}`, signal),
       );
       return body.events;
     },

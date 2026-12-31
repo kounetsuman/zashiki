@@ -100,6 +100,35 @@ describe("createCockpitTerminalsApi.stats", () => {
   });
 });
 
+describe("createCockpitTerminalsApi.subagentStats", () => {
+  it("GETs one subagent's events with the token header", async () => {
+    const event = { at: 2, kind: "read", text: "src/a.ts" };
+    const fetchFn = vi.fn(
+      async () => new Response(JSON.stringify({ events: [event] })),
+    );
+    const api = createCockpitTerminalsApi(
+      "http://host",
+      "tok",
+      fetchFn as unknown as typeof fetch,
+    );
+    expect(await api.subagentStats("@1", "a1_b-2")).toEqual([event]);
+    const [url, init] = fetchFn.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ];
+    expect(url).toBe(
+      "http://host/api/cockpit-terminals/subagent-stats?id=%401&agentId=a1_b-2",
+    );
+    expect(init.headers).toEqual({ "x-zashiki-token": "tok" });
+  });
+
+  it("rejects on a non-ok response", async () => {
+    const fetchFn = vi.fn(async () => new Response("{}", { status: 400 }));
+    const api = createCockpitTerminalsApi("http://host", "t", fetchFn as never);
+    await expect(api.subagentStats("@1", "a")).rejects.toThrow("HTTP 400");
+  });
+});
+
 describe("createCockpitTerminalsApi.faviconUrl", () => {
   it("points an image at a cached favicon, with the token in the query", () => {
     const api = createCockpitTerminalsApi("http://host", "tok", vi.fn());

@@ -1,9 +1,15 @@
 import type { SessionEvent } from "@zashiki/shared";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import type { CockpitTerminalsApi } from "../api/cockpit-terminals.js";
 
 export const SESSION_STATS_POLL_MS = 5_000;
+
+/** Fetches the events `key` names, e.g. a Cockpit Terminal's or one subagent's. */
+export type EventsLoader = (
+  key: string,
+  signal: AbortSignal,
+) => Promise<SessionEvent[]>;
 
 /**
  * The events of a Cockpit Terminal's Claude Session while `cockpitTerminalId` is set, fetched at once
@@ -15,28 +21,45 @@ export function useSessionStats(
   api: Pick<CockpitTerminalsApi, "stats"> | undefined,
   cockpitTerminalId: string | null,
 ): SessionEvent[] | null {
-  const [stats, setStats] = useState<{
-    cockpitTerminalId: string;
+  const load = useMemo<EventsLoader | undefined>(
+    () =>
+      api === undefined ? undefined : (id, signal) => api.stats(id, signal),
+    [api],
+  );
+  return usePolledEvents(load, cockpitTerminalId);
+}
+
+/** The steps of one subagent while `agentId` is set, polled like `useSessionStats`. */
+export function useSubagentSteps(
+  load: EventsLoader | undefined,
+  agentId: string | null,
+): SessionEvent[] | null {
+  return usePolledEvents(load, agentId);
+}
+
+function usePolledEvents(
+  load: EventsLoader | undefined,
+  key: string | null,
+): SessionEvent[] | null {
+  const [polled, setPolled] = useState<{
+    key: string;
     events: SessionEvent[];
     signature: string;
   } | null>(null);
 
   useEffect(() => {
-    if (api === undefined || cockpitTerminalId === null) return;
+    if (load === undefined || key === null) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const poll = async () => {
-      const fresh = await api
-        .stats(cockpitTerminalId, controller.signal)
-        .catch(() => null);
+      const fresh = await load(key, controller.signal).catch(() => null);
       if (controller.signal.aborted) return;
       if (fresh !== null) {
         const signature = JSON.stringify(fresh);
-        setStats((prev) =>
-          prev?.cockpitTerminalId === cockpitTerminalId &&
-          prev.signature === signature
+        setPolled((prev) =>
+          prev?.key === key && prev.signature === signature
             ? prev
-            : { cockpitTerminalId, events: fresh, signature },
+            : { key, events: fresh, signature },
         );
       }
       timer = setTimeout(poll, SESSION_STATS_POLL_MS);
@@ -46,9 +69,7 @@ export function useSessionStats(
       controller.abort();
       clearTimeout(timer);
     };
-  }, [api, cockpitTerminalId]);
+  }, [load, key]);
 
-  return stats !== null && stats.cockpitTerminalId === cockpitTerminalId
-    ? stats.events
-    : null;
+  return polled !== null && polled.key === key ? polled.events : null;
 }

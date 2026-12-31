@@ -6,8 +6,10 @@ import {
   filterCounts,
   fmtClock,
   fmtEventDuration,
+  hasSteps,
   isHighlighted,
   isRunning,
+  subagentSteps,
   summarize,
   TIMELINE_FILTERS,
   timelineEvents,
@@ -309,6 +311,46 @@ describe("isRunning", () => {
     expect(isRunning(ev({ kind: "interrupt" }))).toBe(false);
     expect(isRunning(ev({ kind: "compaction" }))).toBe(false);
     expect(isRunning(ev({ kind: "thinking" }))).toBe(false);
+  });
+});
+
+describe("hasSteps", () => {
+  it("is a subagent call that names its agent", () => {
+    expect(
+      hasSteps(ev({ kind: "subagent", tool: "Agent", agentId: "a1" })),
+    ).toBe(true);
+    expect(hasSteps(ev({ kind: "subagent", tool: "Agent" }))).toBe(false);
+    expect(hasSteps(ev({ kind: "tool", tool: "Other", agentId: "a1" }))).toBe(
+      false,
+    );
+  });
+});
+
+describe("subagentSteps", () => {
+  const at = (time: number, text: string): SessionEvent => ({
+    at: time,
+    kind: "read",
+    text,
+  });
+
+  it("leaves out what a forked subagent copied from before its call, keeping the rest in order", () => {
+    const steps = [
+      at(100, "copied from the parent"),
+      at(499, "also copied"),
+      at(500, "first step at the call's time"),
+      at(700, "a later step"),
+      at(650, "a step written out of order"),
+    ];
+    expect(subagentSteps(steps, 500).map((step) => step.text)).toEqual([
+      "first step at the call's time",
+      "a later step",
+      "a step written out of order",
+    ]);
+  });
+
+  it("is empty when nothing came after the call", () => {
+    expect(subagentSteps([at(1, "old")], 2)).toEqual([]);
+    expect(subagentSteps([], 2)).toEqual([]);
   });
 });
 

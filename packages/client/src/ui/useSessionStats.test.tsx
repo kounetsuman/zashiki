@@ -3,7 +3,11 @@ import { act, cleanup, renderHook } from "@testing-library/react";
 import type { SessionEvent } from "@zashiki/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { SESSION_STATS_POLL_MS, useSessionStats } from "./useSessionStats.js";
+import {
+  SESSION_STATS_POLL_MS,
+  useSessionStats,
+  useSubagentSteps,
+} from "./useSessionStats.js";
 
 function prompt(text: string): SessionEvent {
   return { at: 1, kind: "prompt", text };
@@ -95,5 +99,36 @@ describe("useSessionStats", () => {
     });
     expect(stats).toHaveBeenCalledTimes(2);
     expect(result.current).toBe(first);
+  });
+});
+
+describe("useSubagentSteps", () => {
+  it("fetches the agent's steps at once and again every poll, as often as the terminal's", async () => {
+    const load = vi.fn(async (agentId: string) => [prompt(agentId)]);
+    const { result } = renderHook(() => useSubagentSteps(load, "a1"));
+    expect(result.current).toBeNull();
+    await act(async () => {});
+    expect(result.current).toEqual([prompt("a1")]);
+    expect(load).toHaveBeenLastCalledWith("a1", expect.any(AbortSignal));
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SESSION_STATS_POLL_MS);
+    });
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops fetching once no agent is given", async () => {
+    const load = vi.fn(async () => [prompt("x")]);
+    const { result, rerender } = renderHook(
+      ({ agentId }) => useSubagentSteps(load, agentId),
+      { initialProps: { agentId: "a1" as string | null } },
+    );
+    await act(async () => {});
+    rerender({ agentId: null });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SESSION_STATS_POLL_MS * 3);
+    });
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(result.current).toBeNull();
   });
 });
