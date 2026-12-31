@@ -719,9 +719,9 @@ export function App({
       )
         return;
       setTimelineRowRequest({ cockpitTerminalId, position });
-      openCockpitTerminal(cockpitTerminalId);
+      store.selectCockpitTerminal(cockpitTerminalId);
     },
-    [openCockpitTerminal],
+    [store],
   );
   const activeSessionPaneLines = useMemo(
     () =>

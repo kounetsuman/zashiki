@@ -6,7 +6,7 @@ import type {
   SessionImage,
   SessionLink,
 } from "@zashiki/shared";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { RowFilter, TimelineFilter } from "../session/session-stats.js";
@@ -95,6 +95,12 @@ function SessionInfoView({
     setRow(null);
   }
 
+  const tabsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (takenRequest !== null)
+      tabsRef.current?.closest<HTMLElement>('[role="dialog"]')?.focus();
+  }, [takenRequest]);
+
   const showRow = (picked: RowFilter) => {
     setRow(picked);
     setFilter(picked.group);
@@ -114,6 +120,7 @@ function SessionInfoView({
       }
     >
       <div
+        ref={tabsRef}
         className="sim-tabs"
         role="tablist"
         aria-label={t("sessionInfo.tabs")}

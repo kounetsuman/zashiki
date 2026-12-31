@@ -2620,11 +2620,9 @@ describe("App Timeline search", () => {
     };
   }
 
-  it("Cmd+K finds a row in another session, and Enter opens that session's Timeline at it", async () => {
-    const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+  function renderApp(api: CockpitTerminalsApi) {
     const control = createFakeAppControl();
     const { session } = fakeAppSession();
-    const api = fakeCockpitTerminalsApi();
     render(
       <App
         control={control}
@@ -2646,16 +2644,34 @@ describe("App Timeline search", () => {
         orgAliases: {},
       }),
     );
+  }
+
+  async function searchFor(query: string) {
     act(() =>
       window.dispatchEvent(
         new KeyboardEvent("keydown", { key: "k", metaKey: true }),
       ),
     );
     const input = screen.getByRole("textbox", { name: "タイムラインを検索" });
-    fireEvent.change(input, { target: { value: "deploy" } });
+    fireEvent.change(input, { target: { value: query } });
     const tango = await waitFor(() =>
       screen.getByRole("region", { name: "tango" }),
     );
+    return { input, tango };
+  }
+
+  async function openFirstHit(query: string) {
+    const { input } = await searchFor(query);
+    await act(async () => fireEvent.keyDown(input, { key: "Enter" }));
+    return waitFor(() =>
+      screen.getByRole("dialog", { name: /セッションの情報/ }),
+    );
+  }
+
+  it("Cmd+K finds a row in another session, and Enter opens that session's Timeline at it", async () => {
+    const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+    renderApp(fakeCockpitTerminalsApi());
+    const { input, tango } = await searchFor("deploy");
     expect(within(tango).getByRole("button").textContent).toContain(
       "make deploy",
     );
@@ -2684,5 +2700,16 @@ describe("App Timeline search", () => {
       ).toBe(true),
     );
     scrolled.mockRestore();
+  });
+
+  it("moves focus into Session info when it opens a hit, also when Session info is already open", async () => {
+    renderApp(fakeCockpitTerminalsApi());
+    const info = await openFirstHit("deploy");
+    expect(info.contains(document.activeElement)).toBe(true);
+
+    await openFirstHit("deploy");
+    const again = screen.getByRole("dialog", { name: /セッションの情報/ });
+    expect(again).toBe(info);
+    expect(info.contains(document.activeElement)).toBe(true);
   });
 });
