@@ -216,11 +216,6 @@
   background: var(--sst-bad-bg);
 }
 
-.sst-event-interrupted .sst-text,
-.sst-event-interrupted .sst-kind {
-  color: var(--modal-text-muted);
-}
-
 .sst-time {
   color: var(--modal-text-muted);
   font-family: var(--sst-mono);
@@ -249,6 +244,13 @@
 .sst-kind-prompt .sst-text {
   font-family: inherit;
   font-size: 12px;
+}
+
+.sst-event-interrupted > .sst-text,
+.sst-event-interrupted > .sst-kind,
+.sst-event-interrupted > .sst-row-toggle > .sst-kind,
+.sst-event-interrupted > .sst-row-toggle > .sst-steps-cell > .sst-text {
+  color: var(--modal-text-muted);
 }
 
 .sst-thinking {
@@ -318,6 +320,7 @@
   margin: 2px 0 2px 12px;
   padding-left: 6px;
   border-left: 1px solid var(--modal-border-strong);
+  background: var(--modal-surface);
 }
 
 .sst-steps-empty {
@@ -345,7 +348,8 @@
   white-space: nowrap;
 }
 
-.sst-event-flagged .sst-meta {
+.sst-event-flagged > .sst-meta,
+.sst-event-flagged > .sst-row-toggle > .sst-meta {
   color: var(--sst-bad);
 }
 

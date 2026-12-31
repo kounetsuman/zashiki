@@ -702,4 +702,9 @@ describe("SessionStats stylesheet", () => {
   it("lines a thinking row up with the columns of the other rows", () => {
     expect(rule(".sst-thinking")).toContain("grid-template-columns: subgrid;");
   });
+
+  it("styles a failed or interrupted row by its outcome without the steps opened under it", () => {
+    expect(css).not.toMatch(/\.sst-event-(interrupted|flagged)\s+\.sst-/);
+    expect(rule(".sst-steps")).toContain("background: var(--modal-surface);");
+  });
 });
