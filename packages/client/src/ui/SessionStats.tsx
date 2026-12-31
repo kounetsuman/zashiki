@@ -422,6 +422,7 @@ function RepeatedFailureNotices({
           <button
             type="button"
             className="sst-notice-go"
+            aria-label={t("sessionStats.goToRowOf", { command })}
             onClick={() => onGo(first)}
           >
             {t("sessionStats.goToRow")}

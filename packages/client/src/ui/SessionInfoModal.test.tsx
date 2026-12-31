@@ -733,6 +733,21 @@ describe("SessionInfoModal stats and timeline", () => {
     );
   });
 
+  it("names each button to go to a row by its command", () => {
+    render(<Harness events={FAILING} initialTab="timeline" />);
+    expect(
+      within(notices() as HTMLElement)
+        .getAllByRole("button")
+        .map((button) => [
+          button.textContent,
+          button.getAttribute("aria-label"),
+        ]),
+    ).toEqual([
+      ["その行へ", "その行へ: cat log > out && tail <out"],
+      ["その行へ", "その行へ: pnpm test --filter acme"],
+    ]);
+  });
+
   it("keeps the notices whatever the Timeline is narrowed to", () => {
     render(<Harness events={FAILING} initialTab="timeline" />);
     fireEvent.click(screen.getByRole("button", { name: /^考え/ }));
@@ -757,7 +772,11 @@ describe("SessionInfoModal stats and timeline", () => {
     const notice = within(notices() as HTMLElement)
       .getByText("pnpm test --filter acme")
       .closest("li") as HTMLElement;
-    fireEvent.click(within(notice).getByRole("button", { name: "その行へ" }));
+    fireEvent.click(
+      within(notice).getByRole("button", {
+        name: "その行へ: pnpm test --filter acme",
+      }),
+    );
     expect(
       screen
         .getByRole("button", { name: /^すべて/ })

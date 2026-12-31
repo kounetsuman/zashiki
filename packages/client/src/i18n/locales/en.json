@@ -767,6 +767,7 @@
     "repeatedFailures": "Commands that keep failing",
     "repeatedFailure": "{{command}} failed {{times}} times in a row",
     "goToRow": "Go to row",
+    "goToRowOf": "Go to row: {{command}}",
     "compacted": "context compacted · {{pre}} → {{post}} tokens",
     "compactedFrom": "context compacted · from {{pre}} tokens",
     "compactedTo": "context compacted · to {{post}} tokens",

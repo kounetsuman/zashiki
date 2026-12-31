@@ -767,6 +767,7 @@
     "repeatedFailures": "続けて失敗しているコマンド",
     "repeatedFailure": "{{command}}が{{times}}回続けて失敗しました",
     "goToRow": "その行へ",
+    "goToRowOf": "その行へ: {{command}}",
     "compacted": "コンテキスト圧縮 · {{pre}} → {{post}} トークン",
     "compactedFrom": "コンテキスト圧縮 · {{pre}} トークンから",
     "compactedTo": "コンテキスト圧縮 · {{post}} トークンへ",
