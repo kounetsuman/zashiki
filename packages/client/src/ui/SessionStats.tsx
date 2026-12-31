@@ -412,9 +412,13 @@ function RepeatedFailureNotices({
   if (failures.length === 0) return null;
   return (
     <ul className="sst-notices" aria-label={t("sessionStats.repeatedFailures")}>
-      {failures.map(({ command, times, first }) => (
+      {failures.map(({ command, fullCommand, times, first }) => (
         <li key={first} className="sst-notice">
-          <RepeatedFailureText command={command} times={times} />
+          <RepeatedFailureText
+            command={command}
+            fullCommand={fullCommand}
+            times={times}
+          />
           <button
             type="button"
             className="sst-notice-go"
@@ -432,9 +436,11 @@ const COMMAND_SLOT = "\u0000";
 
 function RepeatedFailureText({
   command,
+  fullCommand,
   times,
 }: {
   command: string;
+  fullCommand: string;
   times: number;
 }) {
   const { t } = useTranslation();
@@ -445,7 +451,7 @@ function RepeatedFailureText({
   return (
     <span className="sst-notice-text">
       {before}
-      <code className="sst-notice-command" title={command}>
+      <code className="sst-notice-command" title={fullCommand}>
         {command}
       </code>
       {after}

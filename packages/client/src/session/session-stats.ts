@@ -215,6 +215,7 @@ export function subagentSteps(
 /** A run of failures of one command; `first` and `last` are the positions of its ends in the events. */
 export interface RepeatedFailure {
   command: string;
+  fullCommand: string;
   times: number;
   first: number;
   last: number;
@@ -247,6 +248,7 @@ export function repeatedFailures(
     }
     const run = rowFor(open, event.text, () => ({
       command: event.text,
+      fullCommand: event.fullText ?? event.text,
       times: 0,
       first: position,
       last: position,

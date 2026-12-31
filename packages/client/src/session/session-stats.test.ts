@@ -319,6 +319,27 @@ describe("repeatedFailures", () => {
     ]);
   });
 
+  it("keeps the whole text of a cut command from its first failure, and the command as one line otherwise", () => {
+    const cut = (fullText: string) => ({
+      ...failed("pnpm test \\ …"),
+      fullText,
+    });
+    const [run] = repeatedFailures([
+      cut("pnpm test \\\n  --filter acme"),
+      cut("pnpm test \\\n  --filter acme-web"),
+      cut("pnpm test \\\n  --filter acme"),
+    ]);
+    expect(run?.command).toBe("pnpm test \\ …");
+    expect(run?.fullCommand).toBe("pnpm test \\\n  --filter acme");
+    expect(
+      repeatedFailures([
+        failed("pnpm build"),
+        failed("pnpm build"),
+        failed("pnpm build"),
+      ])[0]?.fullCommand,
+    ).toBe("pnpm build");
+  });
+
   it("does not count two failures in a row", () => {
     expect(runs([failed("pnpm build"), failed("pnpm build")])).toEqual([]);
   });

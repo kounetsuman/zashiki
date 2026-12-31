@@ -715,6 +715,24 @@ describe("SessionInfoModal stats and timeline", () => {
     );
   });
 
+  it("shows the whole text of a cut command when the pointer rests on it", () => {
+    const cut = (at: number) => ({
+      ...failedRun("for f in *.log; do …", at),
+      fullText: "for f in *.log; do\n  tail $f\ndone",
+    });
+    render(
+      <Harness
+        events={[cut(1_000), cut(2_000), cut(3_000)]}
+        initialTab="timeline"
+      />,
+    );
+    const command = notices()?.querySelector(".sst-notice-command");
+    expect(command?.textContent).toBe("for f in *.log; do …");
+    expect(command?.getAttribute("title")).toBe(
+      "for f in *.log; do\n  tail $f\ndone",
+    );
+  });
+
   it("keeps the notices whatever the Timeline is narrowed to", () => {
     render(<Harness events={FAILING} initialTab="timeline" />);
     fireEvent.click(screen.getByRole("button", { name: /^考え/ }));
