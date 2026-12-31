@@ -157,9 +157,13 @@ import { PhotoShelf } from "./ui/PhotoShelf.js";
 import { PoppedOutNotice } from "./ui/PoppedOutNotice.js";
 import { QuickOpen } from "./ui/QuickOpen.js";
 import { QuitSaveOverlay } from "./ui/QuitSaveOverlay.js";
-import { SessionInfoModal } from "./ui/SessionInfoModal.js";
+import {
+  SessionInfoModal,
+  type TimelineRowRequest,
+} from "./ui/SessionInfoModal.js";
 import { SessionInfoPane } from "./ui/SessionInfoPane.js";
 import { SessionInfoToolbar } from "./ui/SessionInfoToolbar.js";
+import { SessionSearch } from "./ui/SessionSearch.js";
 import { SessionStatusFooter } from "./ui/SessionStatusFooter.js";
 import { SessionToaster } from "./ui/SessionToaster.js";
 import { SettingsModal } from "./ui/SettingsModal.js";
@@ -670,11 +674,55 @@ export function App({
             cockpitTerminalsApi.subagentStats(activeSess, agentId, signal),
     [cockpitTerminalsApi, activeSess],
   );
-  const { hide: hideSessionInfo } = sessionInfo;
+  const { hide: hideSessionInfo, show: showSessionInfo } = sessionInfo;
+  const [timelineRowRequest, setTimelineRowRequest] = useState<
+    (TimelineRowRequest & { cockpitTerminalId: string }) | null
+  >(null);
   const closeSessionInfo = useCallback(() => {
     hideSessionInfo();
+    setTimelineRowRequest(null);
     store.focusTerminal();
   }, [hideSessionInfo, store]);
+  const wentToTimelineRow = useCallback(() => setTimelineRowRequest(null), []);
+  useEffect(() => {
+    if (
+      activeSess === null ||
+      timelineRowRequest?.cockpitTerminalId !== activeSess
+    )
+      return;
+    showSessionInfo("timeline");
+  }, [activeSess, timelineRowRequest, showSessionInfo]);
+  const [sessionSearchOpen, setSessionSearchOpen] = useState(false);
+  const openSessionSearch = useCallback(() => setSessionSearchOpen(true), []);
+  const closeSessionSearch = useCallback(() => setSessionSearchOpen(false), []);
+  const titleOfCockpitTerminal = useCallback(
+    (cockpitTerminalId: string): string | undefined => {
+      const terminal = cockpitTerminals.find(
+        (s) => s.cockpitTerminalId === cockpitTerminalId,
+      );
+      return terminal === undefined
+        ? undefined
+        : resolveTitle(
+            effectiveCustomTitle(conversationTitles, terminal),
+            terminal,
+          );
+    },
+    [cockpitTerminals, conversationTitles],
+  );
+  const openSearchHit = useCallback(
+    (cockpitTerminalId: string, position: number): void => {
+      setSessionSearchOpen(false);
+      if (
+        !cockpitTerminalsRef.current.some(
+          (s) => s.cockpitTerminalId === cockpitTerminalId,
+        )
+      )
+        return;
+      setTimelineRowRequest({ cockpitTerminalId, position });
+      openCockpitTerminal(cockpitTerminalId);
+    },
+    [openCockpitTerminal],
+  );
   const activeSessionPaneLines = useMemo(
     () =>
       sessionInfoPaneLines(
@@ -1332,6 +1380,7 @@ export function App({
     duplicateSession,
     closeTabByKey: requestCloseTab,
     openQuickOpen,
+    openSessionSearch,
     openFile: openFileFromDialog,
   });
 
@@ -2009,6 +2058,14 @@ export function App({
             onClose={closeQuickOpen}
           />
         )}
+        {sessionSearchOpen && cockpitTerminalsApi !== undefined && (
+          <SessionSearch
+            api={cockpitTerminalsApi}
+            titleOf={titleOfCockpitTerminal}
+            onOpen={openSearchHit}
+            onClose={closeSessionSearch}
+          />
+        )}
         {helpModalOpen && <HelpModal onClose={() => setHelpModalOpen(false)} />}
         {settingsModalOpen && (
           <SettingsModal
@@ -2148,6 +2205,13 @@ export function App({
             statsEvents={activeSessionStats}
             onCopyStatsRow={copyStatsRow}
             loadSubagentSteps={loadSubagentSteps}
+            timelineRowRequest={
+              timelineRowRequest?.cockpitTerminalId ===
+              activeSession.cockpitTerminalId
+                ? timelineRowRequest
+                : null
+            }
+            onWentToTimelineRow={wentToTimelineRow}
           />
         )}
         {dashboardFrame !== null && (

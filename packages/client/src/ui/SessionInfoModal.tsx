@@ -56,6 +56,13 @@ export interface SessionInfoModalProps {
   onCopyStatsRow(text: string): void;
   /** Fetches a subagent's own steps by its agent id, for opening its Timeline row. */
   loadSubagentSteps?: EventsLoader;
+  /** A Timeline row to show every row and scroll to; a new request each time. */
+  timelineRowRequest?: TimelineRowRequest | null;
+  onWentToTimelineRow?(): void;
+}
+
+export interface TimelineRowRequest {
+  position: number;
 }
 
 /**
@@ -78,6 +85,15 @@ function SessionInfoView({
   const { t } = useTranslation();
   const [filter, setFilter] = useState<TimelineFilter>("all");
   const [row, setRow] = useState<RowFilter | null>(null);
+  const [takenRequest, setTakenRequest] = useState<TimelineRowRequest | null>(
+    null,
+  );
+  const { timelineRowRequest = null } = sections;
+  if (timelineRowRequest !== null && timelineRowRequest !== takenRequest) {
+    setTakenRequest(timelineRowRequest);
+    setFilter("all");
+    setRow(null);
+  }
 
   const showRow = (picked: RowFilter) => {
     setRow(picked);
@@ -228,6 +244,8 @@ function TabBody({
           onClearRow={onClearRow}
           onCopy={s.onCopyStatsRow}
           loadSteps={s.loadSubagentSteps}
+          goToRow={s.timelineRowRequest?.position ?? null}
+          onWentToRow={s.onWentToTimelineRow}
         />
       );
   }

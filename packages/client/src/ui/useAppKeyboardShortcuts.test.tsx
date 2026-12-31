@@ -23,6 +23,7 @@ function makeProps(
     duplicateSession: vi.fn(),
     closeTabByKey: vi.fn(),
     openQuickOpen: vi.fn(),
+    openSessionSearch: vi.fn(),
     openFile: vi.fn(),
     ...over,
   };
@@ -70,6 +71,17 @@ describe("useAppKeyboardShortcuts", () => {
     renderHook(() => useAppKeyboardShortcuts(makeProps({ openQuickOpen })));
     pressKey("p", { metaKey: true });
     expect(openQuickOpen).toHaveBeenCalledOnce();
+  });
+
+  it("Cmd+K opens the search of the open sessions' Timelines, and k with other modifiers does not", () => {
+    const openSessionSearch = vi.fn();
+    renderHook(() => useAppKeyboardShortcuts(makeProps({ openSessionSearch })));
+    pressKey("k");
+    pressKey("k", { metaKey: true, shiftKey: true });
+    pressKey("k", { metaKey: true, ctrlKey: true });
+    expect(openSessionSearch).not.toHaveBeenCalled();
+    pressKey("k", { metaKey: true });
+    expect(openSessionSearch).toHaveBeenCalledOnce();
   });
 
   it("Cmd+O opens the native file picker", () => {
