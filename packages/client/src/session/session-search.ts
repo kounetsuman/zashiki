@@ -40,6 +40,19 @@ function findIgnoringCase(
 
 const oneLine = (text: string) => text.replace(/\s+/g, " ");
 
+const isLowSurrogate = (code: number) => code >= 0xdc00 && code <= 0xdfff;
+
+function codePointStart(text: string, index: number): number {
+  return index > 0 &&
+    index < text.length &&
+    isLowSurrogate(text.charCodeAt(index))
+    ? index - 1
+    : index;
+}
+
+const leadStartBefore = (text: string, start: number) =>
+  codePointStart(text, Math.max(0, start - SNIPPET_LEAD_CHARS));
+
 /**
  * The event's one-line text around the query. When only its whole text holds the query, the line is
  * taken from the whole text around that place instead.
@@ -47,7 +60,7 @@ const oneLine = (text: string) => text.replace(/\s+/g, " ");
 export function matchedText(event: SessionEvent, query: string): MatchedText {
   const inText = findIgnoringCase(event.text, query);
   if (inText !== null) {
-    const leadStart = Math.max(0, inText.start - SNIPPET_LEAD_CHARS);
+    const leadStart = leadStartBefore(event.text, inText.start);
     return {
       before: `${leadStart > 0 ? "…" : ""}${event.text.slice(leadStart, inText.start)}`,
       match: event.text.slice(inText.start, inText.end),
@@ -57,13 +70,12 @@ export function matchedText(event: SessionEvent, query: string): MatchedText {
   const whole = event.fullText ?? "";
   const inWhole = findIgnoringCase(whole, query);
   if (inWhole === null) return { before: event.text, match: "", after: "" };
-  const leadStart = Math.max(0, inWhole.start - SNIPPET_LEAD_CHARS);
+  const leadStart = leadStartBefore(whole, inWhole.start);
+  const tailEnd = codePointStart(whole, inWhole.end + SNIPPET_TAIL_CHARS);
   return {
     before: `${leadStart > 0 ? "…" : ""}${oneLine(whole.slice(leadStart, inWhole.start)).trimStart()}`,
     match: oneLine(whole.slice(inWhole.start, inWhole.end)),
-    after: oneLine(
-      whole.slice(inWhole.end, inWhole.end + SNIPPET_TAIL_CHARS),
-    ).trimEnd(),
+    after: oneLine(whole.slice(inWhole.end, tailEnd)).trimEnd(),
   };
 }
 

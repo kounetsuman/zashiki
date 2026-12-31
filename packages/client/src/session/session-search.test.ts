@@ -55,6 +55,24 @@ describe("matchedText", () => {
     });
   });
 
+  it("cuts the line between characters, not inside one", () => {
+    const emoji = "😀";
+    expect(
+      matchedText(event({ text: `${emoji.repeat(20)}xy deploy` }), "deploy"),
+    ).toEqual({
+      before: `…${emoji.repeat(14)}xy `,
+      match: "deploy",
+      after: "",
+    });
+    const whole = `${emoji.repeat(20)}xy deploy xy${emoji.repeat(150)}`;
+    const { before, after } = matchedText(
+      event({ text: "", fullText: whole }),
+      "deploy",
+    );
+    expect(before).toBe(`…${emoji.repeat(14)}xy `);
+    expect(after).toBe(` xy${emoji.repeat(98)}`);
+  });
+
   it("starts the line at the start of a short whole text", () => {
     expect(
       matchedText(
