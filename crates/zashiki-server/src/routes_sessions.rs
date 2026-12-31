@@ -9,9 +9,10 @@ use crate::control_hub::ClaudeSessionSource;
 use crate::lsof::LsofAdapter;
 use crate::protocol::{
     BackgroundTask, BackgroundTaskKind, BackgroundTaskPhase, BackgroundTasksResponse, CockpitTerminalHistoryResponse, CockpitTerminalLastActivity, CockpitTerminalLastActivityResponse, CockpitTerminalTailResponse,
-    SessionCommitsResponse, SessionImagesResponse, SessionLinksResponse, SessionPastedTextsResponse, SessionStatsResponse, SessionTasksResponse,
+    SessionCommitsResponse, SessionImagesResponse, SessionLinksResponse, SessionPastedTextsResponse, SessionSearchResponse, SessionStatsResponse, SessionTasksResponse,
 };
 use crate::session_persist;
+use crate::session_search::{search_timelines, MIN_QUERY_CHARS};
 use crate::session_stats::is_agent_id;
 use crate::user_activity::last_user_activity_ms;
 use crate::wire_support::{json_error, parse_json_body, persist_error_response};
@@ -445,6 +446,47 @@ pub(crate) async fn cockpit_terminal_stats(
         None => Vec::new(),
     };
     Json(SessionStatsResponse { events }).into_response()
+}
+
+#[derive(Deserialize)]
+pub(crate) struct SearchQuery {
+    #[serde(default)]
+    q: String,
+}
+
+/// `GET /api/cockpit-terminals/search?q=`. The Timeline events of each open Cockpit Terminal's current
+/// Claude Session that hold `q`, read as the stats route reads them.
+pub(crate) async fn cockpit_terminals_search(
+    State(state): State<AppState>,
+    Query(query): Query<SearchQuery>,
+) -> Response {
+    let Some(control) = state.control.as_ref() else {
+        return json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "session services not available",
+        );
+    };
+    if query.q.trim().chars().count() < MIN_QUERY_CHARS {
+        return Json(SessionSearchResponse { terminals: Vec::new() }).into_response();
+    }
+    let sources: Vec<(String, String, String)> = control
+        .sessions
+        .entries()
+        .await
+        .into_iter()
+        .filter_map(|(id, _, _)| {
+            let (cwd, sid) = control.hub.claude_session_of(&id)?;
+            Some((id, cwd, sid))
+        })
+        .collect();
+    let timelines = futures_util::future::join_all(sources.into_iter().map(|(id, cwd, sid)| async move {
+        (id, control.projects.session_events(&cwd, &sid).await)
+    }))
+    .await;
+    Json(SessionSearchResponse {
+        terminals: search_timelines(timelines, &query.q),
+    })
+    .into_response()
 }
 
 #[derive(Deserialize)]
@@ -1639,6 +1681,80 @@ mod sessions_persist_rest_tests {
             }),
             "GET",
             "/api/cockpit-terminals/stats?id=t1",
+            "",
+        )
+        .await;
+        assert_eq!(s, StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    async fn search(snapshot: StateSnapshot, projects: &std::path::Path, uri: &str) -> (StatusCode, serde_json::Value) {
+        let dir = tempfile::tempdir().unwrap();
+        let sessions = sessions_running("sleep 5").await;
+        let (s, b) = send(links_app(dir.path(), sessions.clone(), snapshot, projects), "GET", uri, "").await;
+        sessions.shutdown_all().await;
+        (s, serde_json::from_str(&b).unwrap())
+    }
+
+    fn search_transcript() -> String {
+        [
+            r#"{"type":"user","timestamp":"2000-01-01T00:00:00Z","message":{"content":"deploy acme-api"}}"#,
+            r#"{"type":"assistant","timestamp":"2000-01-01T00:00:01Z","message":{"content":[{"type":"tool_use","id":"t","name":"Bash","input":{"command":"make Deploy"}}]}}"#,
+        ]
+        .join("\n")
+    }
+
+    #[tokio::test]
+    async fn search_lists_each_open_terminals_hits_with_their_timeline_positions_in_wire_shape() {
+        let projects = tempfile::tempdir().unwrap();
+        write_links_transcript(projects.path(), &search_transcript());
+        let (s, body) = search(
+            snapshot_with_claude("t1", Some(LINKS_SID)),
+            projects.path(),
+            "/api/cockpit-terminals/search?q=deploy",
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(body["terminals"].as_array().unwrap().len(), 1);
+        assert_eq!(body["terminals"][0]["cockpitTerminalId"], "t1");
+        let hits = body["terminals"][0]["hits"].as_array().unwrap();
+        assert_eq!(
+            hits.iter().map(|hit| (hit["position"].as_u64().unwrap(), hit["event"]["text"].as_str().unwrap())).collect::<Vec<_>>(),
+            vec![(1, "make Deploy"), (0, "deploy acme-api")]
+        );
+        assert_eq!(hits[0]["event"]["kind"], "command");
+        assert_eq!(hits[0]["event"]["at"], 946_684_801_000u64);
+    }
+
+    #[tokio::test]
+    async fn search_with_a_short_or_missing_query_finds_nothing() {
+        let projects = tempfile::tempdir().unwrap();
+        write_links_transcript(projects.path(), &search_transcript());
+        for uri in ["/api/cockpit-terminals/search?q=%20d%20", "/api/cockpit-terminals/search"] {
+            let (s, body) = search(snapshot_with_claude("t1", Some(LINKS_SID)), projects.path(), uri).await;
+            assert_eq!(s, StatusCode::OK);
+            assert_eq!(body, serde_json::json!({"terminals": []}));
+        }
+    }
+
+    #[tokio::test]
+    async fn search_leaves_out_terminals_without_a_claude_session_and_ones_not_open() {
+        let projects = tempfile::tempdir().unwrap();
+        write_links_transcript(projects.path(), &search_transcript());
+        let (_, body) = search(snapshot_with_claude("t1", None), projects.path(), "/api/cockpit-terminals/search?q=deploy").await;
+        assert_eq!(body, serde_json::json!({"terminals": []}));
+        let (_, body) = search(snapshot_with_claude("t2", Some(LINKS_SID)), projects.path(), "/api/cockpit-terminals/search?q=deploy").await;
+        assert_eq!(body, serde_json::json!({"terminals": []}));
+    }
+
+    #[tokio::test]
+    async fn search_without_session_services_is_503() {
+        let (s, _b) = send(
+            build_router(ServerConfig {
+                expected_token: Some(secrecy::SecretString::new("t".to_string())),
+                ..Default::default()
+            }),
+            "GET",
+            "/api/cockpit-terminals/search?q=deploy",
             "",
         )
         .await;
