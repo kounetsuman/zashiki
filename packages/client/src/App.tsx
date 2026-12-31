@@ -662,6 +662,14 @@ export function App({
       ? activeSess
       : null,
   );
+  const loadSubagentSteps = useMemo(
+    () =>
+      cockpitTerminalsApi === undefined || activeSess === null
+        ? undefined
+        : (agentId: string, signal: AbortSignal) =>
+            cockpitTerminalsApi.subagentStats(activeSess, agentId, signal),
+    [cockpitTerminalsApi, activeSess],
+  );
   const { hide: hideSessionInfo } = sessionInfo;
   const closeSessionInfo = useCallback(() => {
     hideSessionInfo();
@@ -2139,6 +2147,7 @@ export function App({
             onOpenCommit={openCommit}
             statsEvents={activeSessionStats}
             onCopyStatsRow={copyStatsRow}
+            loadSubagentSteps={loadSubagentSteps}
           />
         )}
         {dashboardFrame !== null && (

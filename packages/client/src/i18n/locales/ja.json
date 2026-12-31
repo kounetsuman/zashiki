@@ -761,6 +761,8 @@
     "filterThinking": "考え",
     "removeRowFilter": "絞り込みを外す: {{key}}",
     "noEvents": "この絞り込みに合うイベントはありません",
+    "noSteps": "このサブエージェントはまだ何もしていません",
+    "stepsOf": "{{text}}の手順",
     "compacted": "コンテキスト圧縮 · {{pre}} → {{post}} トークン",
     "compactedFrom": "コンテキスト圧縮 · {{pre}} トークンから",
     "compactedTo": "コンテキスト圧縮 · {{post}} トークンへ",

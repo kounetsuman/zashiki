@@ -15,6 +15,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { SessionInfoModal } from "./SessionInfoModal.js";
 import { SESSION_INFO_TABS, type SessionInfoTab } from "./useSessionInfoTab.js";
+import type { EventsLoader } from "./useSessionStats.js";
 
 afterEach(cleanup);
 
@@ -69,12 +70,14 @@ function Harness({
   initialTab = "stats",
   onCopy = () => undefined,
   onClose = () => undefined,
+  loadSteps,
 }: {
   id?: string;
   events?: SessionEvent[] | null;
   initialTab?: SessionInfoTab;
   onCopy?: (text: string) => void;
   onClose?: () => void;
+  loadSteps?: EventsLoader;
 }) {
   const [tab, setTab] = useState<SessionInfoTab>(initialTab);
   return (
@@ -99,6 +102,7 @@ function Harness({
       onOpenCommit={() => undefined}
       statsEvents={events}
       onCopyStatsRow={onCopy}
+      loadSubagentSteps={loadSteps}
     />
   );
 }
@@ -433,6 +437,190 @@ describe("SessionInfoModal stats and timeline", () => {
     ]);
     fireEvent.click(screen.getByRole("button", { name: /^考え1/ }));
     expect(timelineTexts()).toEqual(["Check src/auth.ts first."]);
+  });
+
+  const SUBAGENTS: SessionEvent[] = [
+    { at: 1_000, kind: "prompt", text: "review acme-api" },
+    {
+      at: 2_000,
+      kind: "subagent",
+      tool: "Agent",
+      text: "Explore acme-api",
+      agentId: "a1",
+    },
+    {
+      at: 3_000,
+      kind: "subagent",
+      tool: "Agent",
+      text: "Plan the change",
+      outcome: "ok",
+    },
+  ];
+
+  const STEPS: Record<string, SessionEvent[]> = {
+    a1: [
+      { at: 500, kind: "prompt", text: "copied from before the call" },
+      { at: 2_000, kind: "prompt", text: "Explore acme-api" },
+      {
+        at: 2_100,
+        kind: "read",
+        tool: "Read",
+        text: "src/routes.ts",
+        target: "src/routes.ts",
+        outcome: "ok",
+      },
+      {
+        at: 2_200,
+        kind: "subagent",
+        tool: "Agent",
+        text: "Check the tests",
+        agentId: "a2",
+      },
+    ],
+    a2: [
+      {
+        at: 2_300,
+        kind: "command",
+        tool: "Bash",
+        text: "pnpm test",
+        target: "pnpm test",
+        outcome: "ok",
+      },
+    ],
+  };
+
+  function renderSubagents(events: SessionEvent[] = SUBAGENTS) {
+    const loadSteps = vi.fn(async (agentId: string) => STEPS[agentId] ?? []);
+    render(
+      <Harness events={events} initialTab="timeline" loadSteps={loadSteps} />,
+    );
+    return { loadSteps };
+  }
+
+  const subagentRow = (text: string) =>
+    screen.getByRole("button", {
+      name: new RegExp(`^\\d\\d:\\d\\d:\\d\\d\\s*サブエージェント\\s*${text}`),
+    });
+
+  const rowOf = (button: HTMLElement) => button.closest("li") as HTMLElement;
+
+  const stepTexts = (row: HTMLElement) =>
+    [...row.querySelectorAll(":scope > .sst-steps > .sst-event .sst-text")].map(
+      (el) => el.textContent,
+    );
+
+  it("marks a subagent row that names its agent as one that opens, and no other", () => {
+    renderSubagents();
+    expect(subagentRow("Explore acme-api").getAttribute("aria-expanded")).toBe(
+      "false",
+    );
+    expect(
+      rowOf(subagentRow("Explore acme-api")).querySelector(".sst-steps-marker"),
+    ).not.toBeNull();
+    const plain = document.querySelectorAll(
+      ".sst-kind-subagent",
+    )[1] as HTMLElement;
+    expect(plain.querySelector("[aria-expanded]")).toBeNull();
+    expect(plain.querySelector(".sst-steps-marker")).toBeNull();
+    expect(timelineTexts()).toEqual([
+      "review acme-api",
+      "Explore acme-api",
+      "Plan the change",
+    ]);
+  });
+
+  it("opens a subagent row to show its own steps from the time of its call, indented under it", async () => {
+    const { loadSteps } = renderSubagents();
+    fireEvent.click(subagentRow("Explore acme-api"));
+    expect(subagentRow("Explore acme-api").getAttribute("aria-expanded")).toBe(
+      "true",
+    );
+    const row = rowOf(subagentRow("Explore acme-api"));
+    expect(within(row).getByText("読み込み中…")).toBeTruthy();
+    expect(
+      await within(row).findByRole("list", {
+        name: "Explore acme-apiの手順",
+      }),
+    ).toBeTruthy();
+    expect(loadSteps).toHaveBeenCalledWith("a1", expect.any(AbortSignal));
+    expect(stepTexts(row)).toEqual([
+      "Explore acme-api",
+      "src/routes.ts",
+      "Check the tests",
+    ]);
+
+    fireEvent.click(subagentRow("Explore acme-api"));
+    expect(row.querySelector(".sst-steps")).toBeNull();
+    expect(subagentRow("Explore acme-api").getAttribute("aria-expanded")).toBe(
+      "false",
+    );
+  });
+
+  it("opens a subagent row inside the steps the same way", async () => {
+    const { loadSteps } = renderSubagents();
+    fireEvent.click(subagentRow("Explore acme-api"));
+    await screen.findByRole("list", { name: "Explore acme-apiの手順" });
+    fireEvent.click(subagentRow("Check the tests"));
+    const inner = rowOf(subagentRow("Check the tests"));
+    await within(inner).findByRole("list", { name: "Check the testsの手順" });
+    expect(loadSteps).toHaveBeenLastCalledWith("a2", expect.any(AbortSignal));
+    expect(stepTexts(inner)).toEqual(["pnpm test"]);
+  });
+
+  it("says so when a subagent has no steps after its call yet", async () => {
+    render(
+      <Harness
+        events={SUBAGENTS}
+        initialTab="timeline"
+        loadSteps={async () => [
+          { at: 1, kind: "prompt", text: "copied from before the call" },
+        ]}
+      />,
+    );
+    fireEvent.click(subagentRow("Explore acme-api"));
+    expect(
+      await screen.findByText("このサブエージェントはまだ何もしていません"),
+    ).toBeTruthy();
+  });
+
+  it("filters only the rows of the session, showing an open subagent's steps whole", async () => {
+    const denied: SessionEvent[] = [
+      ...SUBAGENTS,
+      {
+        at: 4_000,
+        kind: "subagent",
+        tool: "Agent",
+        text: "Rewrite acme-api",
+        outcome: "denied",
+        deniedBy: "user",
+        agentId: "a3",
+      },
+    ];
+    const loadSteps = vi.fn(
+      async (): Promise<SessionEvent[]> => [
+        {
+          at: 4_100,
+          kind: "read",
+          tool: "Read",
+          text: "src/app.ts",
+          target: "src/app.ts",
+          outcome: "ok",
+        },
+        { at: 4_200, kind: "thinking", text: "Keep the routes." },
+      ],
+    );
+    render(
+      <Harness events={denied} initialTab="timeline" loadSteps={loadSteps} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^拒否1/ }));
+    fireEvent.click(subagentRow("Rewrite acme-api"));
+    const row = rowOf(subagentRow("Rewrite acme-api"));
+    await within(row).findByRole("list", { name: "Rewrite acme-apiの手順" });
+    const sessionRows = [
+      ...document.querySelectorAll(".sst-events:not(.sst-steps) > .sst-event"),
+    ];
+    expect(sessionRows).toEqual([row]);
+    expect(stepTexts(row)).toEqual(["src/app.ts", "Keep the routes."]);
   });
 
   it("shows an empty state without events and a loading state before the first answer", () => {

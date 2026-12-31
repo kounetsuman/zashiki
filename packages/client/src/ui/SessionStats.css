@@ -203,6 +203,10 @@
   background: var(--modal-control-bg);
 }
 
+.sst-event:not(.sst-event-flagged):has(> .sst-steps:hover) {
+  background: none;
+}
+
 .sst-event-flagged {
   border-left-color: var(--sst-bad);
   background: var(--sst-bad-bg);
@@ -272,6 +276,55 @@
   font-family: inherit;
   font-size: 12px;
   color: var(--modal-text-dim);
+}
+
+.sst-row-toggle {
+  display: grid;
+  grid-column: 1 / 5;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sst-row-toggle:focus-visible {
+  outline: 1px solid var(--ui-focus);
+  outline-offset: 2px;
+}
+
+.sst-steps-cell {
+  display: flex;
+  align-items: baseline;
+  gap: 2px;
+  min-width: 0;
+}
+
+.sst-steps-marker {
+  flex: none;
+  align-self: center;
+  color: var(--modal-text-muted);
+  font-size: 14px;
+}
+
+.sst-steps {
+  grid-column: 1 / -1;
+  margin: 2px 0 2px 12px;
+  padding-left: 6px;
+  border-left: 1px solid var(--modal-border-strong);
+}
+
+.sst-steps-empty {
+  grid-column: 3 / 5;
+  margin: 2px 0;
+  color: var(--modal-text-muted);
+  font-size: 11px;
 }
 
 .sst-full-text {
@@ -379,7 +432,7 @@
 }
 
 .sst-row-item:hover .sst-copy,
-.sst-event:hover .sst-copy,
+.sst-event:hover > .sst-copy,
 .sst-copy:focus-visible {
   opacity: 1;
 }

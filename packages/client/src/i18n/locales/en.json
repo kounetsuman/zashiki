@@ -761,6 +761,8 @@
     "filterThinking": "Thinking",
     "removeRowFilter": "Remove filter: {{key}}",
     "noEvents": "No events match this filter",
+    "noSteps": "This subagent has not done anything yet",
+    "stepsOf": "Steps of {{text}}",
     "compacted": "context compacted · {{pre}} → {{post}} tokens",
     "compactedFrom": "context compacted · from {{pre}} tokens",
     "compactedTo": "context compacted · to {{post}} tokens",
