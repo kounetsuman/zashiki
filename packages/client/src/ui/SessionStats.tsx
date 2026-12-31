@@ -1,6 +1,6 @@
 import type { SessionEvent } from "@zashiki/shared";
-import { type ReactNode, useMemo, useState } from "react";
-import { useTranslation } from "react-i18next";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
 
 import {
   filterCounts,
@@ -9,7 +9,9 @@ import {
   hasSteps,
   isHighlighted,
   isRunning,
+  type RepeatedFailure,
   type RowFilter,
+  repeatedFailures,
   type StatsGroup,
   subagentSteps,
   summarize,
@@ -331,6 +333,15 @@ function Timeline({
       kept.has(event) ? [{ event, position }] : [],
     );
   }, [events, filter, row]);
+  const failures = useMemo(() => repeatedFailures(events), [events]);
+  const listRef = useRef<HTMLOListElement>(null);
+  const [goTo, setGoTo] = useState<number | null>(null);
+  useEffect(() => {
+    if (goTo === null) return;
+    const index = shown.findIndex(({ position }) => position === goTo);
+    listRef.current?.children[index]?.scrollIntoView({ block: "start" });
+    setGoTo(null);
+  }, [goTo, shown]);
   return (
     <div className="sst-timeline">
       <div
@@ -365,10 +376,17 @@ function Timeline({
           </button>
         )}
       </div>
+      <RepeatedFailureNotices
+        failures={failures}
+        onGo={(position) => {
+          onFilter("all");
+          setGoTo(position);
+        }}
+      />
       {shown.length === 0 ? (
         <p className="sst-empty">{t("sessionStats.noEvents")}</p>
       ) : (
-        <ol className="sst-events">
+        <ol className="sst-events" ref={listRef}>
           {shown.map(({ event, position }) => (
             <TimelineRow
               key={`${event.at}-${position}`}
@@ -380,6 +398,41 @@ function Timeline({
         </ol>
       )}
     </div>
+  );
+}
+
+function RepeatedFailureNotices({
+  failures,
+  onGo,
+}: {
+  failures: readonly RepeatedFailure[];
+  onGo(position: number): void;
+}) {
+  const { t } = useTranslation();
+  if (failures.length === 0) return null;
+  return (
+    <ul className="sst-notices" aria-label={t("sessionStats.repeatedFailures")}>
+      {failures.map(({ command, times, first }) => (
+        <li key={first} className="sst-notice">
+          <span className="sst-notice-text">
+            <Trans
+              i18nKey="sessionStats.repeatedFailure"
+              values={{ command, times }}
+              components={{
+                cmd: <code className="sst-notice-command" title={command} />,
+              }}
+            />
+          </span>
+          <button
+            type="button"
+            className="sst-notice-go"
+            onClick={() => onGo(first)}
+          >
+            {t("sessionStats.goToRow")}
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }
 
