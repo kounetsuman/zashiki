@@ -183,6 +183,18 @@ describe("SessionSearch", () => {
     expect(onOpen).toHaveBeenCalledWith("t2", 7);
   });
 
+  it("opens nothing while the hits listed are for an earlier query", async () => {
+    const { input, onOpen } = renderSearch((query) =>
+      query === "deploy" ? Promise.resolve(TERMINALS) : new Promise(() => {}),
+    );
+    await type(input, "deploy");
+    await type(input, "deploy-web");
+    expect(rows()).not.toHaveLength(0);
+    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.click(rows()[0] as HTMLElement);
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
   it("says so when nothing matches", async () => {
     const { input } = renderSearch(async () => []);
     await type(input, "nothing");

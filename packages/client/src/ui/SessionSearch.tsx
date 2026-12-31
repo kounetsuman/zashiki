@@ -93,9 +93,12 @@ export function SessionSearch({
       ?.scrollIntoView({ block: "nearest" });
   }, [selected]);
 
+  const answered = answer !== null && answer.query === query;
+
   const commit = (index: number): void => {
     const row = rows[index];
-    if (row !== undefined) onOpen(row.cockpitTerminalId, row.hit.position);
+    if (answered && row !== undefined)
+      onOpen(row.cockpitTerminalId, row.hit.position);
   };
 
   const onKeyDown = (e: React.KeyboardEvent): void => {
@@ -112,7 +115,6 @@ export function SessionSearch({
     }
   };
 
-  const answered = answer !== null && answer.query === query;
   const status =
     query === null || !answered
       ? null
