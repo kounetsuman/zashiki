@@ -491,7 +491,7 @@ function SubagentSteps({
   loadSteps: EventsLoader;
 }) {
   const { t } = useTranslation();
-  const events = useSubagentSteps(loadSteps, agentId);
+  const { events, failed } = useSubagentSteps(loadSteps, agentId);
   const steps = useMemo(
     () =>
       events === null
@@ -503,7 +503,11 @@ function SubagentSteps({
     [events, calledAt],
   );
   if (steps === null) {
-    return <p className="sst-steps-empty">{t("common.loading")}</p>;
+    return (
+      <p className="sst-steps-empty">
+        {t(failed ? "sessionStats.stepsFailed" : "common.loading")}
+      </p>
+    );
   }
   if (steps.length === 0) {
     return <p className="sst-steps-empty">{t("sessionStats.noSteps")}</p>;

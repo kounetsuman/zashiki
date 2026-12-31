@@ -22,7 +22,7 @@ use crate::session_links::session_links;
 use crate::session_pasted_texts::{
     paste_cache_file, pasted_text, PastedTextRecord, PastedTextScan, PastedTextSource, PastedTextSummary,
 };
-use crate::session_stats::{session_events, subagent_events, TranscriptEvents};
+use crate::session_stats::{is_agent_id, session_events, subagent_events, TranscriptEvents};
 use crate::session_commits::{recorded_git_work, subagent_work_dirs, RecordedGitWork};
 use crate::session_tasks::session_tasks;
 use crate::status_poller::Slices;
@@ -1012,6 +1012,7 @@ fn link_subagent_calls_sync(parsed: TranscriptEvents, subagents_dir: &Path) -> V
         let Some(agent_id) = path
             .file_name()
             .and_then(|name| transcript_agent_id(&name.to_string_lossy()).map(str::to_string))
+            .filter(|id| is_agent_id(id))
         else {
             continue;
         };
@@ -1768,6 +1769,16 @@ mod tests {
         write_subagent_content(tmp.path(), SID, "agent-run3.meta.json", r#"{"toolUseId":"t3"}"#);
         let events = adapter.session_events(CWD, SID).await;
         assert_eq!(agent_ids(&events), vec![Some("done1"), Some("run2"), Some("run3")]);
+    }
+
+    #[tokio::test]
+    async fn session_events_take_no_agent_from_a_transcript_whose_name_is_not_an_agent_id() {
+        let tmp = tempfile::tempdir().unwrap();
+        write_jsonl(tmp.path(), SID, &agent_call_line("t1"), BASE_SEC);
+        write_subagent_content(tmp.path(), SID, "agent-a.b.jsonl", "");
+        write_subagent_content(tmp.path(), SID, "agent-a.b.meta.json", r#"{"toolUseId":"t1"}"#);
+        let adapter = ClaudeProjectsAdapter::new(tmp.path().to_path_buf());
+        assert_eq!(agent_ids(&adapter.session_events(CWD, SID).await), vec![None]);
     }
 
     #[tokio::test]

@@ -26,26 +26,34 @@ export function useSessionStats(
       api === undefined ? undefined : (id, signal) => api.stats(id, signal),
     [api],
   );
-  return usePolledEvents(load, cockpitTerminalId);
+  return usePolledEvents(load, cockpitTerminalId).events;
+}
+
+export interface PolledEvents {
+  /** `null` until the first answer arrives. */
+  events: SessionEvent[] | null;
+  /** Whether the fetches have failed with no answer having arrived yet. */
+  failed: boolean;
 }
 
 /** The steps of one subagent while `agentId` is set, polled like `useSessionStats`. */
 export function useSubagentSteps(
   load: EventsLoader | undefined,
   agentId: string | null,
-): SessionEvent[] | null {
+): PolledEvents {
   return usePolledEvents(load, agentId);
 }
 
 function usePolledEvents(
   load: EventsLoader | undefined,
   key: string | null,
-): SessionEvent[] | null {
+): PolledEvents {
   const [polled, setPolled] = useState<{
     key: string;
     events: SessionEvent[];
     signature: string;
   } | null>(null);
+  const [failedKey, setFailedKey] = useState<string | null>(null);
 
   useEffect(() => {
     if (load === undefined || key === null) return;
@@ -54,7 +62,9 @@ function usePolledEvents(
     const poll = async () => {
       const fresh = await load(key, controller.signal).catch(() => null);
       if (controller.signal.aborted) return;
-      if (fresh !== null) {
+      if (fresh === null) {
+        setFailedKey(key);
+      } else {
         const signature = JSON.stringify(fresh);
         setPolled((prev) =>
           prev?.key === key && prev.signature === signature
@@ -71,5 +81,9 @@ function usePolledEvents(
     };
   }, [load, key]);
 
-  return polled !== null && polled.key === key ? polled.events : null;
+  const events = polled !== null && polled.key === key ? polled.events : null;
+  return {
+    events,
+    failed: events === null && key !== null && failedKey === key,
+  };
 }

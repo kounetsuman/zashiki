@@ -12,6 +12,7 @@ use crate::protocol::{
     SessionCommitsResponse, SessionImagesResponse, SessionLinksResponse, SessionPastedTextsResponse, SessionStatsResponse, SessionTasksResponse,
 };
 use crate::session_persist;
+use crate::session_stats::is_agent_id;
 use crate::user_activity::last_user_activity_ms;
 use crate::wire_support::{json_error, parse_json_body, persist_error_response};
 
@@ -451,12 +452,6 @@ pub(crate) async fn cockpit_terminal_stats(
 pub(crate) struct SubagentStatsQuery {
     id: String,
     agent_id: String,
-}
-
-/// An agent id as Claude Code names subagent transcripts with it, and nothing that could step out of
-/// the subagents directory.
-fn is_agent_id(id: &str) -> bool {
-    !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
 /// `GET /api/cockpit-terminals/subagent-stats?id=&agentId=`. What one subagent of the Claude Session

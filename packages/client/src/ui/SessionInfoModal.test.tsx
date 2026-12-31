@@ -589,6 +589,25 @@ describe("SessionInfoModal stats and timeline", () => {
     ).toBeTruthy();
   });
 
+  it("says so when a subagent's steps could not be loaded", async () => {
+    render(
+      <Harness
+        events={SUBAGENTS}
+        initialTab="timeline"
+        loadSteps={async () => {
+          throw new Error("HTTP 503");
+        }}
+      />,
+    );
+    fireEvent.click(subagentRow("Explore acme-api"));
+    expect(
+      await screen.findByText(
+        "このサブエージェントの手順を読み込めませんでした",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText("読み込み中…")).toBeNull();
+  });
+
   it("filters only the rows of the session, showing an open subagent's steps whole", async () => {
     const denied: SessionEvent[] = [
       ...SUBAGENTS,

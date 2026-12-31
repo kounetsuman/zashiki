@@ -200,8 +200,14 @@ fn agent_of_result(entry: &Value) -> Option<String> {
         .get("toolUseResult")
         .and_then(|result| result.get("agentId"))
         .and_then(Value::as_str)
-        .filter(|id| !id.is_empty())
+        .filter(|id| is_agent_id(id))
         .map(str::to_string)
+}
+
+/// An agent id as Claude Code names subagent transcripts with it, and nothing that could step out of
+/// the subagents directory.
+pub(crate) fn is_agent_id(id: &str) -> bool {
+    !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
 /// A transcript without `origin` is read by its text: Claude Code's own messages start with a tag.
@@ -1121,6 +1127,16 @@ mod tests {
         let event = one(&[subagent_call("t1"), agent_result("t1", json!("a1b2"))]);
         assert_eq!(event.agent_id.as_deref(), Some("a1b2"));
         assert_eq!(event.outcome, Some(SessionEventOutcome::Ok));
+    }
+
+    #[test]
+    fn a_subagent_call_takes_no_agent_id_but_letters_digits_hyphens_and_underscores() {
+        for agent_id in ["../x", "a/b", "a.b", "a b", "é"] {
+            let event = one(&[subagent_call("t1"), agent_result("t1", json!(agent_id))]);
+            assert_eq!(event.agent_id, None, "{agent_id}");
+        }
+        let event = one(&[subagent_call("t1"), agent_result("t1", json!("a_1-B"))]);
+        assert_eq!(event.agent_id.as_deref(), Some("a_1-B"));
     }
 
     #[test]
