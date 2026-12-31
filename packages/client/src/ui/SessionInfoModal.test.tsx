@@ -869,6 +869,36 @@ describe("SessionInfoModal stats and timeline", () => {
     scrolled.mockRestore();
   });
 
+  it("waits for newer events when the request's row is not loaded yet", () => {
+    const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+    const onWent = vi.fn();
+    const request = { position: 2, at: 2_500, kind: "read" as const };
+    const { rerender } = render(
+      <Harness
+        events={FAILING.slice(0, 2)}
+        initialTab="timeline"
+        timelineRowRequest={request}
+        onWentToTimelineRow={onWent}
+      />,
+    );
+    expect(onWent).not.toHaveBeenCalled();
+    expect(scrolled).not.toHaveBeenCalled();
+
+    rerender(
+      <Harness
+        events={FAILING}
+        initialTab="timeline"
+        timelineRowRequest={request}
+        onWentToTimelineRow={onWent}
+      />,
+    );
+    expect(onWent).toHaveBeenCalledTimes(1);
+    expect(scrolled).toHaveBeenCalledTimes(1);
+    const target = scrolled.mock.contexts[0] as HTMLElement;
+    expect(target.querySelector(".sst-text")?.textContent).toBe("src/app.ts");
+    scrolled.mockRestore();
+  });
+
   it("counts only the session's own commands, not an open subagent's steps", async () => {
     const steps = [5_100, 5_200, 5_300].map((at) =>
       failedRun("pnpm build", at),

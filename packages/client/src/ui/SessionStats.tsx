@@ -345,7 +345,8 @@ function Timeline({
   useEffect(() => {
     if (goToRow === null) return;
     const event = events[goToRow.position];
-    if (event?.at === goToRow.at && event.kind === goToRow.kind)
+    if (event === undefined) return;
+    if (event.at === goToRow.at && event.kind === goToRow.kind)
       setGoTo(goToRow.position);
     onWentToRow?.();
   }, [goToRow, events, onWentToRow]);
