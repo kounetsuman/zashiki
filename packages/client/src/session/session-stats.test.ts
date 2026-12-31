@@ -9,6 +9,8 @@ import {
   hasSteps,
   isHighlighted,
   isRunning,
+  REPEATED_FAILURE_LIMIT,
+  repeatedFailures,
   subagentSteps,
   summarize,
   TIMELINE_FILTERS,
@@ -290,6 +292,155 @@ describe("filter counts and Summary totals", () => {
     expect(counts.files).toBe(summary.files.reads + summary.files.edits);
     expect(counts.commands).toBe(summary.commands.runs);
     expect(timelineEvents(events, "files", null)).toEqual([events[0]]);
+  });
+});
+
+describe("repeatedFailures", () => {
+  const failed = (text: string) => command(text, "pnpm", "failed");
+  const passed = (text: string) => command(text, "pnpm", "ok");
+  const runs = (events: SessionEvent[]) =>
+    repeatedFailures(events).map(({ command, times, first, last }) => ({
+      command,
+      times,
+      first,
+      last,
+    }));
+
+  it("finds a command that failed three times in a row, from its first to its last failure", () => {
+    expect(
+      runs([
+        ev({ kind: "prompt", text: "fix acme-api" }),
+        failed("pnpm test --filter acme"),
+        failed("pnpm test --filter acme"),
+        failed("pnpm test --filter acme"),
+      ]),
+    ).toEqual([
+      { command: "pnpm test --filter acme", times: 3, first: 1, last: 3 },
+    ]);
+  });
+
+  it("does not count two failures in a row", () => {
+    expect(runs([failed("pnpm build"), failed("pnpm build")])).toEqual([]);
+  });
+
+  it("keeps the run across other events in between", () => {
+    expect(
+      runs([
+        failed("pnpm build"),
+        edit("src/app.ts"),
+        ev({ kind: "thinking", text: "Try the types." }),
+        passed("pnpm lint"),
+        failed("pnpm test"),
+        failed("pnpm build"),
+        read("src/app.ts"),
+        failed("pnpm build"),
+      ]),
+    ).toEqual([{ command: "pnpm build", times: 3, first: 0, last: 7 }]);
+  });
+
+  it("is broken by the same command ending any other way than failing", () => {
+    for (const outcome of ["ok", "denied", "interrupted"] as const) {
+      expect(
+        runs([
+          failed("pnpm build"),
+          failed("pnpm build"),
+          command("pnpm build", "pnpm", outcome),
+          failed("pnpm build"),
+          failed("pnpm build"),
+        ]),
+      ).toEqual([]);
+    }
+  });
+
+  it("counts failures in a run up to where it was broken", () => {
+    expect(
+      runs([
+        failed("pnpm build"),
+        failed("pnpm build"),
+        failed("pnpm build"),
+        failed("pnpm build"),
+        passed("pnpm build"),
+        failed("pnpm build"),
+      ]),
+    ).toEqual([{ command: "pnpm build", times: 4, first: 0, last: 3 }]);
+  });
+
+  it("neither breaks nor adds to a run with the same command still running", () => {
+    expect(
+      runs([
+        failed("pnpm build"),
+        failed("pnpm build"),
+        ev({ kind: "command", tool: "Bash", text: "pnpm build" }),
+        failed("pnpm build"),
+      ]),
+    ).toEqual([{ command: "pnpm build", times: 3, first: 0, last: 3 }]);
+  });
+
+  it("tells commands apart by their whole text, not by their Summary row", () => {
+    expect(
+      runs([
+        command("pnpm test --filter acme", "pnpm test", "failed"),
+        command("pnpm test --filter acme-web", "pnpm test", "failed"),
+        command("pnpm test --filter acme", "pnpm test", "failed"),
+      ]),
+    ).toEqual([]);
+  });
+
+  it("counts only command rows", () => {
+    const failedRead = ev({
+      kind: "read",
+      tool: "Read",
+      text: "src/app.ts",
+      target: "src/app.ts",
+      outcome: "failed",
+    });
+    expect(runs([failedRead, { ...failedRead }, { ...failedRead }])).toEqual(
+      [],
+    );
+  });
+
+  it("lists runs by their last failure, newest first, at most three", () => {
+    const found = runs([
+      failed("a"),
+      failed("a"),
+      failed("a"),
+      passed("a"),
+      failed("b"),
+      failed("b"),
+      failed("b"),
+      failed("a"),
+      failed("c"),
+      failed("a"),
+      failed("c"),
+      failed("a"),
+      failed("c"),
+      failed("d"),
+      failed("d"),
+      failed("d"),
+    ]);
+    expect(found.map(({ command, last }) => [command, last])).toEqual([
+      ["d", 15],
+      ["c", 12],
+      ["a", 11],
+    ]);
+    expect(found).toHaveLength(REPEATED_FAILURE_LIMIT);
+  });
+
+  it("finds a second run of the same command after the first was broken", () => {
+    expect(
+      runs([
+        failed("pnpm build"),
+        failed("pnpm build"),
+        failed("pnpm build"),
+        passed("pnpm build"),
+        failed("pnpm build"),
+        failed("pnpm build"),
+        failed("pnpm build"),
+      ]).map(({ first, last }) => [first, last]),
+    ).toEqual([
+      [4, 6],
+      [0, 2],
+    ]);
   });
 });
 

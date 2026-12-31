@@ -212,6 +212,52 @@ export function subagentSteps(
   return events.filter((event) => event.at > calledAt);
 }
 
+/** A run of failures of one command; `first` and `last` are the positions of its ends in the events. */
+export interface RepeatedFailure {
+  command: string;
+  times: number;
+  first: number;
+  last: number;
+}
+
+export const REPEATED_FAILURE_TIMES = 3;
+
+export const REPEATED_FAILURE_LIMIT = 3;
+
+/**
+ * Where the same command failed at least {@link REPEATED_FAILURE_TIMES} times with no other outcome
+ * of it in between, newest first. A command still running neither ends a run nor adds to it.
+ */
+export function repeatedFailures(
+  events: readonly SessionEvent[],
+): RepeatedFailure[] {
+  const open = new Map<string, RepeatedFailure>();
+  const found: RepeatedFailure[] = [];
+  const close = (command: string) => {
+    const run = open.get(command);
+    if (run !== undefined && run.times >= REPEATED_FAILURE_TIMES)
+      found.push(run);
+    open.delete(command);
+  };
+  events.forEach((event, position) => {
+    if (event.kind !== "command" || event.outcome === undefined) return;
+    if (event.outcome !== "failed") {
+      close(event.text);
+      return;
+    }
+    const run = rowFor(open, event.text, () => ({
+      command: event.text,
+      times: 0,
+      first: position,
+      last: position,
+    }));
+    run.times += 1;
+    run.last = position;
+  });
+  for (const command of [...open.keys()]) close(command);
+  return found.sort((a, b) => b.last - a.last).slice(0, REPEATED_FAILURE_LIMIT);
+}
+
 export function isHighlighted(event: SessionEvent): boolean {
   return event.outcome === "failed" || event.outcome === "denied";
 }
