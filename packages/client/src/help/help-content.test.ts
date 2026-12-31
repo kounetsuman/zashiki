@@ -83,6 +83,17 @@ describe("icons in the Help", () => {
   }
 });
 
+describe("the subagent row in the Help", () => {
+  for (const locale of ["ja", "en"]) {
+    it(`calls its marker the chevron the Timeline draws (${locale})`, () => {
+      const body =
+        getHelpTopics(locale).find((t) => t.id === "session")?.body ?? "";
+      expect(body).toContain("›");
+      expect(body).not.toContain("▸");
+    });
+  }
+});
+
 describe("clips in the Help", () => {
   it("names only clips that exist, and the same clips in every locale", () => {
     const names = (locale: string) =>
