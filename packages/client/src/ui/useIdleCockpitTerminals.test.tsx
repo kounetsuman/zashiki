@@ -57,6 +57,7 @@ function apiReturning(
     commitPatch: vi.fn(async () => ""),
     stats: vi.fn(async () => []),
     subagentStats: vi.fn(async () => []),
+    search: vi.fn(async () => []),
     history: vi.fn(async () => ({ items: [], nextBefore: null })),
     faviconUrl: (origin) => origin,
     backgroundTasks: vi.fn(async () => []),

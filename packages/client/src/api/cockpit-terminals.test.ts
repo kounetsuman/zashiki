@@ -129,6 +129,38 @@ describe("createCockpitTerminalsApi.subagentStats", () => {
   });
 });
 
+describe("createCockpitTerminalsApi.search", () => {
+  it("GETs the hits of a query with the token header", async () => {
+    const terminals = [
+      {
+        cockpitTerminalId: "@1",
+        hits: [{ position: 3, event: { at: 2, kind: "prompt", text: "a b" } }],
+      },
+    ];
+    const fetchFn = vi.fn(
+      async () => new Response(JSON.stringify({ terminals })),
+    );
+    const api = createCockpitTerminalsApi(
+      "http://host",
+      "tok",
+      fetchFn as unknown as typeof fetch,
+    );
+    expect(await api.search("a b&c")).toEqual(terminals);
+    const [url, init] = fetchFn.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ];
+    expect(url).toBe("http://host/api/cockpit-terminals/search?q=a+b%26c");
+    expect(init.headers).toEqual({ "x-zashiki-token": "tok" });
+  });
+
+  it("rejects on a non-ok response", async () => {
+    const fetchFn = vi.fn(async () => new Response("{}", { status: 503 }));
+    const api = createCockpitTerminalsApi("http://host", "t", fetchFn as never);
+    await expect(api.search("ab")).rejects.toThrow("HTTP 503");
+  });
+});
+
 describe("createCockpitTerminalsApi.faviconUrl", () => {
   it("points an image at a cached favicon, with the token in the query", () => {
     const api = createCockpitTerminalsApi("http://host", "tok", vi.fn());

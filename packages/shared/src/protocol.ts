@@ -1458,6 +1458,27 @@ export const sessionStatsResponseSchema = z.object({
 
 export type SessionStatsResponse = z.infer<typeof sessionStatsResponseSchema>;
 
+/** One Timeline event that matched a search, with its position among the Timeline's events. */
+export const sessionSearchHitSchema = z.object({
+  position: z.number(),
+  event: sessionEventSchema,
+});
+
+export type SessionSearchHit = z.infer<typeof sessionSearchHitSchema>;
+
+/** The hits in one Cockpit Terminal's current Claude Session, newest first. */
+export const sessionSearchTerminalSchema = z.object({
+  cockpitTerminalId: z.string(),
+  hits: z.array(sessionSearchHitSchema),
+});
+
+export type SessionSearchTerminal = z.infer<typeof sessionSearchTerminalSchema>;
+
+/** `GET /api/cockpit-terminals/search?q=`: the newest conversation first. */
+export const sessionSearchResponseSchema = z.object({
+  terminals: z.array(sessionSearchTerminalSchema),
+});
+
 export const conversationItemKindSchema = z.enum([
   "prompt",
   "assistant_text",

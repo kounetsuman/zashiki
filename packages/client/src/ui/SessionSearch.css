@@ -1,0 +1,42 @@
+.session-search-group + .session-search-group {
+  border-top: 1px solid var(--ui-border-subtle);
+  margin-top: 4px;
+  padding-top: 4px;
+}
+
+.session-search-title {
+  margin: 0;
+  padding: 4px 12px 2px;
+  overflow: hidden;
+  color: var(--ui-text-dim);
+  font-size: 0.85em;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.quickopen-row.session-search-row {
+  display: grid;
+  grid-template-columns: max-content 6em minmax(0, 1fr);
+  gap: 8px;
+}
+
+.session-search-time {
+  color: var(--ui-text-muted);
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 0.85em;
+  font-variant-numeric: tabular-nums;
+}
+
+.session-search-kind {
+  overflow: hidden;
+  color: var(--ui-text-dim);
+  font-size: 0.85em;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+.session-search-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
