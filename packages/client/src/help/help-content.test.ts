@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import en from "../i18n/locales/en.json";
+import ja from "../i18n/locales/ja.json";
 import { NAMED_ICONS } from "../ui/SessionStateIcons.js";
 import { VIEW_DEFS } from "../ui/views.js";
 import { HELP_CLIPS } from "./help-clips.js";
@@ -90,6 +92,19 @@ describe("the subagent row in the Help", () => {
         getHelpTopics(locale).find((t) => t.id === "session")?.body ?? "";
       expect(body).toContain("›");
       expect(body).not.toContain("▸");
+    });
+  }
+});
+
+describe("the repeated failure notice in the Help", () => {
+  for (const [locale, strings] of [
+    ["ja", ja],
+    ["en", en],
+  ] as const) {
+    it(`names its button as the Timeline labels it (${locale})`, () => {
+      const body =
+        getHelpTopics(locale).find((t) => t.id === "session")?.body ?? "";
+      expect(body).toContain(`**${strings.sessionStats.goToRow}**`);
     });
   }
 });
