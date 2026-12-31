@@ -2702,6 +2702,31 @@ describe("App Timeline search", () => {
     scrolled.mockRestore();
   });
 
+  it("drops the row to go to once Session info leaves the Timeline before it loaded", async () => {
+    const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+    let load = (): void => undefined;
+    const loaded = new Promise<void>((resolve) => {
+      load = resolve;
+    });
+    renderApp({
+      ...fakeCockpitTerminalsApi(),
+      stats: async () => {
+        await loaded;
+        return EVENTS;
+      },
+    });
+    const info = await openFirstHit("deploy");
+    scrolled.mockClear();
+    fireEvent.click(within(info).getByRole("tab", { name: /リンク/ }));
+    await act(async () => load());
+    fireEvent.click(within(info).getByRole("tab", { name: /タイムライン/ }));
+    await waitFor(() =>
+      expect(within(info).getByText("make deploy")).toBeTruthy(),
+    );
+    expect(scrolled).not.toHaveBeenCalled();
+    scrolled.mockRestore();
+  });
+
   it("moves focus into Session info when it opens a hit, also when Session info is already open", async () => {
     renderApp(fakeCockpitTerminalsApi());
     const info = await openFirstHit("deploy");

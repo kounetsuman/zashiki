@@ -684,14 +684,19 @@ export function App({
     store.focusTerminal();
   }, [hideSessionInfo, store]);
   const wentToTimelineRow = useCallback(() => setTimelineRowRequest(null), []);
+  const sessionInfoTab = sessionInfo.tab;
+  const openedTimelineRowRequest = useRef<typeof timelineRowRequest>(null);
   useEffect(() => {
-    if (
-      activeSess === null ||
-      timelineRowRequest?.cockpitTerminalId !== activeSess
-    )
-      return;
-    showSessionInfo("timeline");
-  }, [activeSess, timelineRowRequest, showSessionInfo]);
+    if (timelineRowRequest === null) return;
+    const onItsTerminal = activeSess === timelineRowRequest.cockpitTerminalId;
+    if (openedTimelineRowRequest.current !== timelineRowRequest) {
+      if (!onItsTerminal) return;
+      openedTimelineRowRequest.current = timelineRowRequest;
+      showSessionInfo("timeline");
+    } else if (!onItsTerminal || sessionInfoTab !== "timeline") {
+      setTimelineRowRequest(null);
+    }
+  }, [activeSess, timelineRowRequest, sessionInfoTab, showSessionInfo]);
   const [sessionSearchOpen, setSessionSearchOpen] = useState(false);
   const openSessionSearch = useCallback(() => setSessionSearchOpen(true), []);
   const closeSessionSearch = useCallback(() => setSessionSearchOpen(false), []);
