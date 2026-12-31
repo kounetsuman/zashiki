@@ -35,6 +35,15 @@ describe("matchedText", () => {
     });
   });
 
+  it("starts the row's text a little before a match that is far in", () => {
+    const text = `${"x".repeat(60)} deploy now`;
+    expect(matchedText(event({ text }), "deploy")).toEqual({
+      before: `…${"x".repeat(29)} `,
+      match: "deploy",
+      after: " now",
+    });
+  });
+
   it("takes one line around the query from the whole text when the row's text does not hold it", () => {
     const whole = `${"x".repeat(40)} check\n  acme-api/src/db.rs\nnext`;
     expect(

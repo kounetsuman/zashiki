@@ -47,8 +47,9 @@ const oneLine = (text: string) => text.replace(/\s+/g, " ");
 export function matchedText(event: SessionEvent, query: string): MatchedText {
   const inText = findIgnoringCase(event.text, query);
   if (inText !== null) {
+    const leadStart = Math.max(0, inText.start - SNIPPET_LEAD_CHARS);
     return {
-      before: event.text.slice(0, inText.start),
+      before: `${leadStart > 0 ? "…" : ""}${event.text.slice(leadStart, inText.start)}`,
       match: event.text.slice(inText.start, inText.end),
       after: event.text.slice(inText.end),
     };
