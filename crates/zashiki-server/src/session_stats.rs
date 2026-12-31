@@ -18,7 +18,7 @@ const USER_REJECTED_RESULT: &str = "User rejected tool use";
 const HOOK_ERROR_PREFIX: &str = "PreToolUse:";
 const TOOL_USE_ERROR_TAG: &str = "<tool_use_error>";
 
-/// A transcript's events, with the subagent calls whose result has not named their agent yet.
+/// A transcript's events, with the subagent calls that have no result yet.
 #[derive(Debug, Clone, Default)]
 pub struct TranscriptEvents {
     pub events: Vec<SessionEvent>,
@@ -95,7 +95,7 @@ fn transcript_events(jsonl: &str, cwd: &str, skipped_flags: &[&str]) -> Transcri
         .into_iter()
         .filter(|(_, index)| {
             let event = &events[*index];
-            event.kind == SessionEventKind::Subagent && event.agent_id.is_none()
+            event.kind == SessionEventKind::Subagent && event.outcome.is_none()
         })
         .map(|(id, index)| (index, id))
         .collect();
@@ -1136,7 +1136,7 @@ mod tests {
     }
 
     #[test]
-    fn subagent_calls_without_an_agent_id_are_listed_by_their_call_id() {
+    fn subagent_calls_without_a_result_are_listed_by_their_call_id() {
         let parsed = session_events(
             &jsonl(&[
                 human(json!("go")),
@@ -1155,6 +1155,21 @@ mod tests {
         let linked = parsed.linked(&HashMap::from([("t4".to_string(), "a4".to_string())]));
         let agents: Vec<Option<&str>> = linked.iter().map(|e| e.agent_id.as_deref()).collect();
         assert_eq!(agents, vec![None, None, Some("a2"), None, Some("a4")]);
+    }
+
+    #[test]
+    fn subagent_calls_with_a_result_are_not_listed_even_without_an_agent_id() {
+        let parsed = session_events(
+            &jsonl(&[
+                subagent_call("t1"),
+                agent_result("t1", json!("")),
+                subagent_call("t2"),
+                tool_result("t2", json!(USER_REJECTED_RESULT), true),
+                subagent_call("t3"),
+            ]),
+            CWD,
+        );
+        assert_eq!(parsed.unlinked_subagents, vec![(2, "t3".to_string())]);
     }
 
     #[test]

@@ -503,8 +503,8 @@ impl ClaudeProjectsAdapter {
     }
 
     /// The events of the session transcript for the Session Stats View (empty when it is missing or
-    /// unreadable), cached like `session_links`. A subagent call whose result has not named its agent
-    /// yet takes the agent whose `.meta.json` names the call.
+    /// unreadable), cached like `session_links`. A subagent call with no result yet takes the agent
+    /// whose `.meta.json` names the call.
     pub async fn session_events(&self, cwd: &str, sid: &str) -> Vec<SessionEvent> {
         let path = self.transcript_path(cwd, sid);
         let subagents_dir = self.subagents_dir(cwd, sid);
@@ -994,8 +994,8 @@ fn subagent_transcripts_sync(dir: &Path, now_ms_val: u64) -> Vec<SubagentTranscr
     transcripts
 }
 
-/// The events, each subagent call its result left without an agent given the agent whose
-/// `.meta.json` names the call. Agents already named by a result are not looked up again.
+/// The events, each subagent call that has no result yet given the agent whose `.meta.json` names
+/// the call. Agents already named by a result are not looked up again.
 fn link_subagent_calls_sync(parsed: TranscriptEvents, subagents_dir: &Path) -> Vec<SessionEvent> {
     if parsed.unlinked_subagents.is_empty() {
         return parsed.events;
