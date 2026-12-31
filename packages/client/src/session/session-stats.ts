@@ -225,10 +225,6 @@ export const REPEATED_FAILURE_TIMES = 3;
 
 export const REPEATED_FAILURE_LIMIT = 3;
 
-/**
- * Where the same command failed at least {@link REPEATED_FAILURE_TIMES} times with no other outcome
- * of it in between, newest first. A command still running neither ends a run nor adds to it.
- */
 export function repeatedFailures(
   events: readonly SessionEvent[],
 ): RepeatedFailure[] {
