@@ -1444,11 +1444,14 @@ export const sessionEventSchema = z.object({
   durationMs: z.number().optional(),
   preTokens: z.number().optional(),
   postTokens: z.number().optional(),
+  /** For a subagent call, the agent whose transcript holds its steps. */
+  agentId: z.string().optional(),
 });
 
 export type SessionEvent = z.infer<typeof sessionEventSchema>;
 
-/** `GET /api/cockpit-terminals/stats?id=`: oldest first. */
+/** `GET /api/cockpit-terminals/stats?id=` and `GET /api/cockpit-terminals/subagent-stats?id=&agentId=`:
+ * oldest first. */
 export const sessionStatsResponseSchema = z.object({
   events: z.array(sessionEventSchema),
 });

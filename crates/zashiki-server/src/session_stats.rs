@@ -18,9 +18,40 @@ const USER_REJECTED_RESULT: &str = "User rejected tool use";
 const HOOK_ERROR_PREFIX: &str = "PreToolUse:";
 const TOOL_USE_ERROR_TAG: &str = "<tool_use_error>";
 
+/// A transcript's events, with the subagent calls that have no result yet.
+#[derive(Debug, Clone, Default)]
+pub struct TranscriptEvents {
+    pub events: Vec<SessionEvent>,
+    /// Each such call's index in `events` and its `tool_use` id.
+    pub unlinked_subagents: Vec<(usize, String)>,
+}
+
+impl TranscriptEvents {
+    /// The events, each unlinked subagent call given the agent `agent_of_call` holds for its id.
+    pub fn linked(mut self, agent_of_call: &HashMap<String, String>) -> Vec<SessionEvent> {
+        for (index, call_id) in &self.unlinked_subagents {
+            if let (Some(event), Some(agent_id)) =
+                (self.events.get_mut(*index), agent_of_call.get(call_id))
+            {
+                event.agent_id = Some(agent_id.clone());
+            }
+        }
+        self.events
+    }
+}
+
 /// Every prompt, thinking, tool call, interrupt and compaction in the main transcript, oldest first. Paths
 /// under `cwd` are written relative to it.
-pub fn session_events(jsonl: &str, cwd: &str) -> Vec<SessionEvent> {
+pub fn session_events(jsonl: &str, cwd: &str) -> TranscriptEvents {
+    transcript_events(jsonl, cwd, &["isMeta", "isCompactSummary", "isSidechain"])
+}
+
+/// The same events of a subagent's own transcript, every line of which is a sidechain.
+pub fn subagent_events(jsonl: &str, cwd: &str) -> TranscriptEvents {
+    transcript_events(jsonl, cwd, &["isMeta", "isCompactSummary"])
+}
+
+fn transcript_events(jsonl: &str, cwd: &str, skipped_flags: &[&str]) -> TranscriptEvents {
     let mut events: Vec<SessionEvent> = Vec::new();
     let mut calls: HashMap<String, usize> = HashMap::new();
     let mut last_at = 0;
@@ -28,7 +59,7 @@ pub fn session_events(jsonl: &str, cwd: &str) -> Vec<SessionEvent> {
         let Ok(entry) = serde_json::from_str::<Value>(line) else {
             continue;
         };
-        if ["isMeta", "isCompactSummary", "isSidechain"]
+        if skipped_flags
             .iter()
             .any(|flag| entry.get(flag).and_then(Value::as_bool) == Some(true))
         {
@@ -60,7 +91,24 @@ pub fn session_events(jsonl: &str, cwd: &str) -> Vec<SessionEvent> {
             _ => {}
         }
     }
-    events
+    let mut unlinked_subagents: Vec<(usize, String)> = calls
+        .into_iter()
+        .filter(|(_, index)| {
+            let event = &events[*index];
+            event.kind == SessionEventKind::Subagent
+                && event.agent_id.is_none()
+                && !matches!(
+                    event.outcome,
+                    Some(SessionEventOutcome::Ok | SessionEventOutcome::Denied)
+                )
+        })
+        .map(|(id, index)| (index, id))
+        .collect();
+    unlinked_subagents.sort();
+    TranscriptEvents {
+        events,
+        unlinked_subagents,
+    }
 }
 
 fn read_assistant_item(
@@ -102,6 +150,7 @@ fn event(at: u64, kind: SessionEventKind, text: String) -> SessionEvent {
         duration_ms: None,
         pre_tokens: None,
         post_tokens: None,
+        agent_id: None,
     }
 }
 
@@ -131,6 +180,9 @@ fn read_user(
             call.outcome = Some(outcome);
             call.denied_by = denied_by;
             call.duration_ms = Some(at.saturating_sub(call.at));
+            if call.kind == SessionEventKind::Subagent {
+                call.agent_id = agent_of_result(entry);
+            }
         }
         return;
     }
@@ -146,6 +198,21 @@ fn read_user(
     if !prompt.text.is_empty() {
         events.push(prompt);
     }
+}
+
+fn agent_of_result(entry: &Value) -> Option<String> {
+    entry
+        .get("toolUseResult")
+        .and_then(|result| result.get("agentId"))
+        .and_then(Value::as_str)
+        .filter(|id| is_agent_id(id))
+        .map(str::to_string)
+}
+
+/// An agent id as Claude Code names subagent transcripts with it, and nothing that could step out of
+/// the subagents directory.
+pub(crate) fn is_agent_id(id: &str) -> bool {
+    !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
 /// A transcript without `origin` is read by its text: Claude Code's own messages start with a tag.
@@ -421,7 +488,7 @@ mod tests {
     }
 
     fn events(lines: &[Value]) -> Vec<SessionEvent> {
-        session_events(&jsonl(lines), CWD)
+        session_events(&jsonl(lines), CWD).events
     }
 
     fn user(content: Value) -> Value {
@@ -1050,10 +1117,134 @@ mod tests {
         assert_eq!(found[2].outcome, Some(SessionEventOutcome::Ok));
     }
 
+    fn agent_result(id: &str, agent_id: Value) -> Value {
+        let mut result = tool_result(id, json!([{"type": "text", "text": "done"}]), false);
+        result["toolUseResult"] = json!({"status": "completed", "agentId": agent_id});
+        result
+    }
+
+    fn subagent_call(id: &str) -> Value {
+        tool_use(id, "Agent", json!({"description": "Explore acme-api"}))
+    }
+
+    #[test]
+    fn a_subagent_call_takes_its_agent_id_from_its_result() {
+        let event = one(&[subagent_call("t1"), agent_result("t1", json!("a1b2"))]);
+        assert_eq!(event.agent_id.as_deref(), Some("a1b2"));
+        assert_eq!(event.outcome, Some(SessionEventOutcome::Ok));
+    }
+
+    #[test]
+    fn a_subagent_call_takes_no_agent_id_but_letters_digits_hyphens_and_underscores() {
+        for agent_id in ["../x", "a/b", "a.b", "a b", "é"] {
+            let event = one(&[subagent_call("t1"), agent_result("t1", json!(agent_id))]);
+            assert_eq!(event.agent_id, None, "{agent_id}");
+        }
+        let event = one(&[subagent_call("t1"), agent_result("t1", json!("a_1-B"))]);
+        assert_eq!(event.agent_id.as_deref(), Some("a_1-B"));
+    }
+
+    #[test]
+    fn only_a_subagent_call_carries_an_agent_id() {
+        let found = events(&[
+            tool_use("t1", "Bash", json!({"command": "ls"})),
+            agent_result("t1", json!("a1")),
+            subagent_call("t2"),
+            agent_result("t2", json!("")),
+        ]);
+        assert_eq!(found[0].agent_id, None);
+        assert_eq!(found[1].agent_id, None);
+    }
+
+    #[test]
+    fn subagent_calls_without_a_result_are_listed_by_their_call_id() {
+        let parsed = session_events(
+            &jsonl(&[
+                human(json!("go")),
+                subagent_call("t1"),
+                subagent_call("t2"),
+                agent_result("t2", json!("a2")),
+                tool_use("t3", "Read", json!({"file_path": "/work/repo/a"})),
+                subagent_call("t4"),
+            ]),
+            CWD,
+        );
+        assert_eq!(
+            parsed.unlinked_subagents,
+            vec![(1, "t1".to_string()), (4, "t4".to_string())]
+        );
+        let linked = parsed.linked(&HashMap::from([("t4".to_string(), "a4".to_string())]));
+        let agents: Vec<Option<&str>> = linked.iter().map(|e| e.agent_id.as_deref()).collect();
+        assert_eq!(agents, vec![None, None, Some("a2"), None, Some("a4")]);
+    }
+
+    #[test]
+    fn finished_or_denied_subagent_calls_are_not_listed_even_without_an_agent_id() {
+        let mut rejected = tool_result("t2", json!(USER_REJECTED_RESULT), true);
+        rejected["toolUseResult"] = json!(USER_REJECTED_RESULT);
+        let parsed = session_events(
+            &jsonl(&[
+                subagent_call("t1"),
+                agent_result("t1", json!("")),
+                subagent_call("t2"),
+                rejected,
+                subagent_call("t3"),
+            ]),
+            CWD,
+        );
+        assert_eq!(parsed.unlinked_subagents, vec![(2, "t3".to_string())]);
+    }
+
+    #[test]
+    fn interrupted_or_failed_subagent_calls_are_listed_so_their_steps_can_be_opened() {
+        let mut interrupted = tool_result(
+            "t1",
+            json!("[Request interrupted by user for tool use]"),
+            true,
+        );
+        interrupted["toolUseResult"] = json!("[Request interrupted by user]");
+        let parsed = session_events(
+            &jsonl(&[
+                subagent_call("t1"),
+                interrupted,
+                subagent_call("t2"),
+                tool_result("t2", json!("acme-api agent crashed"), true),
+            ]),
+            CWD,
+        );
+        assert_eq!(
+            parsed.unlinked_subagents,
+            vec![(0, "t1".to_string()), (1, "t2".to_string())]
+        );
+    }
+
+    #[test]
+    fn a_subagents_own_transcript_keeps_its_sidechain_lines() {
+        let mut call = tool_use("t1", "Read", json!({"file_path": "/work/repo/src/a.rs"}));
+        call["isSidechain"] = json!(true);
+        let mut meta = user(json!("meta"));
+        meta["isMeta"] = json!(true);
+        let found = subagent_events(&jsonl(&[call, meta]), CWD).events;
+        assert_eq!(kinds(&found), vec![SessionEventKind::Read]);
+        assert_eq!(found[0].target.as_deref(), Some("src/a.rs"));
+    }
+
+    #[test]
+    fn a_subagent_call_has_its_agent_id_on_the_wire() {
+        let event = one(&[subagent_call("t1"), agent_result("t1", json!("a1"))]);
+        assert_eq!(
+            serde_json::to_value(&event).unwrap(),
+            json!({
+                "at": T0_MS, "kind": "subagent", "text": "Explore acme-api", "tool": "Agent",
+                "outcome": "ok", "durationMs": 1500, "agentId": "a1"
+            })
+        );
+    }
+
     #[test]
     fn broken_lines_are_ignored() {
         let content = format!("{{not json\n{}", human(json!("ok")));
-        assert_eq!(session_events(&content, CWD).len(), 1);
+        assert_eq!(session_events(&content, CWD).events.len(), 1);
     }
 
     #[test]

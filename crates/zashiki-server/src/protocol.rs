@@ -1217,9 +1217,13 @@ pub struct SessionEvent {
     pub pre_tokens: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub post_tokens: Option<u64>,
+    /// For a subagent call, the agent whose transcript holds its steps.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent_id: Option<String>,
 }
 
-/// Response for `GET /api/cockpit-terminals/stats?id=`: oldest first.
+/// Response for `GET /api/cockpit-terminals/stats?id=` and
+/// `GET /api/cockpit-terminals/subagent-stats?id=&agentId=`: oldest first.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SessionStatsResponse {
     pub events: Vec<SessionEvent>,

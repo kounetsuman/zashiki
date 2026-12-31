@@ -6,10 +6,12 @@ import {
   filterCounts,
   fmtClock,
   fmtEventDuration,
+  hasSteps,
   isHighlighted,
   isRunning,
   type RowFilter,
   type StatsGroup,
+  subagentSteps,
   summarize,
   TIMELINE_FILTERS,
   type TimelineFilter,
@@ -17,6 +19,7 @@ import {
 } from "../session/session-stats.js";
 import { fmtTokens } from "../session/status-footer.js";
 import "./SessionStats.css";
+import { type EventsLoader, useSubagentSteps } from "./useSessionStats.js";
 
 const FILTER_LABEL_KEYS: Record<TimelineFilter, string> = {
   all: "sessionStats.filterAll",
@@ -66,6 +69,8 @@ export interface SessionStatsTimelineProps {
   onClearRow(): void;
   /** Copies a row's untruncated text. */
   onCopy(text: string): void;
+  /** Fetches a subagent's own steps by its agent id; without it no subagent row opens. */
+  loadSteps?: EventsLoader;
 }
 
 /** The current Claude Session's activity in time order, narrowed by a filter or a Summary row. */
@@ -308,6 +313,7 @@ function Timeline({
   onFilter,
   onClearRow,
   onCopy,
+  loadSteps,
 }: {
   events: readonly SessionEvent[];
   filter: TimelineFilter;
@@ -315,6 +321,7 @@ function Timeline({
   onFilter(filter: TimelineFilter): void;
   onClearRow(): void;
   onCopy(text: string): void;
+  loadSteps?: EventsLoader;
 }) {
   const { t } = useTranslation();
   const counts = useMemo(() => filterCounts(events), [events]);
@@ -367,6 +374,7 @@ function Timeline({
               key={`${event.at}-${position}`}
               event={event}
               onCopy={onCopy}
+              loadSteps={loadSteps}
             />
           ))}
         </ol>
@@ -378,9 +386,11 @@ function Timeline({
 function TimelineRow({
   event,
   onCopy,
+  loadSteps,
 }: {
   event: SessionEvent;
   onCopy(text: string): void;
+  loadSteps?: EventsLoader;
 }) {
   const { t } = useTranslation();
   if (event.kind === "compaction") {
@@ -389,11 +399,11 @@ function TimelineRow({
   if (event.kind === "thinking") {
     return <ThinkingRow event={event} onCopy={onCopy} />;
   }
-  const classes = ["sst-event", `sst-kind-${event.kind}`];
-  if (isHighlighted(event)) classes.push("sst-event-flagged");
-  if (event.outcome === "interrupted") classes.push("sst-event-interrupted");
+  if (loadSteps !== undefined && hasSteps(event)) {
+    return <SubagentRow event={event} onCopy={onCopy} loadSteps={loadSteps} />;
+  }
   return (
-    <li className={classes.join(" ")}>
+    <li className={eventClasses(event)}>
       <span className="sst-time">{fmtClock(event.at)}</span>
       <span className="sst-kind">{t(`sessionStats.kind.${event.kind}`)}</span>
       <span className="sst-text" title={event.text}>
@@ -402,6 +412,120 @@ function TimelineRow({
       <span className="sst-meta">{eventMeta(event, t)}</span>
       <CopyButton text={event.fullText ?? event.text} onCopy={onCopy} />
     </li>
+  );
+}
+
+function eventClasses(event: SessionEvent): string {
+  const classes = ["sst-event", `sst-kind-${event.kind}`];
+  if (isHighlighted(event)) classes.push("sst-event-flagged");
+  if (event.outcome === "interrupted") classes.push("sst-event-interrupted");
+  return classes.join(" ");
+}
+
+function SubagentRow({
+  event,
+  onCopy,
+  loadSteps,
+}: {
+  event: SessionEvent;
+  onCopy(text: string): void;
+  loadSteps: EventsLoader;
+}) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const time = fmtClock(event.at);
+  const kind = t("sessionStats.kind.subagent");
+  return (
+    <li className={eventClasses(event)}>
+      <button
+        type="button"
+        className="sst-row-toggle"
+        aria-expanded={open}
+        aria-label={`${time} ${kind} ${event.text}`}
+        onClick={() => setOpen((was) => !was)}
+      >
+        <span className="sst-time">{time}</span>
+        <span className="sst-kind">{kind}</span>
+        <span className="sst-steps-cell">
+          <span
+            className="material-symbols-outlined sst-steps-marker"
+            aria-hidden="true"
+          >
+            {open ? "expand_more" : "chevron_right"}
+          </span>
+          <span className="sst-text" title={event.text}>
+            {event.text}
+          </span>
+        </span>
+        <span className="sst-meta">{eventMeta(event, t)}</span>
+      </button>
+      <CopyButton
+        text={event.fullText ?? event.text}
+        label={event.text}
+        onCopy={onCopy}
+      />
+      {open && event.agentId !== undefined && (
+        <SubagentSteps
+          agentId={event.agentId}
+          calledAt={event.at}
+          label={event.text}
+          onCopy={onCopy}
+          loadSteps={loadSteps}
+        />
+      )}
+    </li>
+  );
+}
+
+function SubagentSteps({
+  agentId,
+  calledAt,
+  label,
+  onCopy,
+  loadSteps,
+}: {
+  agentId: string;
+  calledAt: number;
+  label: string;
+  onCopy(text: string): void;
+  loadSteps: EventsLoader;
+}) {
+  const { t } = useTranslation();
+  const { events, failed } = useSubagentSteps(loadSteps, agentId);
+  const steps = useMemo(
+    () =>
+      events === null
+        ? null
+        : subagentSteps(events, calledAt).map((step, position) => ({
+            step,
+            key: `${step.at}-${position}`,
+          })),
+    [events, calledAt],
+  );
+  if (steps === null) {
+    return (
+      <p className="sst-steps-empty">
+        {t(failed ? "sessionStats.stepsFailed" : "common.loading")}
+      </p>
+    );
+  }
+  if (steps.length === 0) {
+    return <p className="sst-steps-empty">{t("sessionStats.noSteps")}</p>;
+  }
+  return (
+    <ol
+      className="sst-events sst-steps"
+      aria-label={t("sessionStats.stepsOf", { text: label })}
+    >
+      {steps.map(({ step, key }) => (
+        <TimelineRow
+          key={key}
+          event={step}
+          onCopy={onCopy}
+          loadSteps={loadSteps}
+        />
+      ))}
+    </ol>
   );
 }
 

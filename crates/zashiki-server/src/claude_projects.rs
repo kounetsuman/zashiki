@@ -22,7 +22,7 @@ use crate::session_links::session_links;
 use crate::session_pasted_texts::{
     paste_cache_file, pasted_text, PastedTextRecord, PastedTextScan, PastedTextSource, PastedTextSummary,
 };
-use crate::session_stats::session_events;
+use crate::session_stats::{is_agent_id, session_events, subagent_events, TranscriptEvents};
 use crate::session_commits::{recorded_git_work, subagent_work_dirs, RecordedGitWork};
 use crate::session_tasks::session_tasks;
 use crate::status_poller::Slices;
@@ -183,7 +183,7 @@ pub struct ClaudeProjectsAdapter {
     task_cache: TranscriptCache<Vec<SessionTask>>,
     git_work_cache: TranscriptCache<RecordedGitWork>,
     subagent_dirs_cache: TranscriptCache<Vec<PathBuf>>,
-    stats_cache: TranscriptCache<Vec<SessionEvent>>,
+    stats_cache: TranscriptCache<TranscriptEvents>,
     conversation_cache: TranscriptCache<Arc<Vec<ConversationItem>>>,
 }
 
@@ -503,19 +503,58 @@ impl ClaudeProjectsAdapter {
     }
 
     /// The events of the session transcript for the Session Stats View (empty when it is missing or
-    /// unreadable), cached like `session_links`.
+    /// unreadable), cached like `session_links`. A subagent call with no result yet takes the agent
+    /// whose `.meta.json` names the call.
     pub async fn session_events(&self, cwd: &str, sid: &str) -> Vec<SessionEvent> {
-        let path = self
-            .root_dir
-            .join(claude_project_dir_name(cwd))
-            .join(format!("{sid}.jsonl"));
+        let path = self.transcript_path(cwd, sid);
+        let subagents_dir = self.subagents_dir(cwd, sid);
         let cache = Arc::clone(&self.stats_cache);
         let cwd = cwd.to_string();
         tokio::task::spawn_blocking(move || {
-            read_cached_sync(&path, &cache, |text| session_events(text, &cwd))
+            let parsed = read_cached_sync(&path, &cache, |text| session_events(text, &cwd));
+            link_subagent_calls_sync(parsed, &subagents_dir)
         })
         .await
         .unwrap_or_default()
+    }
+
+    /// The events of the transcript of the session's subagent `agent_id`, wherever it sits below the
+    /// subagents directory (empty when there is none), cached like `session_events`. Of several such
+    /// transcripts, the shallowest is read, then the first by path. No call in it is
+    /// linked to `agent_id` itself, as a fork's copy of the call that started it would be.
+    pub async fn subagent_events(&self, cwd: &str, sid: &str, agent_id: &str) -> Vec<SessionEvent> {
+        let subagents_dir = self.subagents_dir(cwd, sid);
+        let cache = Arc::clone(&self.stats_cache);
+        let cwd = cwd.to_string();
+        let agent_id = agent_id.to_string();
+        tokio::task::spawn_blocking(move || {
+            let Some(path) = subagent_transcript_files(&subagents_dir)
+                .into_iter()
+                .map(|(path, _, _)| path)
+                .filter(|path| {
+                    path.file_name()
+                        .and_then(|name| transcript_agent_id(&name.to_string_lossy()).map(|id| id == agent_id))
+                        .unwrap_or(false)
+                })
+                .min_by_key(|path| (path.components().count(), path.clone()))
+            else {
+                return Vec::new();
+            };
+            let parsed = read_cached_sync(&path, &cache, |text| subagent_events(text, &cwd));
+            let mut events = link_subagent_calls_sync(parsed, &subagents_dir);
+            for event in &mut events {
+                if event.agent_id.as_deref() == Some(agent_id.as_str()) {
+                    event.agent_id = None;
+                }
+            }
+            events
+        })
+        .await
+        .unwrap_or_default()
+    }
+
+    fn subagents_dir(&self, cwd: &str, sid: &str) -> PathBuf {
+        self.root_dir.join(claude_project_dir_name(cwd)).join(sid).join("subagents")
     }
 
     /// The conversation the session transcript records, oldest first (empty when it is missing or
@@ -961,6 +1000,36 @@ fn subagent_transcripts_sync(dir: &Path, now_ms_val: u64) -> Vec<SubagentTranscr
     transcripts
 }
 
+/// The events, each subagent call that has no result yet given the agent whose `.meta.json` names
+/// the call. Agents already named by a result are not looked up again.
+fn link_subagent_calls_sync(parsed: TranscriptEvents, subagents_dir: &Path) -> Vec<SessionEvent> {
+    if parsed.unlinked_subagents.is_empty() {
+        return parsed.events;
+    }
+    let named: HashSet<&str> = parsed.events.iter().filter_map(|e| e.agent_id.as_deref()).collect();
+    let mut agent_of_call = HashMap::new();
+    for (path, _, _) in subagent_transcript_files(subagents_dir) {
+        let Some(agent_id) = path
+            .file_name()
+            .and_then(|name| transcript_agent_id(&name.to_string_lossy()).map(str::to_string))
+            .filter(|id| is_agent_id(id))
+        else {
+            continue;
+        };
+        if named.contains(agent_id.as_str()) {
+            continue;
+        }
+        let meta: SubagentMeta = fs::read(path.with_extension("meta.json"))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default();
+        if let Some(call_id) = meta.tool_use_id.filter(|id| !id.is_empty()) {
+            agent_of_call.insert(call_id, agent_id);
+        }
+    }
+    parsed.linked(&agent_of_call)
+}
+
 /// The metadata Claude Code writes next to a subagent's transcript.
 #[derive(Default, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -971,6 +1040,8 @@ struct SubagentMeta {
     description: Option<String>,
     name: Option<String>,
     agent_type: Option<String>,
+    /// The `tool_use` id of the call that started the agent, when Claude Code wrote it.
+    tool_use_id: Option<String>,
 }
 
 impl SubagentMeta {
@@ -1656,6 +1727,109 @@ mod tests {
 
         write_jsonl(tmp.path(), SID, &read_line("/bbbb"), BASE_SEC + 1);
         assert_eq!(event_targets(&adapter.session_events(CWD, SID).await), vec!["/bbbb"]);
+    }
+
+    fn agent_call_line(id: &str) -> String {
+        format!(
+            "{{\"type\":\"assistant\",\"message\":{{\"content\":[{{\"type\":\"tool_use\",\"id\":\"{id}\",\"name\":\"Agent\",\"input\":{{\"description\":\"Explore acme-api\"}}}}]}}}}\n"
+        )
+    }
+
+    fn agent_result_line(id: &str, agent_id: &str) -> String {
+        format!(
+            "{{\"type\":\"user\",\"message\":{{\"content\":[{{\"type\":\"tool_result\",\"tool_use_id\":\"{id}\",\"content\":\"done\"}}]}},\"toolUseResult\":{{\"agentId\":\"{agent_id}\"}}}}\n"
+        )
+    }
+
+    fn agent_ids(events: &[crate::protocol::SessionEvent]) -> Vec<Option<&str>> {
+        events.iter().map(|e| e.agent_id.as_deref()).collect()
+    }
+
+    #[tokio::test]
+    async fn session_events_name_a_running_subagent_by_the_meta_that_names_its_call() {
+        let tmp = tempfile::tempdir().unwrap();
+        let transcript = [
+            agent_call_line("t1"),
+            agent_result_line("t1", "done1"),
+            agent_call_line("t2"),
+            agent_call_line("t3"),
+        ]
+        .concat();
+        write_jsonl(tmp.path(), SID, &transcript, BASE_SEC);
+        write_subagent_content(tmp.path(), SID, "agent-done1.jsonl", "");
+        write_subagent_content(tmp.path(), SID, "agent-done1.meta.json", r#"{"toolUseId":"t2"}"#);
+        write_subagent_content(tmp.path(), SID, "agent-run2.jsonl", "");
+        write_subagent_content(tmp.path(), SID, "agent-run2.meta.json", r#"{"toolUseId":"t2"}"#);
+        write_subagent_content(tmp.path(), SID, "agent-nometa.jsonl", "");
+        let adapter = ClaudeProjectsAdapter::new(tmp.path().to_path_buf());
+        let events = adapter.session_events(CWD, SID).await;
+        assert_eq!(agent_ids(&events), vec![Some("done1"), Some("run2"), None]);
+
+        write_subagent_content(tmp.path(), SID, "agent-run3.jsonl", "");
+        write_subagent_content(tmp.path(), SID, "agent-run3.meta.json", r#"{"toolUseId":"t3"}"#);
+        let events = adapter.session_events(CWD, SID).await;
+        assert_eq!(agent_ids(&events), vec![Some("done1"), Some("run2"), Some("run3")]);
+    }
+
+    #[tokio::test]
+    async fn session_events_take_no_agent_from_a_transcript_whose_name_is_not_an_agent_id() {
+        let tmp = tempfile::tempdir().unwrap();
+        write_jsonl(tmp.path(), SID, &agent_call_line("t1"), BASE_SEC);
+        write_subagent_content(tmp.path(), SID, "agent-a.b.jsonl", "");
+        write_subagent_content(tmp.path(), SID, "agent-a.b.meta.json", r#"{"toolUseId":"t1"}"#);
+        let adapter = ClaudeProjectsAdapter::new(tmp.path().to_path_buf());
+        assert_eq!(agent_ids(&adapter.session_events(CWD, SID).await), vec![None]);
+    }
+
+    #[tokio::test]
+    async fn subagent_events_read_the_agents_own_transcript_wherever_it_sits() {
+        let tmp = tempfile::tempdir().unwrap();
+        write_jsonl(tmp.path(), SID, &read_line("/session"), BASE_SEC);
+        let sidechain_read = format!(
+            "{{\"type\":\"assistant\",\"isSidechain\":true,\"message\":{{\"content\":[{{\"type\":\"tool_use\",\"id\":\"s\",\"name\":\"Read\",\"input\":{{\"file_path\":\"{CWD}/src/lib.rs\"}}}}]}}}}\n"
+        );
+        write_subagent_at(tmp.path(), SID, Path::new("nested/agent-a1.jsonl"), &sidechain_read);
+        write_subagent_content(tmp.path(), SID, "agent-a2.jsonl", &read_line("/other"));
+        let adapter = ClaudeProjectsAdapter::new(tmp.path().to_path_buf());
+        let events = adapter.subagent_events(CWD, SID, "a1").await;
+        assert_eq!(event_targets(&events), vec!["src/lib.rs"]);
+        assert!(adapter.subagent_events(CWD, SID, "missing").await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn subagent_events_read_the_shallowest_transcript_of_the_agent_then_the_first_by_path() {
+        let tmp = tempfile::tempdir().unwrap();
+        write_subagent_at(tmp.path(), SID, Path::new("a/agent-x.jsonl"), &read_line("/a-x"));
+        write_subagent_at(tmp.path(), SID, Path::new("b/agent-x.jsonl"), &read_line("/b-x"));
+        write_subagent_at(tmp.path(), SID, Path::new("b/agent-y.jsonl"), &read_line("/b-y"));
+        write_subagent_at(tmp.path(), SID, Path::new("a/c/agent-y.jsonl"), &read_line("/a-c-y"));
+        let adapter = ClaudeProjectsAdapter::new(tmp.path().to_path_buf());
+        assert_eq!(event_targets(&adapter.subagent_events(CWD, SID, "x").await), vec!["/a-x"]);
+        assert_eq!(event_targets(&adapter.subagent_events(CWD, SID, "y").await), vec!["/b-y"]);
+    }
+
+    #[tokio::test]
+    async fn subagent_events_never_link_a_forks_copy_of_its_own_call_to_itself() {
+        let tmp = tempfile::tempdir().unwrap();
+        write_subagent_content(tmp.path(), SID, "agent-fork1.jsonl", &agent_call_line("p1"));
+        write_subagent_content(tmp.path(), SID, "agent-fork1.meta.json", r#"{"toolUseId":"p1"}"#);
+        let copied_with_result = [agent_call_line("p2"), agent_result_line("p2", "fork2")].concat();
+        write_subagent_content(tmp.path(), SID, "agent-fork2.jsonl", &copied_with_result);
+        let adapter = ClaudeProjectsAdapter::new(tmp.path().to_path_buf());
+        assert_eq!(agent_ids(&adapter.subagent_events(CWD, SID, "fork1").await), vec![None]);
+        assert_eq!(agent_ids(&adapter.subagent_events(CWD, SID, "fork2").await), vec![None]);
+    }
+
+    #[tokio::test]
+    async fn subagent_events_name_the_agents_its_own_subagent_calls_started() {
+        let tmp = tempfile::tempdir().unwrap();
+        let transcript = [agent_call_line("c1"), agent_call_line("c2"), agent_result_line("c2", "inner2")].concat();
+        write_subagent_content(tmp.path(), SID, "agent-outer.jsonl", &transcript);
+        write_subagent_content(tmp.path(), SID, "agent-inner1.jsonl", "");
+        write_subagent_content(tmp.path(), SID, "agent-inner1.meta.json", r#"{"toolUseId":"c1"}"#);
+        let adapter = ClaudeProjectsAdapter::new(tmp.path().to_path_buf());
+        let events = adapter.subagent_events(CWD, SID, "outer").await;
+        assert_eq!(agent_ids(&events), vec![Some("inner1"), Some("inner2")]);
     }
 
     #[tokio::test]

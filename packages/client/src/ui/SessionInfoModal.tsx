@@ -18,6 +18,7 @@ import { SessionLinksSection } from "./SessionLinksSection.js";
 import { SessionPastedTextsSection } from "./SessionPastedTextsSection.js";
 import { SessionStatsSummary, SessionStatsTimeline } from "./SessionStats.js";
 import type { SessionInfoTab } from "./useSessionInfoTab.js";
+import type { EventsLoader } from "./useSessionStats.js";
 
 import "./SessionInfoModal.css";
 
@@ -53,6 +54,8 @@ export interface SessionInfoModalProps {
   statsEvents: readonly SessionEvent[] | null;
   /** Copies a stats row's whole text: its key on Stats, its untruncated text on the Timeline. */
   onCopyStatsRow(text: string): void;
+  /** Fetches a subagent's own steps by its agent id, for opening its Timeline row. */
+  loadSubagentSteps?: EventsLoader;
 }
 
 /**
@@ -224,6 +227,7 @@ function TabBody({
           onFilter={onFilter}
           onClearRow={onClearRow}
           onCopy={s.onCopyStatsRow}
+          loadSteps={s.loadSubagentSteps}
         />
       );
   }

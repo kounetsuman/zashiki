@@ -1262,6 +1262,15 @@ describe("cockpit terminal REST responses", () => {
           text: "Check src/auth.ts first.",
           fullText: "Check src/auth.ts first.\nThen run the tests.",
         },
+        {
+          at: 6,
+          kind: "subagent",
+          text: "Explore acme-api",
+          tool: "Agent",
+          outcome: "ok",
+          durationMs: 9000,
+          agentId: "a1b2c3",
+        },
       ],
     };
     expect(sessionStatsResponseSchema.parse(body)).toEqual(body);

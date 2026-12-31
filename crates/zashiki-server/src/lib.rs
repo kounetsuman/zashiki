@@ -122,7 +122,7 @@ use crate::routes_files::files_route;
 use crate::routes_photos::{photo_thumbnail, photos_prepare, photos_prepare_dropped};
 use crate::routes_hooks::{focus_session, hooks_event, hooks_statusline};
 use crate::routes_sessions::{
-    background_tasks, cockpit_terminal_history, cockpit_terminal_image, cockpit_terminal_images, cockpit_terminal_links, cockpit_terminal_pasted_text, cockpit_terminal_pasted_texts, cockpit_terminal_stats, cockpit_terminal_tail, cockpit_terminal_tasks, cockpit_terminal_commits, cockpit_terminal_commit_patch, cockpit_terminals_last_activity, session_link_favicon,
+    background_tasks, cockpit_terminal_history, cockpit_terminal_image, cockpit_terminal_images, cockpit_terminal_links, cockpit_terminal_pasted_text, cockpit_terminal_pasted_texts, cockpit_terminal_stats, cockpit_terminal_subagent_stats, cockpit_terminal_tail, cockpit_terminal_tasks, cockpit_terminal_commits, cockpit_terminal_commit_patch, cockpit_terminals_last_activity, session_link_favicon,
     sessions_restore, sessions_save,
 };
 use crate::routes_ws::{activity, ws_control, ws_term};
@@ -229,6 +229,7 @@ pub fn build_router(config: ServerConfig) -> Router {
         .route("/api/cockpit-terminals/commit-patch", get(cockpit_terminal_commit_patch))
         .route("/api/background-tasks", get(background_tasks))
         .route("/api/cockpit-terminals/stats", get(cockpit_terminal_stats))
+        .route("/api/cockpit-terminals/subagent-stats", get(cockpit_terminal_subagent_stats))
         .route("/api/cockpit-terminals/history", get(cockpit_terminal_history))
         .route("/api/session-links/favicon", get(session_link_favicon))
         .route("/api/hooks/event", post(hooks_event))

@@ -196,6 +196,22 @@ export function filterCounts(
   };
 }
 
+/** Whether a row can be opened to show the steps of the subagent it started. */
+export function hasSteps(event: SessionEvent): boolean {
+  return event.kind === "subagent" && event.agentId !== undefined;
+}
+
+/**
+ * A subagent's steps after the time of the call that started it. A forked subagent's transcript opens
+ * with a copy of the history up to and including that call, which is left out.
+ */
+export function subagentSteps(
+  events: readonly SessionEvent[],
+  calledAt: number,
+): SessionEvent[] {
+  return events.filter((event) => event.at > calledAt);
+}
+
 export function isHighlighted(event: SessionEvent): boolean {
   return event.outcome === "failed" || event.outcome === "denied";
 }
