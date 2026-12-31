@@ -519,7 +519,8 @@ impl ClaudeProjectsAdapter {
     }
 
     /// The events of the transcript of the session's subagent `agent_id`, wherever it sits below the
-    /// subagents directory (empty when there is none), cached like `session_events`. No call in it is
+    /// subagents directory (empty when there is none), cached like `session_events`. Of several such
+    /// transcripts, the shallowest is read, then the first by path. No call in it is
     /// linked to `agent_id` itself, as a fork's copy of the call that started it would be.
     pub async fn subagent_events(&self, cwd: &str, sid: &str, agent_id: &str) -> Vec<SessionEvent> {
         let subagents_dir = self.subagents_dir(cwd, sid);
@@ -527,11 +528,16 @@ impl ClaudeProjectsAdapter {
         let cwd = cwd.to_string();
         let agent_id = agent_id.to_string();
         tokio::task::spawn_blocking(move || {
-            let Some((path, _, _)) = subagent_transcript_files(&subagents_dir).into_iter().find(|(path, _, _)| {
-                path.file_name()
-                    .and_then(|name| transcript_agent_id(&name.to_string_lossy()).map(|id| id == agent_id))
-                    .unwrap_or(false)
-            }) else {
+            let Some(path) = subagent_transcript_files(&subagents_dir)
+                .into_iter()
+                .map(|(path, _, _)| path)
+                .filter(|path| {
+                    path.file_name()
+                        .and_then(|name| transcript_agent_id(&name.to_string_lossy()).map(|id| id == agent_id))
+                        .unwrap_or(false)
+                })
+                .min_by_key(|path| (path.components().count(), path.clone()))
+            else {
                 return Vec::new();
             };
             let parsed = read_cached_sync(&path, &cache, |text| subagent_events(text, &cwd));
@@ -1777,6 +1783,18 @@ mod tests {
         let events = adapter.subagent_events(CWD, SID, "a1").await;
         assert_eq!(event_targets(&events), vec!["src/lib.rs"]);
         assert!(adapter.subagent_events(CWD, SID, "missing").await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn subagent_events_read_the_shallowest_transcript_of_the_agent_then_the_first_by_path() {
+        let tmp = tempfile::tempdir().unwrap();
+        write_subagent_at(tmp.path(), SID, Path::new("a/agent-x.jsonl"), &read_line("/a-x"));
+        write_subagent_at(tmp.path(), SID, Path::new("b/agent-x.jsonl"), &read_line("/b-x"));
+        write_subagent_at(tmp.path(), SID, Path::new("b/agent-y.jsonl"), &read_line("/b-y"));
+        write_subagent_at(tmp.path(), SID, Path::new("a/c/agent-y.jsonl"), &read_line("/a-c-y"));
+        let adapter = ClaudeProjectsAdapter::new(tmp.path().to_path_buf());
+        assert_eq!(event_targets(&adapter.subagent_events(CWD, SID, "x").await), vec!["/a-x"]);
+        assert_eq!(event_targets(&adapter.subagent_events(CWD, SID, "y").await), vec!["/b-y"]);
     }
 
     #[tokio::test]
