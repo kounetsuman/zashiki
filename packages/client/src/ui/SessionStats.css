@@ -183,6 +183,66 @@
   font-size: 14px;
 }
 
+.sst-notices {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+}
+
+.sst-notice {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 4px 8px;
+  border: 1px solid var(--status-attention-border);
+  border-radius: 4px;
+  background: var(--status-attention-bg);
+  color: var(--status-attention);
+}
+
+.sst-notice-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.sst-notice-command {
+  display: inline-block;
+  max-width: 60%;
+  overflow: hidden;
+  padding: 0 4px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+  color: var(--status-attention-strong);
+  font-family: var(--sst-mono);
+  font-size: 11px;
+}
+
+.sst-notice-go {
+  flex: none;
+  padding: 1px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--status-attention-strong);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.sst-notice-go:hover,
+.sst-notice-go:focus-visible {
+  text-decoration: underline;
+}
+
+.sst-notice-go:focus-visible {
+  outline: 1px solid var(--ui-focus);
+  outline-offset: 1px;
+}
+
 .sst-events {
   margin: 0;
   padding: 0;

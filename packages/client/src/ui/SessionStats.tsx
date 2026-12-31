@@ -1,5 +1,5 @@
 import type { SessionEvent } from "@zashiki/shared";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -9,7 +9,9 @@ import {
   hasSteps,
   isHighlighted,
   isRunning,
+  type RepeatedFailure,
   type RowFilter,
+  repeatedFailures,
   type StatsGroup,
   subagentSteps,
   summarize,
@@ -331,6 +333,15 @@ function Timeline({
       kept.has(event) ? [{ event, position }] : [],
     );
   }, [events, filter, row]);
+  const failures = useMemo(() => repeatedFailures(events), [events]);
+  const listRef = useRef<HTMLOListElement>(null);
+  const [goTo, setGoTo] = useState<number | null>(null);
+  useEffect(() => {
+    if (goTo === null) return;
+    const index = shown.findIndex(({ position }) => position === goTo);
+    listRef.current?.children[index]?.scrollIntoView({ block: "start" });
+    setGoTo(null);
+  }, [goTo, shown]);
   return (
     <div className="sst-timeline">
       <div
@@ -365,10 +376,17 @@ function Timeline({
           </button>
         )}
       </div>
+      <RepeatedFailureNotices
+        failures={failures}
+        onGo={(position) => {
+          onFilter("all");
+          setGoTo(position);
+        }}
+      />
       {shown.length === 0 ? (
         <p className="sst-empty">{t("sessionStats.noEvents")}</p>
       ) : (
-        <ol className="sst-events">
+        <ol className="sst-events" ref={listRef}>
           {shown.map(({ event, position }) => (
             <TimelineRow
               key={`${event.at}-${position}`}
@@ -380,6 +398,65 @@ function Timeline({
         </ol>
       )}
     </div>
+  );
+}
+
+function RepeatedFailureNotices({
+  failures,
+  onGo,
+}: {
+  failures: readonly RepeatedFailure[];
+  onGo(position: number): void;
+}) {
+  const { t } = useTranslation();
+  if (failures.length === 0) return null;
+  return (
+    <ul className="sst-notices" aria-label={t("sessionStats.repeatedFailures")}>
+      {failures.map(({ command, fullCommand, times, first }) => (
+        <li key={first} className="sst-notice">
+          <RepeatedFailureText
+            command={command}
+            fullCommand={fullCommand}
+            times={times}
+          />
+          <button
+            type="button"
+            className="sst-notice-go"
+            aria-label={t("sessionStats.goToRowOf", { command })}
+            onClick={() => onGo(first)}
+          >
+            {t("sessionStats.goToRow")}
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+const COMMAND_SLOT = "\u0000";
+
+function RepeatedFailureText({
+  command,
+  fullCommand,
+  times,
+}: {
+  command: string;
+  fullCommand: string;
+  times: number;
+}) {
+  const { t } = useTranslation();
+  const [before, after] = t("sessionStats.repeatedFailure", {
+    command: COMMAND_SLOT,
+    times,
+  }).split(COMMAND_SLOT);
+  return (
+    <span className="sst-notice-text">
+      {before}
+      <code className="sst-notice-command" title={fullCommand}>
+        {command}
+      </code>
+      {after}
+    </span>
   );
 }
 

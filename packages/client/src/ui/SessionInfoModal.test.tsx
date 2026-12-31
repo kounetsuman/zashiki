@@ -13,6 +13,7 @@ import type { SessionEvent } from "@zashiki/shared";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { fmtClock } from "../session/session-stats.js";
 import { SessionInfoModal } from "./SessionInfoModal.js";
 import { SESSION_INFO_TABS, type SessionInfoTab } from "./useSessionInfoTab.js";
 import type { EventsLoader } from "./useSessionStats.js";
@@ -648,6 +649,170 @@ describe("SessionInfoModal stats and timeline", () => {
     expect(stepTexts(row)).toEqual(["src/app.ts", "Keep the routes."]);
   });
 
+  const failedRun = (text: string, at: number): SessionEvent => ({
+    at,
+    kind: "command",
+    tool: "Bash",
+    text,
+    target: text.split(" ")[0],
+    outcome: "failed",
+  });
+
+  const FAILING: SessionEvent[] = [
+    { at: 1_000, kind: "prompt", text: "fix acme-api" },
+    failedRun("pnpm test --filter acme", 2_000),
+    {
+      at: 2_500,
+      kind: "read",
+      tool: "Read",
+      text: "src/app.ts",
+      target: "src/app.ts",
+      outcome: "ok",
+    },
+    failedRun("pnpm test --filter acme", 3_000),
+    failedRun("pnpm test --filter acme", 4_000),
+    failedRun("cat log > out && tail <out", 5_000),
+    failedRun("cat log > out && tail <out", 6_000),
+    failedRun("cat log > out && tail <out", 7_000),
+    failedRun("cat log > out && tail <out", 8_000),
+  ];
+
+  const notices = () =>
+    screen.queryByRole("list", { name: "続けて失敗しているコマンド" });
+
+  const noticeTexts = () =>
+    [...(notices()?.querySelectorAll(".sst-notice-text") ?? [])].map(
+      (el) => el.textContent,
+    );
+
+  it("says under the filter chips which command failed several times in a row, newest first", () => {
+    render(<Harness events={FAILING} initialTab="timeline" />);
+    expect(screen.getByRole("toolbar").nextElementSibling).toBe(notices());
+    expect(noticeTexts()).toEqual([
+      "cat log > out && tail <outが4回続けて失敗しました",
+      "pnpm test --filter acmeが3回続けて失敗しました",
+    ]);
+    const command = notices()?.querySelector(".sst-notice-command");
+    expect(command?.textContent).toBe("cat log > out && tail <out");
+  });
+
+  it.each([
+    "sort <in >out",
+    "grep '<i>' x",
+    'grep "<Trans" src >hits',
+    "echo </cmd> done",
+    "echo {{times}}",
+  ])("shows the command %s as it was run", (text) => {
+    render(
+      <Harness
+        events={[1_000, 2_000, 3_000].map((at) => failedRun(text, at))}
+        initialTab="timeline"
+      />,
+    );
+    expect(noticeTexts()).toEqual([`${text}が3回続けて失敗しました`]);
+    expect(notices()?.querySelector(".sst-notice-command")?.textContent).toBe(
+      text,
+    );
+  });
+
+  it("shows the whole text of a cut command when the pointer rests on it", () => {
+    const cut = (at: number) => ({
+      ...failedRun("for f in *.log; do …", at),
+      fullText: "for f in *.log; do\n  tail $f\ndone",
+    });
+    render(
+      <Harness
+        events={[cut(1_000), cut(2_000), cut(3_000)]}
+        initialTab="timeline"
+      />,
+    );
+    const command = notices()?.querySelector(".sst-notice-command");
+    expect(command?.textContent).toBe("for f in *.log; do …");
+    expect(command?.getAttribute("title")).toBe(
+      "for f in *.log; do\n  tail $f\ndone",
+    );
+  });
+
+  it("names each button to go to a row by its command", () => {
+    render(<Harness events={FAILING} initialTab="timeline" />);
+    expect(
+      within(notices() as HTMLElement)
+        .getAllByRole("button")
+        .map((button) => [
+          button.textContent,
+          button.getAttribute("aria-label"),
+        ]),
+    ).toEqual([
+      ["その行へ", "その行へ: cat log > out && tail <out"],
+      ["その行へ", "その行へ: pnpm test --filter acme"],
+    ]);
+  });
+
+  it("keeps the notices whatever the Timeline is narrowed to", () => {
+    render(<Harness events={FAILING} initialTab="timeline" />);
+    fireEvent.click(screen.getByRole("button", { name: /^考え/ }));
+    expect(noticeTexts()).toHaveLength(2);
+  });
+
+  it("shows no notice when no command failed three times in a row", () => {
+    renderModal();
+    fireEvent.click(mainTab(/タイムライン/));
+    expect(notices()).toBeNull();
+  });
+
+  it("goes to the first row of a run of failures, showing every row", () => {
+    const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+    render(<Harness events={FAILING} />);
+    const files = screen.getByRole("region", { name: "ファイル" });
+    fireEvent.click(
+      within(files).getByRole("button", { name: /^src\/app\.ts/ }),
+    );
+    expect(timelineTexts()).toEqual(["src/app.ts"]);
+
+    const notice = within(notices() as HTMLElement)
+      .getByText("pnpm test --filter acme")
+      .closest("li") as HTMLElement;
+    fireEvent.click(
+      within(notice).getByRole("button", {
+        name: "その行へ: pnpm test --filter acme",
+      }),
+    );
+    expect(
+      screen
+        .getByRole("button", { name: /^すべて/ })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(
+      screen.queryByRole("button", { name: "絞り込みを外す: src/app.ts" }),
+    ).toBeNull();
+    expect(timelineTexts()).toHaveLength(FAILING.length);
+    expect(scrolled).toHaveBeenCalledTimes(1);
+    const target = scrolled.mock.contexts[0] as HTMLElement;
+    expect(target.querySelector(".sst-time")?.textContent).toBe(
+      fmtClock(2_000),
+    );
+    expect(target.querySelector(".sst-text")?.textContent).toBe(
+      "pnpm test --filter acme",
+    );
+    scrolled.mockRestore();
+  });
+
+  it("counts only the session's own commands, not an open subagent's steps", async () => {
+    const steps = [5_100, 5_200, 5_300].map((at) =>
+      failedRun("pnpm build", at),
+    );
+    render(
+      <Harness
+        events={SUBAGENTS}
+        initialTab="timeline"
+        loadSteps={async () => steps}
+      />,
+    );
+    fireEvent.click(subagentRow("Explore acme-api"));
+    await screen.findByRole("list", { name: "Explore acme-apiの手順" });
+    expect(notices()).toBeNull();
+  });
+
   it("shows an empty state without events and a loading state before the first answer", () => {
     renderModal([]);
     expect(
@@ -720,6 +885,28 @@ describe("SessionStats stylesheet", () => {
 
   it("lines a thinking row up with the columns of the other rows", () => {
     expect(rule(".sst-thinking")).toContain("grid-template-columns: subgrid;");
+  });
+
+  it("colours a repeated failure notice from the attention palette", () => {
+    expect(rule(".sst-notice")).toContain(
+      "background: var(--status-attention-bg);",
+    );
+    expect(rule(".sst-notice")).toContain(
+      "border: 1px solid var(--status-attention-border);",
+    );
+    expect(rule(".sst-notice")).toContain("color: var(--status-attention);");
+  });
+
+  it("cuts a long command in a repeated failure notice short, never how many times it failed", () => {
+    expect(rule(".sst-notice-text")).not.toContain("text-overflow");
+    expect(rule(".sst-notice-text")).not.toContain("white-space: nowrap;");
+    const command = rule(".sst-notice-command");
+    expect(command).toContain("display: inline-block;");
+    expect(command).toContain("max-width:");
+    expect(command).toContain("overflow: hidden;");
+    expect(command).toContain("text-overflow: ellipsis;");
+    expect(command).toContain("white-space: nowrap;");
+    expect(command).toContain("vertical-align: bottom;");
   });
 
   it("styles a failed or interrupted row by its outcome without the steps opened under it", () => {
