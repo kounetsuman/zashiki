@@ -765,7 +765,7 @@
     "stepsOf": "Steps of {{text}}",
     "stepsFailed": "Could not load this subagent's steps",
     "repeatedFailures": "Commands that keep failing",
-    "repeatedFailure": "<cmd>{{command}}</cmd> failed {{times}} times in a row",
+    "repeatedFailure": "{{command}} failed {{times}} times in a row",
     "goToRow": "Go to row",
     "compacted": "context compacted · {{pre}} → {{post}} tokens",
     "compactedFrom": "context compacted · from {{pre}} tokens",

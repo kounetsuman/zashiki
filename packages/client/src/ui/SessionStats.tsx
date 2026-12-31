@@ -1,6 +1,6 @@
 import type { SessionEvent } from "@zashiki/shared";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
 
 import {
   filterCounts,
@@ -414,15 +414,7 @@ function RepeatedFailureNotices({
     <ul className="sst-notices" aria-label={t("sessionStats.repeatedFailures")}>
       {failures.map(({ command, times, first }) => (
         <li key={first} className="sst-notice">
-          <span className="sst-notice-text">
-            <Trans
-              i18nKey="sessionStats.repeatedFailure"
-              values={{ command, times }}
-              components={{
-                cmd: <code className="sst-notice-command" title={command} />,
-              }}
-            />
-          </span>
+          <RepeatedFailureText command={command} times={times} />
           <button
             type="button"
             className="sst-notice-go"
@@ -433,6 +425,31 @@ function RepeatedFailureNotices({
         </li>
       ))}
     </ul>
+  );
+}
+
+const COMMAND_SLOT = "\u0000";
+
+function RepeatedFailureText({
+  command,
+  times,
+}: {
+  command: string;
+  times: number;
+}) {
+  const { t } = useTranslation();
+  const [before, after] = t("sessionStats.repeatedFailure", {
+    command: COMMAND_SLOT,
+    times,
+  }).split(COMMAND_SLOT);
+  return (
+    <span className="sst-notice-text">
+      {before}
+      <code className="sst-notice-command" title={command}>
+        {command}
+      </code>
+      {after}
+    </span>
   );
 }
 

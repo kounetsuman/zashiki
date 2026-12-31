@@ -765,7 +765,7 @@
     "stepsOf": "{{text}}の手順",
     "stepsFailed": "このサブエージェントの手順を読み込めませんでした",
     "repeatedFailures": "続けて失敗しているコマンド",
-    "repeatedFailure": "<cmd>{{command}}</cmd>が{{times}}回続けて失敗しました",
+    "repeatedFailure": "{{command}}が{{times}}回続けて失敗しました",
     "goToRow": "その行へ",
     "compacted": "コンテキスト圧縮 · {{pre}} → {{post}} トークン",
     "compactedFrom": "コンテキスト圧縮 · {{pre}} トークンから",

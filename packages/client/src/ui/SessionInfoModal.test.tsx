@@ -696,6 +696,25 @@ describe("SessionInfoModal stats and timeline", () => {
     expect(command?.textContent).toBe("cat log > out && tail <out");
   });
 
+  it.each([
+    "sort <in >out",
+    "grep '<i>' x",
+    'grep "<Trans" src >hits',
+    "echo </cmd> done",
+    "echo {{times}}",
+  ])("shows the command %s as it was run", (text) => {
+    render(
+      <Harness
+        events={[1_000, 2_000, 3_000].map((at) => failedRun(text, at))}
+        initialTab="timeline"
+      />,
+    );
+    expect(noticeTexts()).toEqual([`${text}が3回続けて失敗しました`]);
+    expect(notices()?.querySelector(".sst-notice-command")?.textContent).toBe(
+      text,
+    );
+  });
+
   it("keeps the notices whatever the Timeline is narrowed to", () => {
     render(<Harness events={FAILING} initialTab="timeline" />);
     fireEvent.click(screen.getByRole("button", { name: /^考え/ }));
