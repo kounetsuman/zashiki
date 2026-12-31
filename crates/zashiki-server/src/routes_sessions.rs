@@ -446,6 +446,45 @@ pub(crate) async fn cockpit_terminal_stats(
     Json(SessionStatsResponse { events }).into_response()
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SubagentStatsQuery {
+    id: String,
+    agent_id: String,
+}
+
+/// An agent id as Claude Code names subagent transcripts with it, and nothing that could step out of
+/// the subagents directory.
+fn is_agent_id(id: &str) -> bool {
+    !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// `GET /api/cockpit-terminals/subagent-stats?id=&agentId=`. What one subagent of the Claude Session
+/// running in a Cockpit Terminal did, read from its own transcript as it is written, oldest first
+/// (empty when there is no such transcript).
+pub(crate) async fn cockpit_terminal_subagent_stats(
+    State(state): State<AppState>,
+    Query(query): Query<SubagentStatsQuery>,
+) -> Response {
+    let Some(control) = state.control.as_ref() else {
+        return json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "session services not available",
+        );
+    };
+    if !is_agent_id(&query.agent_id) {
+        return json_error(StatusCode::BAD_REQUEST, "invalid agent id");
+    }
+    if control.sessions.get(&query.id).await.is_none() {
+        return json_error(StatusCode::NOT_FOUND, "no such cockpit terminal");
+    }
+    let events = match control.hub.claude_session_of(&query.id) {
+        Some((cwd, sid)) => control.projects.subagent_events(&cwd, &sid, &query.agent_id).await,
+        None => Vec::new(),
+    };
+    Json(SessionStatsResponse { events }).into_response()
+}
+
 const HISTORY_PAGE_ITEMS: usize = 50;
 const HISTORY_MAX_PAGE_ITEMS: usize = 500;
 
@@ -1609,6 +1648,102 @@ mod sessions_persist_rest_tests {
         )
         .await;
         assert_eq!(s, StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    fn write_subagent_transcript(projects: &std::path::Path, rel: &str, content: &str) {
+        let path = projects
+            .join(crate::jsonl::claude_project_dir_name(LINKS_CWD))
+            .join(LINKS_SID)
+            .join("subagents")
+            .join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, content).unwrap();
+    }
+
+    async fn subagent_stats(snapshot: StateSnapshot, projects: &std::path::Path, query: &str) -> (StatusCode, String) {
+        let dir = tempfile::tempdir().unwrap();
+        let sessions = sessions_running("sleep 5").await;
+        let answer = send(
+            links_app(dir.path(), sessions.clone(), snapshot, projects),
+            "GET",
+            &format!("/api/cockpit-terminals/subagent-stats?{query}"),
+            "",
+        )
+        .await;
+        sessions.shutdown_all().await;
+        answer
+    }
+
+    #[tokio::test]
+    async fn subagent_stats_list_the_agents_own_events_in_wire_shape() {
+        let projects = tempfile::tempdir().unwrap();
+        write_links_transcript(projects.path(), "");
+        write_subagent_transcript(
+            projects.path(),
+            "nested/agent-a_1-b.jsonl",
+            &format!(
+                r#"{{"type":"assistant","isSidechain":true,"timestamp":"2000-01-01T00:00:00Z","message":{{"content":[{{"type":"tool_use","id":"t","name":"Read","input":{{"file_path":"{LINKS_CWD}/src/a.rs"}}}}]}}}}"#
+            ),
+        );
+        let (s, b) = subagent_stats(
+            snapshot_with_claude("t1", Some(LINKS_SID)),
+            projects.path(),
+            "id=t1&agentId=a_1-b",
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&b).unwrap(),
+            serde_json::json!({"events": [{
+                "at": 946_684_800_000u64,
+                "kind": "read",
+                "text": "src/a.rs",
+                "tool": "Read",
+                "target": "src/a.rs",
+            }]})
+        );
+    }
+
+    #[tokio::test]
+    async fn subagent_stats_of_an_agent_without_a_transcript_are_empty() {
+        let projects = tempfile::tempdir().unwrap();
+        write_links_transcript(projects.path(), "");
+        for snapshot in [snapshot_with_claude("t1", Some(LINKS_SID)), snapshot_with_claude("t1", None)] {
+            let (s, b) = subagent_stats(snapshot, projects.path(), "id=t1&agentId=missing").await;
+            assert_eq!(s, StatusCode::OK);
+            assert_eq!(b, r#"{"events":[]}"#);
+        }
+    }
+
+    #[tokio::test]
+    async fn subagent_stats_take_only_letters_digits_hyphens_and_underscores_as_an_agent_id() {
+        let projects = tempfile::tempdir().unwrap();
+        write_links_transcript(projects.path(), "");
+        for agent_id in ["", "..%2Fx", "a%2Fb", "a.b", "a%20b", "%C3%A9"] {
+            let (s, _b) = subagent_stats(
+                snapshot_with_claude("t1", Some(LINKS_SID)),
+                projects.path(),
+                &format!("id=t1&agentId={agent_id}"),
+            )
+            .await;
+            assert_eq!(s, StatusCode::BAD_REQUEST, "{agent_id}");
+        }
+        let (s, _b) = subagent_stats(snapshot_with_claude("t1", Some(LINKS_SID)), projects.path(), "id=t1").await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn subagent_stats_of_an_unknown_terminal_are_404() {
+        let dir = tempfile::tempdir().unwrap();
+        let sessions = Arc::new(SessionRegistry::new());
+        let (s, _b) = send(
+            app(dir.path(), sessions),
+            "GET",
+            "/api/cockpit-terminals/subagent-stats?id=missing&agentId=a1",
+            "",
+        )
+        .await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
     }
 
     fn history_transcript(prompts: usize) -> String {
