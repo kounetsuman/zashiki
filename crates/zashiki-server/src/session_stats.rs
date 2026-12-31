@@ -95,7 +95,12 @@ fn transcript_events(jsonl: &str, cwd: &str, skipped_flags: &[&str]) -> Transcri
         .into_iter()
         .filter(|(_, index)| {
             let event = &events[*index];
-            event.kind == SessionEventKind::Subagent && event.outcome.is_none()
+            event.kind == SessionEventKind::Subagent
+                && event.agent_id.is_none()
+                && !matches!(
+                    event.outcome,
+                    Some(SessionEventOutcome::Ok | SessionEventOutcome::Denied)
+                )
         })
         .map(|(id, index)| (index, id))
         .collect();
@@ -1174,18 +1179,43 @@ mod tests {
     }
 
     #[test]
-    fn subagent_calls_with_a_result_are_not_listed_even_without_an_agent_id() {
+    fn finished_or_denied_subagent_calls_are_not_listed_even_without_an_agent_id() {
+        let mut rejected = tool_result("t2", json!(USER_REJECTED_RESULT), true);
+        rejected["toolUseResult"] = json!(USER_REJECTED_RESULT);
         let parsed = session_events(
             &jsonl(&[
                 subagent_call("t1"),
                 agent_result("t1", json!("")),
                 subagent_call("t2"),
-                tool_result("t2", json!(USER_REJECTED_RESULT), true),
+                rejected,
                 subagent_call("t3"),
             ]),
             CWD,
         );
         assert_eq!(parsed.unlinked_subagents, vec![(2, "t3".to_string())]);
+    }
+
+    #[test]
+    fn interrupted_or_failed_subagent_calls_are_listed_so_their_steps_can_be_opened() {
+        let mut interrupted = tool_result(
+            "t1",
+            json!("[Request interrupted by user for tool use]"),
+            true,
+        );
+        interrupted["toolUseResult"] = json!("[Request interrupted by user]");
+        let parsed = session_events(
+            &jsonl(&[
+                subagent_call("t1"),
+                interrupted,
+                subagent_call("t2"),
+                tool_result("t2", json!("acme-api agent crashed"), true),
+            ]),
+            CWD,
+        );
+        assert_eq!(
+            parsed.unlinked_subagents,
+            vec![(0, "t1".to_string()), (1, "t2".to_string())]
+        );
     }
 
     #[test]
