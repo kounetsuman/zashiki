@@ -1229,6 +1229,27 @@ pub struct SessionStatsResponse {
     pub events: Vec<SessionEvent>,
 }
 
+/// One Timeline event that matched a search, with its position among the Timeline's events.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SessionSearchHit {
+    pub position: usize,
+    pub event: SessionEvent,
+}
+
+/// The hits in one Cockpit Terminal's current Claude Session, newest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionSearchTerminal {
+    pub cockpit_terminal_id: String,
+    pub hits: Vec<SessionSearchHit>,
+}
+
+/// Response for `GET /api/cockpit-terminals/search?q=`: the newest conversation first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SessionSearchResponse {
+    pub terminals: Vec<SessionSearchTerminal>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ConversationItemKind {

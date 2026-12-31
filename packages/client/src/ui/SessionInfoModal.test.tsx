@@ -14,7 +14,10 @@ import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { fmtClock } from "../session/session-stats.js";
-import { SessionInfoModal } from "./SessionInfoModal.js";
+import {
+  SessionInfoModal,
+  type TimelineRowRequest,
+} from "./SessionInfoModal.js";
 import { SESSION_INFO_TABS, type SessionInfoTab } from "./useSessionInfoTab.js";
 import type { EventsLoader } from "./useSessionStats.js";
 
@@ -72,6 +75,8 @@ function Harness({
   onCopy = () => undefined,
   onClose = () => undefined,
   loadSteps,
+  timelineRowRequest,
+  onWentToTimelineRow,
 }: {
   id?: string;
   events?: SessionEvent[] | null;
@@ -79,6 +84,8 @@ function Harness({
   onCopy?: (text: string) => void;
   onClose?: () => void;
   loadSteps?: EventsLoader;
+  timelineRowRequest?: TimelineRowRequest | null;
+  onWentToTimelineRow?: () => void;
 }) {
   const [tab, setTab] = useState<SessionInfoTab>(initialTab);
   return (
@@ -104,6 +111,8 @@ function Harness({
       statsEvents={events}
       onCopyStatsRow={onCopy}
       loadSubagentSteps={loadSteps}
+      timelineRowRequest={timelineRowRequest}
+      onWentToTimelineRow={onWentToTimelineRow}
     />
   );
 }
@@ -794,6 +803,99 @@ describe("SessionInfoModal stats and timeline", () => {
     expect(target.querySelector(".sst-text")?.textContent).toBe(
       "pnpm test --filter acme",
     );
+    scrolled.mockRestore();
+  });
+
+  it("goes to the row a request names once, showing every row", () => {
+    const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+    const onWent = vi.fn();
+    const { rerender } = render(
+      <Harness
+        events={FAILING}
+        initialTab="timeline"
+        onWentToTimelineRow={onWent}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^コマンド/ }));
+    expect(timelineTexts()).not.toHaveLength(FAILING.length);
+    expect(scrolled).not.toHaveBeenCalled();
+
+    const request = { position: 2, at: 2_500, kind: "read" as const };
+    rerender(
+      <Harness
+        events={FAILING}
+        initialTab="timeline"
+        timelineRowRequest={request}
+        onWentToTimelineRow={onWent}
+      />,
+    );
+    expect(
+      screen
+        .getByRole("button", { name: /^すべて/ })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(timelineTexts()).toHaveLength(FAILING.length);
+    expect(onWent).toHaveBeenCalledTimes(1);
+    expect(scrolled).toHaveBeenCalledTimes(1);
+    const target = scrolled.mock.contexts[0] as HTMLElement;
+    expect(target.querySelector(".sst-text")?.textContent).toBe("src/app.ts");
+
+    rerender(
+      <Harness
+        events={FAILING}
+        initialTab="timeline"
+        timelineRowRequest={null}
+        onWentToTimelineRow={onWent}
+      />,
+    );
+    expect(scrolled).toHaveBeenCalledTimes(1);
+    scrolled.mockRestore();
+  });
+
+  it("does not scroll when the event in the request's position is another one now", () => {
+    const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+    const onWent = vi.fn();
+    render(
+      <Harness
+        events={FAILING}
+        initialTab="timeline"
+        timelineRowRequest={{ position: 2, at: 9_000, kind: "read" }}
+        onWentToTimelineRow={onWent}
+      />,
+    );
+    expect(timelineTexts()).toHaveLength(FAILING.length);
+    expect(onWent).toHaveBeenCalledTimes(1);
+    expect(scrolled).not.toHaveBeenCalled();
+    scrolled.mockRestore();
+  });
+
+  it("waits for newer events when the request's row is not loaded yet", () => {
+    const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+    const onWent = vi.fn();
+    const request = { position: 2, at: 2_500, kind: "read" as const };
+    const { rerender } = render(
+      <Harness
+        events={FAILING.slice(0, 2)}
+        initialTab="timeline"
+        timelineRowRequest={request}
+        onWentToTimelineRow={onWent}
+      />,
+    );
+    expect(onWent).not.toHaveBeenCalled();
+    expect(scrolled).not.toHaveBeenCalled();
+
+    rerender(
+      <Harness
+        events={FAILING}
+        initialTab="timeline"
+        timelineRowRequest={request}
+        onWentToTimelineRow={onWent}
+      />,
+    );
+    expect(onWent).toHaveBeenCalledTimes(1);
+    expect(scrolled).toHaveBeenCalledTimes(1);
+    const target = scrolled.mock.contexts[0] as HTMLElement;
+    expect(target.querySelector(".sst-text")?.textContent).toBe("src/app.ts");
     scrolled.mockRestore();
   });
 

@@ -11,11 +11,13 @@ import {
   type SessionEvent,
   type SessionImage,
   type SessionLink,
+  type SessionSearchTerminal,
   type SessionTask,
   sessionCommitsResponseSchema,
   sessionImagesResponseSchema,
   sessionLinksResponseSchema,
   sessionPastedTextsResponseSchema,
+  sessionSearchResponseSchema,
   sessionStatsResponseSchema,
   sessionTasksResponseSchema,
 } from "@zashiki/shared";
@@ -98,6 +100,9 @@ export interface CockpitTerminalsApi {
     page: { before?: number; limit?: number },
     signal?: AbortSignal,
   ): Promise<CockpitTerminalHistoryResponse>;
+  /** The Timeline events of every open Cockpit Terminal's Claude Session that hold `query`, by
+   * terminal, the newest conversation first. */
+  search(query: string, signal?: AbortSignal): Promise<SessionSearchTerminal[]>;
   /** The image URL for a link's `faviconOrigin`. */
   faviconUrl(origin: string): string;
   /** Every Cockpit Terminal's background tasks, running or not. */
@@ -218,6 +223,13 @@ export function createCockpitTerminalsApi(
       return cockpitTerminalHistoryResponseSchema.parse(
         await getJson(`/api/cockpit-terminals/history?${query}`, signal),
       );
+    },
+    async search(query, signal) {
+      const params = new URLSearchParams({ q: query });
+      const body = sessionSearchResponseSchema.parse(
+        await getJson(`/api/cockpit-terminals/search?${params}`, signal),
+      );
+      return body.terminals;
     },
     faviconUrl(origin) {
       return sessionLinkFaviconUrl(base, origin, token);

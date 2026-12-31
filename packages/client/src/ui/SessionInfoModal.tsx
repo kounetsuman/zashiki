@@ -6,7 +6,7 @@ import type {
   SessionImage,
   SessionLink,
 } from "@zashiki/shared";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { RowFilter, TimelineFilter } from "../session/session-stats.js";
@@ -16,7 +16,11 @@ import { SessionImagesSection } from "./SessionImagesSection.js";
 import { SESSION_INFO_ICONS } from "./SessionInfoToolbar.js";
 import { SessionLinksSection } from "./SessionLinksSection.js";
 import { SessionPastedTextsSection } from "./SessionPastedTextsSection.js";
-import { SessionStatsSummary, SessionStatsTimeline } from "./SessionStats.js";
+import {
+  SessionStatsSummary,
+  SessionStatsTimeline,
+  type TimelineRowRequest,
+} from "./SessionStats.js";
 import type { SessionInfoTab } from "./useSessionInfoTab.js";
 import type { EventsLoader } from "./useSessionStats.js";
 
@@ -56,7 +60,12 @@ export interface SessionInfoModalProps {
   onCopyStatsRow(text: string): void;
   /** Fetches a subagent's own steps by its agent id, for opening its Timeline row. */
   loadSubagentSteps?: EventsLoader;
+  /** A Timeline row to show every row and scroll to; a new request each time. */
+  timelineRowRequest?: TimelineRowRequest | null;
+  onWentToTimelineRow?(): void;
 }
+
+export type { TimelineRowRequest };
 
 /**
  * What the active Claude Session has gathered, one tab each: its links, images, pasted texts,
@@ -78,6 +87,21 @@ function SessionInfoView({
   const { t } = useTranslation();
   const [filter, setFilter] = useState<TimelineFilter>("all");
   const [row, setRow] = useState<RowFilter | null>(null);
+  const [takenRequest, setTakenRequest] = useState<TimelineRowRequest | null>(
+    null,
+  );
+  const { timelineRowRequest = null } = sections;
+  if (timelineRowRequest !== null && timelineRowRequest !== takenRequest) {
+    setTakenRequest(timelineRowRequest);
+    setFilter("all");
+    setRow(null);
+  }
+
+  const tabsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (takenRequest !== null)
+      tabsRef.current?.closest<HTMLElement>('[role="dialog"]')?.focus();
+  }, [takenRequest]);
 
   const showRow = (picked: RowFilter) => {
     setRow(picked);
@@ -98,6 +122,7 @@ function SessionInfoView({
       }
     >
       <div
+        ref={tabsRef}
         className="sim-tabs"
         role="tablist"
         aria-label={t("sessionInfo.tabs")}
@@ -228,6 +253,8 @@ function TabBody({
           onClearRow={onClearRow}
           onCopy={s.onCopyStatsRow}
           loadSteps={s.loadSubagentSteps}
+          goToRow={s.timelineRowRequest ?? null}
+          onWentToRow={s.onWentToTimelineRow}
         />
       );
   }

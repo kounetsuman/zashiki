@@ -109,6 +109,23 @@ describe("the repeated failure notice in the Help", () => {
   }
 });
 
+describe("the Timeline search in the Help", () => {
+  for (const [locale, strings] of [
+    ["ja", ja],
+    ["en", en],
+  ] as const) {
+    it(`gives its shortcut under keybindings and says what shows when nothing matches (${locale})`, () => {
+      const topic = (id: string) =>
+        getHelpTopics(locale).find((t) => t.id === id)?.body ?? "";
+      expect(topic("keybindings")).toContain("`Cmd+K`");
+      expect(topic("session")).toContain("`Cmd+K`");
+      expect(topic("session")).toContain(
+        `**${strings.sessionSearch.noMatches}**`,
+      );
+    });
+  }
+});
+
 describe("clips in the Help", () => {
   it("names only clips that exist, and the same clips in every locale", () => {
     const names = (locale: string) =>

@@ -283,6 +283,12 @@
     "noResults": "一致するファイルがありません",
     "truncated": "一部のみ表示中 — 検索語を絞り込んでください"
   },
+  "sessionSearch": {
+    "ariaLabel": "タイムラインを検索",
+    "placeholder": "開いているセッションのタイムラインを検索",
+    "noMatches": "一致なし",
+    "failed": "検索できませんでした"
+  },
   "openFile": {
     "dialogTitle": "Zashikiで開くファイルの選択"
   },

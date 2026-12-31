@@ -30,6 +30,7 @@ import {
   sessionImagesResponseSchema,
   sessionLinksResponseSchema,
   sessionPastedTextsResponseSchema,
+  sessionSearchResponseSchema,
   sessionStatsResponseSchema,
   sessionTasksResponseSchema,
   sessionUsageSchema,
@@ -1293,6 +1294,33 @@ describe("cockpit terminal REST responses", () => {
     expect(parsed.events[0]?.kind).toBe("tool");
     expect(parsed.events[0]?.outcome).toBeUndefined();
     expect(parsed.events[0]?.deniedBy).toBeUndefined();
+  });
+});
+
+describe("sessionSearchResponseSchema", () => {
+  it("parses the server's wire shape", () => {
+    const body = {
+      terminals: [
+        {
+          cockpitTerminalId: "t1",
+          hits: [
+            {
+              position: 4,
+              event: {
+                at: 2,
+                kind: "command",
+                text: "make deploy",
+                tool: "Bash",
+                target: "make",
+                outcome: "ok",
+              },
+            },
+            { position: 0, event: { at: 1, kind: "prompt", text: "deploy" } },
+          ],
+        },
+      ],
+    };
+    expect(sessionSearchResponseSchema.parse(body)).toEqual(body);
   });
 });
 

@@ -73,6 +73,16 @@ export interface SessionStatsTimelineProps {
   onCopy(text: string): void;
   /** Fetches a subagent's own steps by its agent id; without it no subagent row opens. */
   loadSteps?: EventsLoader;
+  /**
+   * A row to scroll to once the events are shown, only while the event in its position is still that
+   * one; `onWentToRow` says it was taken.
+   */
+  goToRow?: TimelineRowRequest | null;
+  onWentToRow?(): void;
+}
+
+export interface TimelineRowRequest extends Pick<SessionEvent, "at" | "kind"> {
+  position: number;
 }
 
 /** The current Claude Session's activity in time order, narrowed by a filter or a Summary row. */
@@ -316,14 +326,10 @@ function Timeline({
   onClearRow,
   onCopy,
   loadSteps,
-}: {
+  goToRow = null,
+  onWentToRow,
+}: Omit<SessionStatsTimelineProps, "events"> & {
   events: readonly SessionEvent[];
-  filter: TimelineFilter;
-  row: RowFilter | null;
-  onFilter(filter: TimelineFilter): void;
-  onClearRow(): void;
-  onCopy(text: string): void;
-  loadSteps?: EventsLoader;
 }) {
   const { t } = useTranslation();
   const counts = useMemo(() => filterCounts(events), [events]);
@@ -336,6 +342,14 @@ function Timeline({
   const failures = useMemo(() => repeatedFailures(events), [events]);
   const listRef = useRef<HTMLOListElement>(null);
   const [goTo, setGoTo] = useState<number | null>(null);
+  useEffect(() => {
+    if (goToRow === null) return;
+    const event = events[goToRow.position];
+    if (event === undefined) return;
+    if (event.at === goToRow.at && event.kind === goToRow.kind)
+      setGoTo(goToRow.position);
+    onWentToRow?.();
+  }, [goToRow, events, onWentToRow]);
   useEffect(() => {
     if (goTo === null) return;
     const index = shown.findIndex(({ position }) => position === goTo);

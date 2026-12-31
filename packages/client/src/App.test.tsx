@@ -21,6 +21,7 @@ import {
 } from "@zashiki/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App.js";
+import type { CockpitTerminalsApi } from "./api/cockpit-terminals.js";
 import type { CrashApi } from "./api/crash.js";
 import type { FilesApi } from "./api/files.js";
 import type { FilesListApi } from "./api/files-list.js";
@@ -2576,5 +2577,164 @@ describe("App pinned viewer tab across a rename", () => {
       screen.getByRole("tab", { name: /main\.ts/ }),
     );
     expect(renamed.closest(".tab-strip-pinned")).not.toBeNull();
+  });
+});
+
+describe("App Timeline search", () => {
+  const EVENTS = [
+    { at: 1_000, kind: "prompt" as const, text: "check acme-api" },
+    {
+      at: 2_000,
+      kind: "command" as const,
+      text: "make deploy",
+      target: "make",
+      outcome: "ok" as const,
+    },
+    { at: 3_000, kind: "read" as const, text: "src/a.ts", target: "src/a.ts" },
+  ];
+
+  function fakeCockpitTerminalsApi(): CockpitTerminalsApi {
+    return {
+      lastActivity: async () => ({ terminals: [] }),
+      tail: async () => [],
+      links: async () => [],
+      images: async () => [],
+      imageUrl: (_id, key) => key,
+      image: async () => new Blob(),
+      pastedTexts: async () => [],
+      pastedText: async () => "",
+      tasks: async () => [],
+      commits: async () => ({ commits: [] }),
+      commitPatch: async () => "",
+      stats: async (id) => (id === "@2" ? EVENTS : []),
+      subagentStats: async () => [],
+      search: vi.fn(async () => [
+        {
+          cockpitTerminalId: "@2",
+          hits: [{ position: 1, event: EVENTS[1] as (typeof EVENTS)[number] }],
+        },
+      ]),
+      history: async () => ({ items: [], nextBefore: null }),
+      faviconUrl: (origin) => origin,
+      backgroundTasks: async () => [],
+    };
+  }
+
+  function renderApp(api: CockpitTerminalsApi) {
+    const control = createFakeAppControl();
+    const { session } = fakeAppSession();
+    render(
+      <App
+        control={control}
+        session={session}
+        gitApi={fakeGitApi}
+        fsApi={fakeFsApi}
+        filesApi={fakeFilesApi}
+        filesListApi={fakeFilesListApi}
+        reposApi={fakeReposApi}
+        cockpitTerminalsApi={api}
+      />,
+    );
+    act(() =>
+      control.emit({
+        t: "state.sync",
+        cockpitTerminals,
+        orgs: ["kilo"],
+        orgColors: {},
+        orgAliases: {},
+      }),
+    );
+  }
+
+  async function searchFor(query: string) {
+    act(() =>
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "k", metaKey: true }),
+      ),
+    );
+    const input = screen.getByRole("textbox", { name: "タイムラインを検索" });
+    fireEvent.change(input, { target: { value: query } });
+    const tango = await waitFor(() =>
+      screen.getByRole("region", { name: "tango" }),
+    );
+    return { input, tango };
+  }
+
+  async function openFirstHit(query: string) {
+    const { input } = await searchFor(query);
+    await act(async () => fireEvent.keyDown(input, { key: "Enter" }));
+    return waitFor(() =>
+      screen.getByRole("dialog", { name: /セッションの情報/ }),
+    );
+  }
+
+  it("Cmd+K finds a row in another session, and Enter opens that session's Timeline at it", async () => {
+    const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+    renderApp(fakeCockpitTerminalsApi());
+    const { input, tango } = await searchFor("deploy");
+    expect(within(tango).getByRole("button").textContent).toContain(
+      "make deploy",
+    );
+    scrolled.mockClear();
+    await act(async () => fireEvent.keyDown(input, { key: "Enter" }));
+
+    expect(
+      screen.queryByRole("dialog", { name: "タイムラインを検索" }),
+    ).toBeNull();
+    const info = await waitFor(() =>
+      screen.getByRole("dialog", { name: /セッションの情報/ }),
+    );
+    expect(within(info).getByText("tango")).toBeTruthy();
+    expect(
+      within(info)
+        .getByRole("tab", { name: /タイムライン/ })
+        .getAttribute("aria-selected"),
+    ).toBe("true");
+    await waitFor(() =>
+      expect(
+        scrolled.mock.contexts.some(
+          (row) =>
+            (row as HTMLElement).querySelector(".sst-text")?.textContent ===
+            "make deploy",
+        ),
+      ).toBe(true),
+    );
+    scrolled.mockRestore();
+  });
+
+  it("drops the row to go to once Session info leaves the Timeline before it loaded", async () => {
+    const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+    let load = (): void => undefined;
+    const loaded = new Promise<void>((resolve) => {
+      load = resolve;
+    });
+    renderApp({
+      ...fakeCockpitTerminalsApi(),
+      stats: async () => {
+        await loaded;
+        return EVENTS;
+      },
+    });
+    const info = await openFirstHit("deploy");
+    scrolled.mockClear();
+    fireEvent.click(within(info).getByRole("tab", { name: /リンク/ }));
+    await act(async () => load());
+    fireEvent.click(within(info).getByRole("tab", { name: /タイムライン/ }));
+    await waitFor(() =>
+      expect(within(info).getByText("make deploy")).toBeTruthy(),
+    );
+    expect(scrolled).not.toHaveBeenCalled();
+    scrolled.mockRestore();
+  });
+
+  it("moves focus into Session info when it opens a hit, also when Session info is already open", async () => {
+    renderApp(fakeCockpitTerminalsApi());
+    const info = await openFirstHit("deploy");
+    expect(info.contains(document.activeElement)).toBe(true);
+
+    await openFirstHit("deploy");
+    const again = screen.getByRole("dialog", { name: /セッションの情報/ });
+    expect(again).toBe(info);
+    expect(info.contains(document.activeElement)).toBe(true);
   });
 });

@@ -283,6 +283,12 @@
     "noResults": "No matching files",
     "truncated": "Showing partial results — narrow your search"
   },
+  "sessionSearch": {
+    "ariaLabel": "Search the Timelines",
+    "placeholder": "Search the Timelines of the open sessions",
+    "noMatches": "No matches",
+    "failed": "Could not search"
+  },
   "openFile": {
     "dialogTitle": "Select files to open in Zashiki"
   },

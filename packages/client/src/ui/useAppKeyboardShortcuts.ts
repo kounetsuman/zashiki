@@ -17,13 +17,15 @@ export interface AppKeyboardShortcuts {
   closeTabByKey(key: string): void;
   /** Cmd+P — open the quick-open file palette. */
   openQuickOpen(): void;
+  /** Cmd+K — open the search of the open sessions' Timelines. */
+  openSessionSearch(): void;
   /** Cmd+O — open the native file picker. */
   openFile(): void;
 }
 
 /**
  * Wires the global keyboard shortcuts. The view switches use Ctrl+Alt+<key> and the actions use
- * meta keys (Cmd+B/R/N/W, Cmd+P quick-open, Cmd+O native open), so they do not collide with each other
+ * meta keys (Cmd+B/R/N/W, Cmd+P quick-open, Cmd+K Timeline search, Cmd+O native open), so they do not collide with each other
  * or with the view-local Ctrl-N/X. Meta keys pass through to the browser even while the terminal is
  * focused, so the actions work there; the Ctrl+Alt switches pass through only while a text
  * input/terminal is not being typed in.
@@ -41,6 +43,7 @@ export function useAppKeyboardShortcuts({
   duplicateSession,
   closeTabByKey,
   openQuickOpen,
+  openSessionSearch,
   openFile,
 }: AppKeyboardShortcuts): void {
   useEffect(() => {
@@ -136,6 +139,18 @@ export function useAppKeyboardShortcuts({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [openQuickOpen]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.key !== "k" || !e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) {
+        return;
+      }
+      e.preventDefault();
+      openSessionSearch();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [openSessionSearch]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
