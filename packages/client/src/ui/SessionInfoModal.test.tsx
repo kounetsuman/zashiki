@@ -501,4 +501,8 @@ describe("SessionStats stylesheet", () => {
   it("lets an open thought be selected, though the app chrome is not", () => {
     expect(rule(".sst-full-text")).toContain("user-select: text;");
   });
+
+  it("lines a thinking row up with the columns of the other rows", () => {
+    expect(rule(".sst-thinking")).toContain("grid-template-columns: subgrid;");
+  });
 });

@@ -250,9 +250,8 @@
 .sst-thinking {
   display: grid;
   grid-column: 1 / 5;
-  grid-template-columns: auto 84px minmax(0, 1fr);
+  grid-template-columns: subgrid;
   align-items: baseline;
-  gap: 10px;
   min-width: 0;
   padding: 0;
   border: 0;
