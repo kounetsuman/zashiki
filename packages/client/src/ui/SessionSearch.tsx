@@ -1,3 +1,4 @@
+import type { SessionSearchHit } from "@zashiki/shared";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -17,8 +18,8 @@ export interface SessionSearchProps {
   api: Pick<CockpitTerminalsApi, "search">;
   /** The title the app shows for a Cockpit Terminal, or `undefined` for one it does not list. */
   titleOf(cockpitTerminalId: string): string | undefined;
-  /** Opens a terminal's Timeline at the event in that `position`. */
-  onOpen(cockpitTerminalId: string, position: number): void;
+  /** Opens a terminal's Timeline at the hit's event. */
+  onOpen(cockpitTerminalId: string, hit: SessionSearchHit): void;
   onClose(): void;
 }
 
@@ -97,8 +98,7 @@ export function SessionSearch({
 
   const commit = (index: number): void => {
     const row = rows[index];
-    if (answered && row !== undefined)
-      onOpen(row.cockpitTerminalId, row.hit.position);
+    if (answered && row !== undefined) onOpen(row.cockpitTerminalId, row.hit);
   };
 
   const onKeyDown = (e: React.KeyboardEvent): void => {

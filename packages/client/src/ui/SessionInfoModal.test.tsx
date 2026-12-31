@@ -820,7 +820,7 @@ describe("SessionInfoModal stats and timeline", () => {
     expect(timelineTexts()).not.toHaveLength(FAILING.length);
     expect(scrolled).not.toHaveBeenCalled();
 
-    const request = { position: 2 };
+    const request = { position: 2, at: 2_500, kind: "read" as const };
     rerender(
       <Harness
         events={FAILING}
@@ -849,6 +849,23 @@ describe("SessionInfoModal stats and timeline", () => {
       />,
     );
     expect(scrolled).toHaveBeenCalledTimes(1);
+    scrolled.mockRestore();
+  });
+
+  it("does not scroll when the event in the request's position is another one now", () => {
+    const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+    const onWent = vi.fn();
+    render(
+      <Harness
+        events={FAILING}
+        initialTab="timeline"
+        timelineRowRequest={{ position: 2, at: 9_000, kind: "read" }}
+        onWentToTimelineRow={onWent}
+      />,
+    );
+    expect(timelineTexts()).toHaveLength(FAILING.length);
+    expect(onWent).toHaveBeenCalledTimes(1);
+    expect(scrolled).not.toHaveBeenCalled();
     scrolled.mockRestore();
   });
 

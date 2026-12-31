@@ -16,7 +16,11 @@ import { SessionImagesSection } from "./SessionImagesSection.js";
 import { SESSION_INFO_ICONS } from "./SessionInfoToolbar.js";
 import { SessionLinksSection } from "./SessionLinksSection.js";
 import { SessionPastedTextsSection } from "./SessionPastedTextsSection.js";
-import { SessionStatsSummary, SessionStatsTimeline } from "./SessionStats.js";
+import {
+  SessionStatsSummary,
+  SessionStatsTimeline,
+  type TimelineRowRequest,
+} from "./SessionStats.js";
 import type { SessionInfoTab } from "./useSessionInfoTab.js";
 import type { EventsLoader } from "./useSessionStats.js";
 
@@ -61,9 +65,7 @@ export interface SessionInfoModalProps {
   onWentToTimelineRow?(): void;
 }
 
-export interface TimelineRowRequest {
-  position: number;
-}
+export type { TimelineRowRequest };
 
 /**
  * What the active Claude Session has gathered, one tab each: its links, images, pasted texts,
@@ -251,7 +253,7 @@ function TabBody({
           onClearRow={onClearRow}
           onCopy={s.onCopyStatsRow}
           loadSteps={s.loadSubagentSteps}
-          goToRow={s.timelineRowRequest?.position ?? null}
+          goToRow={s.timelineRowRequest ?? null}
           onWentToRow={s.onWentToTimelineRow}
         />
       );

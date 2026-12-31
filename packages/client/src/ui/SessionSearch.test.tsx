@@ -158,7 +158,7 @@ describe("SessionSearch", () => {
     fireEvent.keyDown(input, { key: "ArrowUp" });
     expect(selectedText()).toContain("acme-api/deploy.md");
     fireEvent.keyDown(input, { key: "Enter" });
-    expect(onOpen).toHaveBeenCalledWith("t1", 4);
+    expect(onOpen).toHaveBeenCalledWith("t1", TERMINALS[2]?.hits[0]);
   });
 
   it("keeps the selection when the titles are given again without a new answer", async () => {
@@ -180,7 +180,7 @@ describe("SessionSearch", () => {
     const { input, onOpen } = renderSearch();
     await type(input, "deploy");
     fireEvent.click(rows()[0] as HTMLElement);
-    expect(onOpen).toHaveBeenCalledWith("t2", 7);
+    expect(onOpen).toHaveBeenCalledWith("t2", TERMINALS[0]?.hits[0]);
   });
 
   it("opens nothing while the hits listed are for an earlier query", async () => {

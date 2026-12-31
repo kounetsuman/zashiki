@@ -21,6 +21,7 @@ import {
   type ServerMessage,
   type SessionCommit,
   type SessionImage,
+  type SessionSearchHit,
   type TerminalSize,
   type TextEncoding,
   type UpdateCheckResultMessage,
@@ -715,7 +716,10 @@ export function App({
     [cockpitTerminals, conversationTitles],
   );
   const openSearchHit = useCallback(
-    (cockpitTerminalId: string, position: number): void => {
+    (
+      cockpitTerminalId: string,
+      { position, event }: SessionSearchHit,
+    ): void => {
       setSessionSearchOpen(false);
       if (
         !cockpitTerminalsRef.current.some(
@@ -723,7 +727,12 @@ export function App({
         )
       )
         return;
-      setTimelineRowRequest({ cockpitTerminalId, position });
+      setTimelineRowRequest({
+        cockpitTerminalId,
+        position,
+        at: event.at,
+        kind: event.kind,
+      });
       store.selectCockpitTerminal(cockpitTerminalId);
     },
     [store],
