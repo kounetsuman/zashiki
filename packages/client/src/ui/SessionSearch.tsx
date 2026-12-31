@@ -81,9 +81,9 @@ export function SessionSearch({
     });
   }, [groups]);
 
-  const [selectionRows, setSelectionRows] = useState(rows);
-  if (selectionRows !== rows) {
-    setSelectionRows(rows);
+  const [selectionAnswer, setSelectionAnswer] = useState(answer);
+  if (selectionAnswer !== answer) {
+    setSelectionAnswer(answer);
     setSelected(0);
   }
 

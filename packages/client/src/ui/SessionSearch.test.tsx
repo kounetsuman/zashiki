@@ -161,6 +161,21 @@ describe("SessionSearch", () => {
     expect(onOpen).toHaveBeenCalledWith("t1", 4);
   });
 
+  it("keeps the selection when the titles are given again without a new answer", async () => {
+    const api = { search: vi.fn(async () => TERMINALS) };
+    const props = { api, onOpen: vi.fn(), onClose: vi.fn() };
+    const { rerender } = render(
+      <SessionSearch {...props} titleOf={(id) => TITLES[id]} />,
+    );
+    const input = screen.getByRole("textbox", { name: "タイムラインを検索" });
+    await type(input, "deploy");
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(selectedText()).toContain("acme-api/deploy.md");
+    rerender(<SessionSearch {...props} titleOf={(id) => TITLES[id]} />);
+    expect(selectedText()).toContain("acme-api/deploy.md");
+    expect(api.search).toHaveBeenCalledTimes(1);
+  });
+
   it("opens a hit's row on click", async () => {
     const { input, onOpen } = renderSearch();
     await type(input, "deploy");
