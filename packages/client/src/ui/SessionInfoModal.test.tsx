@@ -494,7 +494,10 @@ describe("SessionInfoModal", () => {
 });
 
 describe("SessionStats stylesheet", () => {
-  const css = readFileSync(join(import.meta.dirname, "SessionStats.css"), "utf8");
+  const css = readFileSync(
+    join(import.meta.dirname, "SessionStats.css"),
+    "utf8",
+  );
   const rule = (selector: string) =>
     css.match(new RegExp(`\\${selector}\\s*\\{([^}]*)\\}`))?.[1] ?? "";
 
