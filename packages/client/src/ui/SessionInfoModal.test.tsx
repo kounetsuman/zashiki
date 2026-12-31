@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   cleanup,
   fireEvent,
@@ -488,5 +490,15 @@ describe("SessionInfoModal", () => {
     render(<Harness onClose={onClose} />);
     fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("SessionStats stylesheet", () => {
+  const css = readFileSync(join(import.meta.dirname, "SessionStats.css"), "utf8");
+  const rule = (selector: string) =>
+    css.match(new RegExp(`\\${selector}\\s*\\{([^}]*)\\}`))?.[1] ?? "";
+
+  it("lets an open thought be selected, though the app chrome is not", () => {
+    expect(rule(".sst-full-text")).toContain("user-select: text;");
   });
 });
