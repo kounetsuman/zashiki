@@ -4,7 +4,7 @@ import { fmtDuration } from "./status-footer.js";
 
 export type StatsGroup = "files" | "commands" | "external" | "denials";
 
-export type TimelineFilter = "all" | StatsGroup;
+export type TimelineFilter = "all" | StatsGroup | "thinking";
 
 export const TIMELINE_FILTERS: readonly TimelineFilter[] = [
   "all",
@@ -12,6 +12,7 @@ export const TIMELINE_FILTERS: readonly TimelineFilter[] = [
   "commands",
   "external",
   "denials",
+  "thinking",
 ];
 
 /** A Summary row picked to narrow the Timeline to its events. */
@@ -100,6 +101,12 @@ function inGroup(event: SessionEvent, group: StatsGroup): boolean {
   return rowKeys(event, group).length > 0;
 }
 
+function inFilter(event: SessionEvent, filter: TimelineFilter): boolean {
+  if (filter === "all") return true;
+  if (filter === "thinking") return event.kind === "thinking";
+  return inGroup(event, filter);
+}
+
 function inRow(event: SessionEvent, { group, key }: RowFilter): boolean {
   return rowKeys(event, group).includes(key);
 }
@@ -170,23 +177,22 @@ export function timelineEvents(
   row: RowFilter | null,
 ): SessionEvent[] {
   return events.filter(
-    (event) =>
-      (filter === "all" || inGroup(event, filter)) &&
-      (row === null || inRow(event, row)),
+    (event) => inFilter(event, filter) && (row === null || inRow(event, row)),
   );
 }
 
 export function filterCounts(
   events: readonly SessionEvent[],
 ): Record<TimelineFilter, number> {
-  const count = (group: StatsGroup) =>
-    events.filter((event) => inGroup(event, group)).length;
+  const count = (filter: TimelineFilter) =>
+    events.filter((event) => inFilter(event, filter)).length;
   return {
     all: events.length,
     files: count("files"),
     commands: count("commands"),
     external: count("external"),
     denials: count("denials"),
+    thinking: count("thinking"),
   };
 }
 
@@ -196,6 +202,7 @@ export function isHighlighted(event: SessionEvent): boolean {
 
 const NOT_TOOL_CALLS: ReadonlySet<SessionEvent["kind"]> = new Set([
   "prompt",
+  "thinking",
   "interrupt",
   "compaction",
 ]);

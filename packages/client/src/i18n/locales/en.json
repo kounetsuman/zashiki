@@ -758,6 +758,7 @@
     "filterCommands": "Commands",
     "filterExternal": "External",
     "filterDenials": "Denials",
+    "filterThinking": "Thinking",
     "removeRowFilter": "Remove filter: {{key}}",
     "noEvents": "No events match this filter",
     "compacted": "context compacted · {{pre}} → {{post}} tokens",
@@ -778,7 +779,8 @@
       "skill": "Skill",
       "tool": "Tool",
       "interrupt": "Interrupt",
-      "compaction": "Compaction"
+      "compaction": "Compaction",
+      "thinking": "Thinking"
     },
     "deniedBy": {
       "user": "denied by you",

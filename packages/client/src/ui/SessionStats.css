@@ -247,6 +247,44 @@
   font-size: 12px;
 }
 
+.sst-thinking {
+  display: grid;
+  grid-column: 1 / 5;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sst-thinking:focus-visible {
+  outline: 1px solid var(--ui-focus);
+  outline-offset: 2px;
+}
+
+.sst-kind-thinking .sst-text {
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--modal-text-dim);
+}
+
+.sst-full-text {
+  grid-column: 3 / 5;
+  font-size: 12px;
+  color: var(--modal-text-dim);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  cursor: text;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
 .sst-meta {
   color: var(--modal-text-muted);
   font-size: 11px;
@@ -292,6 +330,10 @@
 
 .sst-kind-tool {
   --sst-kind-color: var(--stats-kind-tool);
+}
+
+.sst-kind-thinking {
+  --sst-kind-color: var(--modal-text-dim);
 }
 
 .sst-kind-interrupt {

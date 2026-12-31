@@ -1409,6 +1409,7 @@ export const sessionEventKindSchema = z.enum([
   "tool",
   "interrupt",
   "compaction",
+  "thinking",
 ]);
 
 export type SessionEventKind = z.infer<typeof sessionEventKindSchema>;

@@ -1256,6 +1256,12 @@ describe("cockpit terminal REST responses", () => {
           preTokens: 162000,
           postTokens: 31000,
         },
+        {
+          at: 5,
+          kind: "thinking",
+          text: "Check src/auth.ts first.",
+          fullText: "Check src/auth.ts first.\nThen run the tests.",
+        },
       ],
     };
     expect(sessionStatsResponseSchema.parse(body)).toEqual(body);

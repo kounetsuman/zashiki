@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   cleanup,
   fireEvent,
@@ -276,6 +278,163 @@ describe("SessionInfoModal stats and timeline", () => {
     expect(selected(/リンク/)).toBe("true");
   });
 
+  const THINKING: SessionEvent[] = [
+    { at: 1, kind: "prompt", text: "fix the login" },
+    {
+      at: 2,
+      kind: "thinking",
+      text: "Check src/auth.ts first.",
+      fullText: "Check src/auth.ts first.\nThen run the tests.",
+    },
+    {
+      at: 3,
+      kind: "read",
+      tool: "Read",
+      text: "src/auth.ts",
+      target: "src/auth.ts",
+      outcome: "ok",
+    },
+  ];
+
+  const thinkingRow = () =>
+    screen.getByRole("button", {
+      name: /^\d\d:\d\d:\d\d\s*考え\s*Check src\/auth\.ts first\./,
+    });
+
+  it("shows a thinking as a one-line row labeled as such, not as running", () => {
+    renderModal(THINKING);
+    fireEvent.click(mainTab(/タイムライン/));
+    expect(timelineTexts()).toEqual([
+      "fix the login",
+      "Check src/auth.ts first.",
+      "src/auth.ts",
+    ]);
+    const row = document.querySelector(".sst-kind-thinking") as HTMLElement;
+    expect(row.querySelector(".sst-kind")?.textContent).toBe("考え");
+    expect(row.textContent).not.toContain("実行中");
+    expect(thinkingRow().getAttribute("aria-expanded")).toBe("false");
+    expect(row.querySelector(".sst-full-text")).toBeNull();
+  });
+
+  it("opens a thinking's whole text on click and closes it on a second click", () => {
+    renderModal(THINKING);
+    fireEvent.click(mainTab(/タイムライン/));
+    fireEvent.click(thinkingRow());
+    expect(thinkingRow().getAttribute("aria-expanded")).toBe("true");
+    expect(document.querySelector(".sst-full-text")?.textContent).toBe(
+      "Check src/auth.ts first.\nThen run the tests.",
+    );
+    fireEvent.click(thinkingRow());
+    expect(thinkingRow().getAttribute("aria-expanded")).toBe("false");
+    expect(document.querySelector(".sst-full-text")).toBeNull();
+  });
+
+  it("copies a thinking's whole text", () => {
+    const { onCopy } = renderModal(THINKING);
+    fireEvent.click(mainTab(/タイムライン/));
+    fireEvent.click(
+      screen.getByRole("button", { name: /^コピー: Check src\/auth\.ts/ }),
+    );
+    expect(onCopy).toHaveBeenCalledExactlyOnceWith(
+      "Check src/auth.ts first.\nThen run the tests.",
+    );
+    expect(thinkingRow().getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("names a thinking's buttons by its first line, even when open, and still copies the whole text", () => {
+    const { onCopy } = renderModal(THINKING);
+    fireEvent.click(mainTab(/タイムライン/));
+    fireEvent.click(thinkingRow());
+    const row = document.querySelector(".sst-kind-thinking") as HTMLElement;
+    const names = within(row)
+      .getAllByRole("button")
+      .map((button) => button.getAttribute("aria-label") ?? "");
+    expect(names).toHaveLength(2);
+    for (const name of names) {
+      expect(name).toContain("Check src/auth.ts first.");
+      expect(name).not.toContain("Then run the tests.");
+    }
+    fireEvent.click(
+      within(row).getByRole("button", { name: /^コピー: Check src\/auth\.ts/ }),
+    );
+    expect(onCopy).toHaveBeenCalledExactlyOnceWith(
+      "Check src/auth.ts first.\nThen run the tests.",
+    );
+  });
+
+  it("shows an open thinking's whole text outside its toggle, so clicking the text keeps it open", () => {
+    renderModal(THINKING);
+    fireEvent.click(mainTab(/タイムライン/));
+    fireEvent.click(thinkingRow());
+    const fullText = document.querySelector(".sst-full-text") as HTMLElement;
+    expect(thinkingRow().contains(fullText)).toBe(false);
+    fireEvent.click(fullText);
+    expect(thinkingRow().getAttribute("aria-expanded")).toBe("true");
+    expect(document.querySelector(".sst-full-text")?.textContent).toBe(
+      "Check src/auth.ts first.\nThen run the tests.",
+    );
+    expect(timelineTexts()).toEqual([
+      "fix the login",
+      "Check src/auth.ts first.",
+      "src/auth.ts",
+    ]);
+  });
+
+  it("an open thinking stays open, and only it, across filter chips", () => {
+    const sameTime: SessionEvent[] = [
+      {
+        at: 7,
+        kind: "read",
+        tool: "Read",
+        text: "src/a.ts",
+        target: "src/a.ts",
+        outcome: "ok",
+      },
+      { at: 7, kind: "thinking", text: "Plan the first step." },
+      {
+        at: 7,
+        kind: "read",
+        tool: "Read",
+        text: "src/b.ts",
+        target: "src/b.ts",
+        outcome: "ok",
+      },
+      { at: 7, kind: "thinking", text: "Plan the second step." },
+    ];
+    const thought = (text: string) =>
+      screen.getByRole("button", {
+        name: new RegExp(`^\\d\\d:\\d\\d:\\d\\d\\s*考え\\s*${text}`),
+      });
+    renderModal(sameTime);
+    fireEvent.click(mainTab(/タイムライン/));
+    fireEvent.click(thought("Plan the first step\\."));
+    fireEvent.click(screen.getByRole("button", { name: /^考え2/ }));
+    expect(
+      thought("Plan the first step\\.").getAttribute("aria-expanded"),
+    ).toBe("true");
+    expect(
+      thought("Plan the second step\\.").getAttribute("aria-expanded"),
+    ).toBe("false");
+  });
+
+  it("the thinking chip, last with its count, narrows the Timeline to thinking", () => {
+    renderModal(THINKING);
+    fireEvent.click(mainTab(/タイムライン/));
+    const chips = within(
+      screen.getByRole("toolbar", { name: "絞り込み" }),
+    ).getAllByRole("button");
+    expect(chips.map((chip) => chip.textContent)).toEqual([
+      "すべて3",
+      "ファイル1",
+      "コマンド0",
+      "外部0",
+      "拒否0",
+      "考え1",
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: /^考え1/ }));
+    expect(timelineTexts()).toEqual(["Check src/auth.ts first."]);
+  });
+
   it("shows an empty state without events and a loading state before the first answer", () => {
     renderModal([]);
     expect(
@@ -331,5 +490,22 @@ describe("SessionInfoModal", () => {
     render(<Harness onClose={onClose} />);
     fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("SessionStats stylesheet", () => {
+  const css = readFileSync(
+    join(import.meta.dirname, "SessionStats.css"),
+    "utf8",
+  );
+  const rule = (selector: string) =>
+    css.match(new RegExp(`\\${selector}\\s*\\{([^}]*)\\}`))?.[1] ?? "";
+
+  it("lets an open thought be selected, though the app chrome is not", () => {
+    expect(rule(".sst-full-text")).toContain("user-select: text;");
+  });
+
+  it("lines a thinking row up with the columns of the other rows", () => {
+    expect(rule(".sst-thinking")).toContain("grid-template-columns: subgrid;");
   });
 });

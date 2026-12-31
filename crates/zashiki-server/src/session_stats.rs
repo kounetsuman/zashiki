@@ -18,7 +18,7 @@ const USER_REJECTED_RESULT: &str = "User rejected tool use";
 const HOOK_ERROR_PREFIX: &str = "PreToolUse:";
 const TOOL_USE_ERROR_TAG: &str = "<tool_use_error>";
 
-/// Every prompt, tool call, interrupt and compaction in the main transcript, oldest first. Paths
+/// Every prompt, thinking, tool call, interrupt and compaction in the main transcript, oldest first. Paths
 /// under `cwd` are written relative to it.
 pub fn session_events(jsonl: &str, cwd: &str) -> Vec<SessionEvent> {
     let mut events: Vec<SessionEvent> = Vec::new();
@@ -48,16 +48,8 @@ pub fn session_events(jsonl: &str, cwd: &str) -> Vec<SessionEvent> {
                 }
             }
             Some("assistant") => {
-                let tool_uses = content
-                    .and_then(Value::as_array)
-                    .into_iter()
-                    .flatten()
-                    .filter(|item| item.get("type").and_then(Value::as_str) == Some("tool_use"));
-                for item in tool_uses {
-                    if let Some(id) = item.get("id").and_then(Value::as_str) {
-                        calls.insert(id.to_string(), events.len());
-                    }
-                    events.push(tool_call(item, at, cwd));
+                for item in content.and_then(Value::as_array).into_iter().flatten() {
+                    read_assistant_item(item, at, cwd, &mut events, &mut calls);
                 }
             }
             Some("system")
@@ -69,6 +61,30 @@ pub fn session_events(jsonl: &str, cwd: &str) -> Vec<SessionEvent> {
         }
     }
     events
+}
+
+fn read_assistant_item(
+    item: &Value,
+    at: u64,
+    cwd: &str,
+    events: &mut Vec<SessionEvent>,
+    calls: &mut HashMap<String, usize>,
+) {
+    match item.get("type").and_then(Value::as_str) {
+        Some("tool_use") => {
+            if let Some(id) = item.get("id").and_then(Value::as_str) {
+                calls.insert(id.to_string(), events.len());
+            }
+            events.push(tool_call(item, at, cwd));
+        }
+        Some("thinking") => {
+            let text = item.get("thinking").and_then(Value::as_str).unwrap_or("");
+            if !text.trim().is_empty() {
+                events.push(shortened(at, SessionEventKind::Thinking, text));
+            }
+        }
+        _ => {}
+    }
 }
 
 fn event(at: u64, kind: SessionEventKind, text: String) -> SessionEvent {
@@ -950,14 +966,88 @@ mod tests {
         );
     }
 
+    fn assistant(at: &str, content: Value) -> Value {
+        json!({"type": "assistant", "timestamp": at, "message": {"role": "assistant", "content": content}})
+    }
+
+    fn thinking(text: &str) -> Value {
+        json!({"type": "thinking", "thinking": text, "signature": "sig"})
+    }
+
     #[test]
-    fn assistant_text_and_thinking_are_not_events() {
+    fn assistant_text_is_not_an_event() {
+        assert!(events(&[assistant(T0, json!([{"type": "text", "text": "hi"}]))]).is_empty());
+    }
+
+    #[test]
+    fn a_thinking_is_its_first_non_empty_line_with_the_whole_text_at_its_timestamp() {
+        let event = one(&[assistant(
+            T1,
+            json!([thinking(
+                "\n  Check src/auth.ts first.  \nThen run the tests.\n"
+            )]),
+        )]);
+        assert_eq!(event.kind, SessionEventKind::Thinking);
+        assert_eq!(event.text, "Check src/auth.ts first.");
+        assert_eq!(
+            event.full_text.as_deref(),
+            Some("Check src/auth.ts first.  \nThen run the tests.")
+        );
+        assert_eq!(event.at, T0_MS + 1500);
+        assert_eq!(event.tool, None);
+        assert_eq!(event.outcome, None);
+    }
+
+    #[test]
+    fn a_one_line_thinking_carries_no_second_copy() {
+        let event = one(&[assistant(T0, json!([thinking("Looks fine.")]))]);
+        assert_eq!(event.text, "Looks fine.");
+        assert_eq!(event.full_text, None);
+    }
+
+    #[test]
+    fn a_thinking_is_cut_to_one_line_of_at_most_200_characters() {
+        let event = one(&[assistant(T0, json!([thinking(&"x".repeat(250))]))]);
+        assert_eq!(event.text.chars().count(), 200);
+        assert_eq!(event.full_text.as_deref(), Some("x".repeat(250).as_str()));
+    }
+
+    #[test]
+    fn a_thinking_without_text_is_not_an_event() {
         assert!(events(&[
-            json!({"type": "assistant", "timestamp": T0, "message": {"content": [
-                {"type": "text", "text": "hi"}, {"type": "thinking", "thinking": "hm"}
-            ]}})
+            assistant(T0, json!([thinking("")])),
+            assistant(T0, json!([thinking("  \n\t ")])),
+            assistant(T0, json!([{"type": "thinking", "signature": "sig"}])),
         ])
         .is_empty());
+    }
+
+    #[test]
+    fn thinking_keeps_its_place_among_tool_calls() {
+        let found = events(&[
+            human(json!("go")),
+            assistant(T0, json!([thinking("Read it first.")])),
+            assistant(
+                T0,
+                json!([
+                    {"type": "tool_use", "id": "t1", "name": "Read", "input": {"file_path": "/work/repo/a"}},
+                    thinking("Now edit it."),
+                    {"type": "tool_use", "id": "t2", "name": "Edit", "input": {"file_path": "/work/repo/a"}}
+                ]),
+            ),
+            tool_result("t1", json!("x"), false),
+        ]);
+        assert_eq!(
+            kinds(&found),
+            vec![
+                SessionEventKind::Prompt,
+                SessionEventKind::Thinking,
+                SessionEventKind::Read,
+                SessionEventKind::Thinking,
+                SessionEventKind::Edit
+            ]
+        );
+        assert_eq!(found[2].outcome, Some(SessionEventOutcome::Ok));
     }
 
     #[test]
@@ -980,6 +1070,15 @@ mod tests {
                 "at": T0_MS, "kind": "web", "text": "https://a.example/", "tool": "WebFetch",
                 "domains": ["a.example"], "outcome": "denied", "deniedBy": "classifier", "durationMs": 1500
             })
+        );
+    }
+
+    #[test]
+    fn a_thinking_has_the_kind_thinking_on_the_wire() {
+        let event = one(&[assistant(T0, json!([thinking("Plan.\nStep one.")]))]);
+        assert_eq!(
+            serde_json::to_value(&event).unwrap(),
+            json!({"at": T0_MS, "kind": "thinking", "text": "Plan.", "fullText": "Plan.\nStep one."})
         );
     }
 }

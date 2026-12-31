@@ -1,5 +1,5 @@
 import type { SessionEvent } from "@zashiki/shared";
-import { type ReactNode, useMemo } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -24,6 +24,7 @@ const FILTER_LABEL_KEYS: Record<TimelineFilter, string> = {
   commands: "sessionStats.filterCommands",
   external: "sessionStats.filterExternal",
   denials: "sessionStats.filterDenials",
+  thinking: "sessionStats.filterThinking",
 };
 
 export interface SessionStatsSummaryProps {
@@ -157,9 +158,11 @@ function SummaryCard({
 
 function CopyButton({
   text,
+  label = text,
   onCopy,
 }: {
   text: string;
+  label?: string;
   onCopy(text: string): void;
 }) {
   const { t } = useTranslation();
@@ -167,7 +170,7 @@ function CopyButton({
     <button
       type="button"
       className="sst-copy"
-      aria-label={t("sessionStats.copyRow", { text })}
+      aria-label={t("sessionStats.copyRow", { text: label })}
       title={t("sessionStats.copy")}
       onClick={() => onCopy(text)}
     >
@@ -315,10 +318,12 @@ function Timeline({
 }) {
   const { t } = useTranslation();
   const counts = useMemo(() => filterCounts(events), [events]);
-  const shown = useMemo(
-    () => timelineEvents(events, filter, row),
-    [events, filter, row],
-  );
+  const shown = useMemo(() => {
+    const kept = new Set(timelineEvents(events, filter, row));
+    return events.flatMap((event, position) =>
+      kept.has(event) ? [{ event, position }] : [],
+    );
+  }, [events, filter, row]);
   return (
     <div className="sst-timeline">
       <div
@@ -357,10 +362,9 @@ function Timeline({
         <p className="sst-empty">{t("sessionStats.noEvents")}</p>
       ) : (
         <ol className="sst-events">
-          {shown.map((event, index) => (
+          {shown.map(({ event, position }) => (
             <TimelineRow
-              // biome-ignore lint/suspicious/noArrayIndexKey: events carry no id; the transcript only grows
-              key={`${event.at}-${index}`}
+              key={`${event.at}-${position}`}
               event={event}
               onCopy={onCopy}
             />
@@ -382,6 +386,9 @@ function TimelineRow({
   if (event.kind === "compaction") {
     return <li className="sst-divider">{compactionLabel(event, t)}</li>;
   }
+  if (event.kind === "thinking") {
+    return <ThinkingRow event={event} onCopy={onCopy} />;
+  }
   const classes = ["sst-event", `sst-kind-${event.kind}`];
   if (isHighlighted(event)) classes.push("sst-event-flagged");
   if (event.outcome === "interrupted") classes.push("sst-event-interrupted");
@@ -394,6 +401,39 @@ function TimelineRow({
       </span>
       <span className="sst-meta">{eventMeta(event, t)}</span>
       <CopyButton text={event.fullText ?? event.text} onCopy={onCopy} />
+    </li>
+  );
+}
+
+function ThinkingRow({
+  event,
+  onCopy,
+}: {
+  event: SessionEvent;
+  onCopy(text: string): void;
+}) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const whole = event.fullText ?? event.text;
+  const time = fmtClock(event.at);
+  const kind = t("sessionStats.kind.thinking");
+  return (
+    <li className="sst-event sst-kind-thinking">
+      <button
+        type="button"
+        className="sst-thinking"
+        aria-expanded={open}
+        aria-label={`${time} ${kind} ${event.text}`}
+        onClick={() => setOpen((was) => !was)}
+      >
+        <span className="sst-time">{time}</span>
+        <span className="sst-kind">{kind}</span>
+        <span className="sst-text" title={event.text}>
+          {event.text}
+        </span>
+      </button>
+      <CopyButton text={whole} label={event.text} onCopy={onCopy} />
+      {open && <div className="sst-full-text">{whole}</div>}
     </li>
   );
 }
